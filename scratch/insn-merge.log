@@ -1,0 +1,10 @@
+8969 cases
+interp: 8969/8969 cases match (555 ms)
+jit compiled 60 op kinds: adc add and bsf bt cmov cmp dec imul2 imul3 inc jcc lea mov movd_from movd_to movhp movlp movq_x movsx movx movzx neg not or pmovmskb ret rol ror sar sbb setcc shl shld shr shrd sse:paddb sse:paddd sse:paddq sse:paddw sse:pand sse:pandn sse:pcmpeqb sse:pcmpeqd sse:pcmpeqw sse:pcmpgtb sse:pcmpgtd sse:pcmpgtw sse:pmaxub sse:pminub sse:por sse:psubb sse:psubd sse:psubq sse:psubw sse:pxor sub syscall test xor
+jit: 8969/8969 cases match (5688 ms)
+jit-tlb: 8969/8969 cases match (4827 ms)
+jit-low: 8969/8969 cases match (4226 ms)
+=== SUMMARY ===
+OK 8969 single-instruction cases, native = interpreter = JIT (and JIT linked at 0x10000)
+=== SUMMARY ===
+OK   REGION-HASH tests/run-insn.mjs : 40041 modules, 64464136 bytes, sha256 693d1b8337d247ec7f8fc16e6c71e1a959420ff9cdee51de1efc8d1ad6c874c6, exit 0

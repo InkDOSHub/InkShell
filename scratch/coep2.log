@@ -1,0 +1,114 @@
+run 1 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/0fuwm
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 2 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/826u4
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/826u4
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 3 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/oj1f3
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/oj1f3
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 4 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/vhkbw
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 5 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/isjmo
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/isjmo
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 6 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/c84el
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 7 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/b0xne
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/b0xne
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 8 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/7pbc5
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/7pbc5
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 9 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/erdjk
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 10 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/qotw4
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 11 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/tfs6t
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 12 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/nvwrq
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/nvwrq
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 13 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/rapkn
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 14 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/timls
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/timls
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 15 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/70dch
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 16 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/azwbj
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/azwbj
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 17 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/0nvh7
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/0nvh7
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 18 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/rwzkt
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/rwzkt
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 19 booted=true events=4
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/uq232
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+run 20 booted=true events=5
+    cf 302 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/turnstile/v0/g/17ee31ac63b7/api.js
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/rpsqn
+    cf 200 corp=cross-origin https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/rpsqn
+    cf 400 corp=- https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/fo/2846317706:1798387815:
+=== SUMMARY ===
+runs with a COEP/failed request: 20/20
+exit 0

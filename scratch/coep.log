@@ -1,0 +1,36 @@
+run 1 booted=true events=1
+    requestfailed http://127.run 3 booted=false events=0
+node:internal/modules/run 2 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 3 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 4 booted=true events=3
+    requestfailed https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit net::ERR_BLOCKED_BY_RESPONSE.NotSameOriginAfterDefaultedToSameOriginByCoep
+    console.error Failed to load resource: net::ERR_BLOCKED_BY_RESPONSE.NotSameOriginAfterDefaultedToSameOriginByCoep
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 5 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 6 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 7 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 8 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 9 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 10 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 11 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 12 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 13 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 14 booted=true events=2
+    requestfailed https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/g/turnstile/f/av0/rch/1nzkh/0x4AAAAAAGeWfmyO-G3-w2yV/auto/fbE/new/normal?lang=auto net::ERR_BLOCKED_BY_RESPONSE
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+run 15 booted=true events=1
+    requestfailed http://127.0.0.1:34627/inkwasi-start.js?v=3 net::ERR_ABORTED
+=== SUMMARY ===
+runs with a COEP/failed request: 15/15
+exit 0

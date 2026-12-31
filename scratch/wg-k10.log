@@ -1,0 +1,129 @@
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 9.2 MB accessible
+--- off
+
+~ ⇒ cd /tmp && x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m2""-END
+probe: x86jit=1 wine=0
+maps: kuser FAIL, reserve FAIL, view ok, commit FAIL
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+fork + execve: exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+posix_spawn: err 0 exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+vfork + execve: exit 126
+forkwait: 10/10, 5299 us per fork
+
+--- wine
+
+/tmp ⇒ cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m3""-END
+probe: x86jit=1 wine=1
+maps: kuser ok, reserve ok, view ok, commit ok
+fork: child sees the maps yes, parent keeps its own yes
+probe: x86jit=1 wine=1
+fork + execve: exit 0
+probe: x86jit=1 wine=1
+posix_spawn: err 0 exit 0
+probe: x86jit=1 wine=1
+vfork + execve: exit 0
+forkwait: 10/10, 7699 us per fork
+
+[console] x86run wine-mode: /tmp/wr/usr/lib/wine/../../bin/wineserver made 9.6 MB accessible
+[console] x86run wine-mode: /tmp/wr/usr/bin/wine made 21.7 MB accessible
+[console] x86run wine-mode: /tmp/wr/usr/lib/wine/../../bin/wineserver (fork) made 11.2 MB accessible
+--- x86run, X86_MEM=wine log
+
+/tmp ⇒ echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20; echo m6""-END
+HELLO=0
+Warning: could not find DOS drive for current working directory '/tmp', starting in the Windows directory.
+0024:err:virtual:virtual_init_user_shared_data failed to remap the process USD: 0
+/tmp/.wine-1000:
+total 0
+drwx------    3 user     user            60 Dec 28 05:43 .
+drwxrwxrwt    5 root     root           160 Dec 28 05:43 ..
+drwx------    2 user     user            60 Dec 28 05:43 server-19-3c3
+
+/tmp/pfx:
+total 12
+drwxr-xr-x    4 user     root           140 Dec 28 05:43 .
+drwxrwxrwt    5 root     root           160 Dec 28 05:43 ..
+drwxr-xr-x    2 user     user            40 Dec 28 05:43 dosdevices
+drwxr-xr-x    3 user     user            60 Dec 28 05:43 drive_c
+-rw-r--r--    1 user     user           579 Dec 28 05:43 system.reg
+-rw-r--r--    1 user     user           202 Dec 28 05:43 user.reg
+-rw-r--r--    1 user     user           123 Dec 28 05:43 userdef.reg
+m6-END
+/tmp ⇒ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[console] x86run wine-mode: /tmp/wr/usr/lib/wine/../../bin/wineserver made 9.6 MB accessible
+[console] x86run wine-mode: /tmp/wr/usr/bin/wine made 21.7 MB accessible
+[console] x86run wine-mode: /tmp/wr/usr/lib/wine/../../bin/wineserver (fork) made 11.2 MB accessible
+--- x86run, X86_MEM=wine X86_WINE_H=256 log
+
+/tmp ⇒ echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20; echo m9""-END
+HELLO=0
+Warning: could not find DOS drive for current working directory '/tmp', starting in the Windows directory.
+0024:err:virtual:virtual_init_user_shared_data failed to remap the process USD: 0
+/tmp/.wine-1000:
+total 0
+drwx------    3 user     user            60 Dec 28 05:43 .
+drwxrwxrwt    5 root     root           160 Dec 28 05:43 ..
+drwx------    2 user     user            60 Dec 28 05:43 server-19-3d5
+
+/tmp/pfx:
+total 12
+drwxr-xr-x    4 user     root           140 Dec 28 05:43 .
+drwxrwxrwt    5 root     root           160 Dec 28 05:43 ..
+drwxr-xr-x    2 user     user            40 Dec 28 05:43 dosdevices
+drwxr-xr-x    3 user     user            60 Dec 28 05:43 drive_c
+-rw-r--r--    1 user     user           579 Dec 28 05:43 system.reg
+-rw-r--r--    1 user     user           202 Dec 28 05:43 user.reg
+-rw-r--r--    1 user     user           123 Dec 28 05:43 userdef.reg
+m9-END
+/tmp ⇒ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+page.evaluate: Target page, context or browser has been closed
+    at text (/home/user/InkShell-wg/x86jit/tests/wine-page.mjs:68:5)
+    at sh (/home/user/InkShell-wg/x86jit/tests/wine-page.mjs:90:21)
+    at async file:///home/user/InkShell-wg/x86jit/tests/wine-page.mjs:252:15 {
+  log: []
+}
+
+Node.js v22.24.0

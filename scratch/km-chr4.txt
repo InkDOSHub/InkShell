@@ -1,0 +1,8 @@
+chromium 1 before  51.8  "rating":1376
+chromium 1 after  51.7  "rating":1186
+chromium 2 before  51.8  "rating":1507
+chromium 2 after  87.3  "rating":1299
+chromium 3 before  51.5  "rating":1391
+chromium 3 after  96.1  "rating":1332
+chromium 4 before  97.8  "rating":1468
+chromium 4 after  52.6  "rating":1420

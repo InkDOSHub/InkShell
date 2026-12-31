@@ -1,0 +1,29 @@
+OK   P1 known-good suite passes: PASS: all steps
+OK   P2 known-good suite passes: PASS: all steps
+OK   P3 known-good suite passes: PASS: all steps
+OK   P4 known-good suite passes: PASS: all steps
+FAIL P5 known-good suite passes: FAIL: 1 console/page errors
+OK   F1 broken app.js: page loads, Linux not booted, FAIL: linux_booted: no shell prompt: no answer in 30000 ms; step arch: Linux not running: step not run; step alpine: Linux not running: step not run; step exit-code: Linux not running: step not run; step wr
+OK   F2 wrong output: FAIL: step arch: output does not match /^x86_64$/
+OK   F3 hang: FAIL, next step still runs: step hang: no answer in 4000 ms; 1 console/page errors
+OK   F4 page error: FAIL: 2 console/page errors
+OK   F5 text only in the typed command: FAIL: step echo-trap: output does not match /aarch64/
+OK   F6 crash: FAIL, recovered, next step runs: step crash: the page crashed (planted); 1 console/page errors
+OK   F7 no secret in any bundle file; a typed secret is not run: 0 leaks in 7 files
+OK   F8a used bundle folder refused: RESULT REFUSED: /tmp/verify-self-kkgE69/bundle-1 is not empty (a bundle holds one run only)
+OK   F8b edited bundle caught by --check: bundle /tmp/verify-self-kkgE69/edited: CHANGED after it was written
+FAIL F8c --check of an untouched bundle: OK only on a clean head: clean tree: RESULT NOT EVIDENCE OF THIS HEAD
+H fbef2bd (before #1009): documents 1 -> 1, old rule PASS, new rule PASS
+H 140e320 (red night): documents 2 -> 2, old rule FAIL, new rule PASS
+H 33fdef2 (PR #1031): documents 2 -> 2, old rule FAIL, new rule PASS
+OK   H1 before #1009: 1 document, old rule passes: 1 -> 1
+OK   H2 red night 140e320: old rule fails (2 documents): 2 -> 2
+OK   H3 PR #1031 33fdef2: new rule passes: 2 -> 2
+
+=== SUMMARY ===
+[chromium] VERIFY-SELFTEST known-good runs passed: 4/5 (bigger is better)
+[chromium] planted faults caught: 9/10 (bigger is better)
+[chromium] soak history cases: 3/3
+FAIL P5 known-good suite passes: FAIL: 1 console/page errors
+FAIL F8c --check of an untouched bundle: OK only on a clean head: clean tree: RESULT NOT EVIDENCE OF THIS HEAD
+RESULT FAIL

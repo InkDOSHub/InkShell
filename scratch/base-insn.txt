@@ -1,0 +1,6 @@
+=== SUMMARY ===
+OK   REGION-HASH tests/run-insn.mjs : 32364 modules, 51245694 bytes, sha256 653569de373214f2ef704ca4dc55f2a2ca94e0f8781f858eae77b42e4ddd452c, exit 0
+
+real	0m30.759s
+user	0m31.096s
+sys	0m5.871s

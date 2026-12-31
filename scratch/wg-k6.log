@@ -1,0 +1,45 @@
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 9.2 MB accessible
+--- off
+
+~ ⇒ cd /tmp && x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m2""-END
+probe: x86jit=1 wine=0
+maps: kuser FAIL, reserve FAIL, view ok, commit FAIL
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+fork + execve: exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+posix_spawn: err 0 exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+vfork + execve: exit 126
+forkwait: 10/10, 6000 us per fork
+
+--- wine
+
+/tmp ⇒ cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m3""-END
+probe: x86jit=1 wine=1
+maps: kuser ok, reserve ok, view ok, commit ok
+fork: child sees the maps yes, parent keeps its own yes
+probe: x86jit=1 wine=1
+fork + execve: exit 0
+probe: x86jit=1 wine=1
+posix_spawn: err 0 exit 0
+probe: x86jit=1 wine=1
+vfork + execve: exit 0
+forkwait: 10/10, 9100 us per fork
+
+[page crashed]
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+page.evaluate: Target page, context or browser has been closed
+    at sh (/home/user/InkShell-wg/x86jit/tests/wine-page.mjs:86:11)
+    at async file:///home/user/InkShell-wg/x86jit/tests/wine-page.mjs:177:9 {
+  log: []
+}
+
+Node.js v22.24.0

@@ -1,0 +1,1225 @@
+diff --git a/SERVED.sha256 b/SERVED.sha256
+index 5ef0eac7..26c5c5d3 100644
+--- a/SERVED.sha256
++++ b/SERVED.sha256
+@@ -1,6 +1,6 @@
+ # SEC-INVENTORY: SHA-256 of every served file (check: sha256sum -c SERVED.sha256). Rewrite: node tools/check-versions.mjs --write-served
+ # relay/worker.js is deployed to Cloudflare, not GitHub Pages: compare its line with the deployed script
+-33120d3e2008507982206faaff147bb35cbfb95dfcbeb7aaac68c22a451b58cb  app.js
++8629a3a66fa67084429e00458b023b04f2b125502e639dc69340226a85ce8159  app.js
+ bda9aad03526d1bca57401529fb62e6bcd231b372b49153f641b0017dee98040  app/erase.js
+ 92f00fdecc149ab1f6a815662b220de157a94787e98ca2ed8ce27551c7c2b440  app/file-transfer.js
+ 20b5310d2a44494969d16fe98e0a10eb22d626e8c0c420420c4ecdc98dade4ca  app/files.css
+@@ -112,7 +112,7 @@ c6257ba6eb10da037bebc19223d4ac4ca7fa62a82848b8979773af4e55a4fb32  hub/barra.css
+ c9ddba415f9c6b1cae589ad7a9473bd622dd8df231e4e345d4a34ad0e6521007  hub/icones.js
+ a13d73fd2516e28c2e838c7c7433deda150ffa9a984a822888456cfca3d6e0dd  hub/inkos-bridge.js
+ fba5c64e42bf6fd9fbfb8a6656693a64e2e7f3d885f667d1a22f11eb7cbd45f3  hub/tema.js
+-d5ca943ed7bec8f282950cc5b151bf518c34e7683b477f29c28e07586968f317  index.html
++aefdbd32e8ec315b5f99be15ffd6f130a0138db90fc89a10ab47bfb4f9a4b13d  index.html
+ 41f02241c32303300eafda6b7baffe9312cc5bc0b6f3589d7d7c5297ba8dd3bb  inktools/index.html
+ ff71406dca030dd308fce5368f4eeba94ffb7e302a900bc46328a8f99c189c7f  inktools/inktools-core.js
+ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inktools-worker.js
+@@ -127,12 +127,12 @@ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inkto
+ f6b4cb42e3e10ea6a523aed1319f8dbf2ccbefa8ab4a831a63481937c673365c  inkwasi-link.js
+ 82a156cf73cce5230ba647154fe343105cf93de450910a9dd0aaec967f9a8ff3  inkwasi-module.js
+ 1b976a3ce3c082c55cf8ebb9a4da413efc677bbd6c624dfc24c9f5e2f16e8444  inkwasi-prof.js
+-48a8af4275218b947c13285b43ded0b35927e429bb8b5c08986a59fd456fd6b5  inkwasi-program.js
+-e30354757f3f192861b95088f1a9570aa967bcc40463c50a1446c79410699767  inkwasi-run.js
++0b600e9eb90f8f0137c9b635dfda712b94b19d4554ac571e484f4d87606757bd  inkwasi-program.js
++0ce6f104f9df1aff9d7ae0d86c8af325dcdf3f711bef6ae3810c1778b6c81796  inkwasi-run.js
+ f991d5a60e0e1e9dcf215b54c62ea3bd2efe116241556d00bd144fdc7edddc47  inkwasi-start.js
+ 36736cdb2a85ff26be311f8374962213eda58790a815cab49692de15f3dfe0d3  inkwasi-sw.js
+ 4fb8462220d67a2a47bba712796bb5788d9260e73666aef73e5113bdbf74b7b6  inkwasi-worker.js
+-7342940af764eaa5403e99814abfb209b8363612c11836826a31c6eede0894bc  inkwasi.js
++7f400c27b651f8b7d2f96013690dac6f0e9cf8d7aaa9c2362a1e7ced28b353f4  inkwasi.js
+ 41a7a89bd649473be014be4696b3a174425f7a7357498ba3108642142964adf5  js-modules.js
+ 7412a21d05f0a63b78962db73a3457bc8d50636f695a25b0ab0b87d17f6eb697  js.js
+ e6ba2d80f897467db4c93ebf277ae30ccb4a1420b08c844fd886178b37bb6a12  lab.js
+@@ -156,11 +156,11 @@ fb1e5da18467769a35c04965f8f74dd259339889b1ae16c4ae5133fde10d7a4f  uk-files.js
+ de03b94d4ff4b88460b362e6b7c05fc94021de12d056c2c0eec1cc173ec6f7f2  uk-graphics.js
+ e3d0f0a99bd0a8d70a1fa690bd8b5d172d6ffdb1b0b50931ea592d24873d97ba  uk-kernel.js
+ 487af597608eb9389c2cd4e3f19362631e53217c601bfb70dd3924d49ef621d5  uk-measure.js
+-2a6772864b755ca6effb81a78600445a4f9b6272879e8b507223d3fcdb022024  uk-programs.js
++ecaed971b398d25b8c4ccc3d0cb754b7cc544bdcd6c1768687667bc41f3b162c  uk-programs.js
+ d6b4ad168d1f155d9a947dc4d864b93468d46df5fe751dc214cec3902512589d  uk-relay.js
+ b179cebac61e556cb93b22dcbf7f342dc6da76fba7382bb6218af0e4bd49ce6c  uk-session.js
+ e28fd987085dba1c46d9a29fc1f3c806ec0672f3c3f65d85a1c52a03bcde3e4d  uk-worker-text.js
+-c8dcd0a8330226581cc33fa60a260eb42f7f976d0c1ee724f4b9112afe850af6  unkernel.js
++fea42615014adc49f37a75833aa0d67b32da024c5da44716194f5b3ad0b5a468  unkernel.js
+ e5aec0527a04120a5354d38928c1e5af8b307a61c0043cf07c61cf639f646d74  vendor/kwvk-icd/libvulkan_kw.so.gz
+ ea3213a4d66b81b3d601ab153b430623655d2e841880f04fcbeda9439727e633  vendor/unkernel-jit2/unkernel.wasm
+ cbe78d9093b1c720a83c14fd35d6424c135a33c26566e4730d991689f108b689  vendor/unkernel/_chunks/client.mjs
+@@ -199,4 +199,4 @@ de4043c8b73c5418f1510f77da98de6f0d886af2f5622063a79315ea7dc62e88  wasi-spawn.js
+ 6927cd505071bc7dd80e19f4c79f7b5a8a11519999c25d701256d0cb53b38c1a  wasi-worker.js
+ 556d0ccb6680b96b98fb92e48ae353aca9d39ad270dc3a5605bc9905dc65e9fe  wasi.js
+ d77277171c7c92075aff84ae02939397b86b76ac8067f1f77e70e4d0048a0adc  wl.js
+-c752ad321913801df92bb61e716897f7b73d1db4b373f9a77df690466e43beef  x86-worker.js
++ecb2438becf43f79ad1f58473f455eb20917be28d5c6bdbf12b2646ecea9c5cf  x86-worker.js
+diff --git a/app.js b/app.js
+index 33013f33..fdbe660e 100644
+--- a/app.js
++++ b/app.js
+@@ -51,7 +51,7 @@ function ukEngine() {
+     },
+     { once: true },
+   );
+-  import('./unkernel.js?v=427').then(
++  import('./unkernel.js?v=428').then(
+     async (mod) => {
+       ss((s) => s.removeItem('uk-import-retry'));
+       const t = dead ? null : await tails.start();
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index a3f28064..f70a32f8 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -162,7 +162,7 @@ An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qem
+ - Dynamic ELFs (X86-M4a): the PT_INTERP interpreter (e.g. musl's `ld-musl-x86_64.so.1`) is read through the stub from the user's x86-64 sysroot, `$X86_ROOT` (default `/usr/x86_64-alpine`, then `/`), and `LD_LIBRARY_PATH` points at its `lib` and `usr/lib`. `x86setup [PKG...]` (overlay script, X86-ROOT-SETUP) makes that sysroot in one command: Alpine's x86-64 `musl`, `libgcc`, `libstdc++` and `gcompat` (glibc-built programs) plus any PKG, via `apk --root --arch x86_64 --initdb --no-scripts`, with this Linux's repositories and the `alpine-keys` x86_64 keys; a second run reads apk's installed list and writes nothing; offline it says so and removes a sysroot it started. glibc-built programs (X86-GLIBC): their interpreter `/lib64/ld-linux-x86-64.so.2` is gcompat's loader, a small program that execve's the absolute `/lib/ld-musl-x86_64.so.1`, which from x86run is the guest's aarch64 `/lib`; so `x86-worker.js` does what it does inside the sysroot: `ld-musl-x86_64.so.1` is the interpreter and `lib/libgcompat.so.0` is preloaded (`libc.so.6` and friends link to it), with `/usr/lib/inksoc/x86/libinkglibc.so` (overlay, InkShell's own, source `x86jit/shim/inkglibc.c`, 5 KB, no libc) for what gcompat lacks (`pthread_attr_setaffinity_np`, which 7zz calls); as with the loader's `--preload`, its children get the shell's `LD_PRELOAD` back (`remote.mjs` `envSwap`), so `system()`'s aarch64 `/bin/sh` loads no x86-64 library. The general option (run a missing absolute execve path from the sysroot) is not enough: the loader's `--preload /lib/libgcompat.so.0` and every other absolute open would still name the guest's `/lib`. `x86run` passes the program's real path and `x86-worker.js` makes any relative one absolute, so `readlink /proc/self/exe` is absolute as on Linux (glibc's `$ORIGIN` asserts it; D547 X86-RELPATH); argv[0] and AT_EXECFN stay as typed. Test: `x86jit/x86-setup.mjs` (7zz `i`, also as `./7zz`, and an `a`/`x` round trip are gates). File `mmap` is a private copy (zeroed pages filled by pread through the stub); a shared writable file mapping gets `ENODEV`, because it cannot stay in step with the file from here.
+ - Spawn and exec (X86-M4b): `clone(CLONE_VM|CLONE_VFORK)`/`vfork`, as musl's `posix_spawn` and `system()` use them, run the child in place: its registers are saved, its dup2 (onto 0-2), close and chdir are recorded, and its `execve` becomes one SPAWN-FAST call (nr 1001) in the stub; then the parent goes on with the pid. A plain `execve` replaces the stub with the new program. A real `fork` (X86-M5) copies the memory. `x86jit` (`forkSnapshot`) takes only the used parts of the window plus the 64 KB CPU state. `remote.mjs` forks the stub (nr 57), and the child stub connects again (CHILD). `x86-worker.js` posts the snapshot (transferred) to the page. There `inkwasi-run.js` (`runKid`) starts another x86 Worker from it (`restoreFork`, rax = 0); that Worker's calls go to the child's pid. One program and its forks share a count of live forks, at most 8: past that, `fork` gives `EAGAIN` after waiting up to 200 ms for a place. The page counts a fork out once, at its exit_group or at any other end (its stub killed, or its Worker failed). Each fork is a Worker with its own window: there is no copy-on-write, no signals between machines, and no threads. X86-FORK-POOL: the page keeps one spare x86 Worker with x86jit loaded (`inkwasi-run.js` `x86Worker`/`parkX86`); a fork that ends by itself gives its Worker back as the spare (its decoded code dropped, `resetCaches`), so fork + exit + wait loops start no Worker. A spare holds no window (each run makes its own machine), goes after 30 s unused and on low memory (trim). `window.__uk.inkwasi.fork` sums where the forks' time went.
+ - Wine memory mode (X86-WINE-PAGE step 4, opt-in, off by default): `X86_MEM=wine x86run PROG` makes `x86-worker.js` build the machine on x86jit's two-area layout (`x86jit/cpu/mem2.mjs`: area L = guest 0x10000-2 GB identity, for Wine's low reserve and KUSER_SHARED_DATA at 0x7ffe0000; area H = guest 8 GB + up to 2 GB for the program, its libraries, `mmap(NULL)` and the stack; a PROT_NONE reserve writes nothing). The wasm memory is 2 GB + H; `X86_WINE_H=MB` (16-2047, default 2047) sizes H. fork copies only the accessible parts of both areas (`os/fork.mjs`), and in this mode an `execve`/`posix_spawn`/`vfork` of an x86-64 ELF stays on x86jit in the same mode (`remote.mjs` turns it into an execve of the stub on that file, as `x86run` does) instead of going to binfmt_misc/qemu. Also in this mode only: `fchdir` (chdir to the path `/proc/self/fd/N` names; wineserver needs it) and `X86_SYSLOG=1` (each call to the console). Without `X86_MEM` nothing changes. Test: `x86jit/m3-inkshell.mjs` (WINE-PAGE rows), `x86jit/tests/wine-page.mjs` (Wine itself, local). Brief: `docs/briefs/X86-WINE.md` step 4.
+-- Shared memory in Wine mode (X86-BRIDGE-SHM, only with `X86_MEM=wine`): `MAP_SHARED` maps (a memfd, a `/dev/shm` file, any file mapped writable, and `MAP_SHARED|MAP_ANONYMOUS` across fork) live once in a page-wide pool, a shared `WebAssembly.Memory` that `inkwasi-run.js` makes at the first Wine-mode program and hands to every Wine-mode x86 Worker and fork (`x86jit/os/shm.mjs`, objects keyed by the kernel file's dev/inode). The JIT's fast windows stop at the shared maps; an access outside them is checked against each map inline and only a shared byte calls into JS. `memfd_create` is the stub's (a real kernel memfd, so SCM_RIGHTS stays real). Between x86 processes the maps are exact; the kernel file gets the bytes back before a read/pread of it and when a process lets go of its last map. Brief: `docs/briefs/X86-BRIDGE-SHM.md`.
++- Shared memory in Wine mode (X86-BRIDGE-SHM, only with `X86_MEM=wine`): `MAP_SHARED` maps (a memfd, a `/dev/shm` file, any file mapped writable, and `MAP_SHARED|MAP_ANONYMOUS` across fork) live once in a page-wide pool, a shared `WebAssembly.Memory` that `inkwasi-run.js` makes at the first Wine-mode program and hands to every Wine-mode x86 Worker and fork (`x86jit/os/shm.mjs`, objects keyed by the kernel file's dev/inode). The JIT's fast windows stop at the shared maps; an access outside them is checked against each map inline and only a shared byte calls into JS. `memfd_create` is the stub's (a real kernel memfd, so SCM_RIGHTS stays real). Between x86 processes the maps are exact; the kernel file gets the bytes back before a read/pread of it and when a process lets go of its last map. A `MAP_PRIVATE` map of a file that has an object in the pool reads the object until the process writes a page (that page is then its own copy), as Linux shows a private map the file's pages (X86-WINE-NEXT2: Wine's read-only views, such as wineserver's session memory, are private maps). Brief: `docs/briefs/X86-BRIDGE-SHM.md`.
+ - Sockets (X86-BRIDGE-UNIX): `socket`, `socketpair`, `bind`, `listen`, `accept`/`accept4`, `connect`, `getsockname`/`getpeername`, `shutdown`, `setsockopt`/`getsockopt`, `sendto`/`recvfrom` and `sendmsg`/`recvmsg` go to the stub like file calls, so an x86 program's sockets are the guest kernel's (AF_UNIX paths and abstract names, socket pairs, and the other families the kernel has). sockaddr, msghdr, iovec, cmsghdr and the option values have the same layout on x86-64 and aarch64: `remote.mjs` copies them into the stub's buffer with buffer pointers (one iovec for the data). SCM_RIGHTS needs no translation, because the program's descriptors are the stub's. A call that may wait (accept, recvmsg, sendmsg) blocks in the stub when the program has one thread; with green threads the stub only tries (AGAIN, as a pipe read does since M19) and `remote.mjs` parks that thread (`os/threads.mjs` `blockOn`) and tries again every 5 ms, so the other threads go on. `read`/`write` on a socket still block in the stub (as on a pipe, the program's other threads wait). Measured (`x86jit/tests/procipc-page.mjs`, CI step in `x86-m3.yml`): the 8 socket rows of the X86-WINE-PAGE harness pass in [container-Chromium] and [container-WebKit], and busybox `syslogd` + `logger` (x86-64, over `/dev/log`) log the same lines as the guest's own busybox; a socketpair round trip costs ~0.23 ms (two bridge calls), like a pipe's.
+ - Signals (X86-BRIDGE-SIG, `docs/briefs/X86-BRIDGE-SIG.md`): the program's process is the stub's, so the kernel routes every signal (kill from anywhere, a child's exit, `alarm`/`setitimer` timers, Ctrl-C) and `getpid` is the stub's real pid (`getppid`, `kill`, `tgkill` to other processes ask the kernel). x86jit keeps only what is the program's own (`os/signals.mjs`, `os/sigsys.mjs`): its handlers, each green thread's mask, the pending signals, which thread takes one, and the handler frame (siginfo + ucontext, `rt_sigreturn` takes registers and mask back from it). At the program's first signal call the stub starts catching (nr 1005): it catches what the program handles and what every thread blocks, ignores what it ignores, and leaves the rest at the kernel's default, so a signal with no handler ends the stub with that signal and the parent's `wait4` sees it; signals ignored at start (`nohup`, `&`) stay ignored. A caught signal is recorded with its siginfo; the stub sends frame 7 (before the next answer, or at once while it waits for a call: a self-pipe in its `ppoll`), the page raises a flag shared with the x86 Worker, and x86jit takes the signals (nr 1006) at a safe point: the end of a system call, a JIT region exit (budget exits included: a loop without calls still gets it within one budget) or an interpreted block. A call the stub was making returns EINTR when a caught signal comes; as on Linux it is made again after a handler with SA_RESTART, or when no handler ran (the signal was blocked). `tgkill`/`tkill` to the program's own green threads stay inside x86jit (a waiting thread is woken with EINTR); a default action raised inside (`raise`) ends the stub with the signal (nr 1007). `rt_sigsuspend`, `pause` and `rt_sigtimedwait` wait on the page's flag. Measured: the 12 signal rows of `x86jit/tests/procipc-page.mjs` (CI step in `x86-m3.yml`) pass in [container-Chromium] and [container-WebKit], and busybox `sh` traps and `timeout` give the guest busybox's output.
+ - Bridge cost (X86-BRIDGE-COST, `docs/briefs/X86-BRIDGE-COST.md`): a forwarded call is mostly thread wake-ups, not copies: x86 Worker -> page message and page -> Worker `Atomics.notify` (~45-55 of ~100 us [CI-Chromium], kernel in the page), plus page <-> kernel Worker messages when the kernel runs in a Worker (Safari's default with its OPFS disk: ~190 us [CI-Chromium], ~130 us [CI-WebKit]). `X86_BRIDGE=fast` (opt-in, off by default): both ends watch the channel briefly before sleeping (no 'call' message when the page is watching) and the stub sends a reply in one `writev`: ~50% less per call with the kernel in the page, ~25-35% in a Worker; same answers (24-row harness identical). Test: `x86jit/tests/bridge-cost-page.mjs` (CI `x86-bridge-cost.yml`).
+diff --git a/docs/briefs/X86-BRIDGE-SHM.md b/docs/briefs/X86-BRIDGE-SHM.md
+index 7d66cbbd..db2454ed 100644
+--- a/docs/briefs/X86-BRIDGE-SHM.md
++++ b/docs/briefs/X86-BRIDGE-SHM.md
+@@ -64,6 +64,13 @@ How (a) is built (`x86jit/os/shm.mjs`, MIT, own code):
+ Off by default: every piece above runs only on a machine with the Wine layout and a pool. Without `X86_MEM=wine`, no
+ pool is made, the JIT never reaches the Wine branch, and `mmap(MAP_SHARED, PROT_WRITE)` of a file still answers ENODEV.
+ 
++X86-WINE-NEXT2 (`docs/briefs/X86-WINE.md` step 6): a `MAP_PRIVATE` map of a file that has an object in the pool is
++routed to the object too (`cow` maps): reads see what other processes write, as Linux shows a private map the file's
++page cache, and a write (interpreter, bridge or the JIT's slow path) first copies the page into the process's own
++memory and takes it out of the map. Wine needs it: its read-only views are `MAP_PRIVATE` (ntdll `map_file_into_view`),
++so every client's view of wineserver's session memory was a snapshot. A private map made before any process maps the
++file shared stays a private copy. procipc row `memfd_private_view`.
++
+ Not covered (Wine has not needed them so far): futex on shared memory, `lock`-prefixed read-modify-write on a shared
+ byte from two Workers at once (the load and the store are two accesses), instruction fetch from a shared map, x87/
+ fxsave and a few bridge paths (epoll, futex structs) that read guest memory directly, PROT_READ enforcement, `mremap`.
+diff --git a/docs/briefs/X86-WINE.md b/docs/briefs/X86-WINE.md
+index 355588f7..07ff4136 100644
+--- a/docs/briefs/X86-WINE.md
++++ b/docs/briefs/X86-WINE.md
+@@ -207,3 +207,70 @@ Gates [container]: off mode identical (region hashes vs the merged base: sum_mem
+ `print(1)` acf177d6, run-insn with the merged base's case list 653569de); run-insn 6,863/6,863; procipc both browsers:
+ native 32/32, x86run 22/32 (as #1063), Wine mode 29/32 (#1065: 18/24), gates 20/20 and 4/4, syslogd/logger OK; Node
+ tests (remote-node, runaway, region-cap, devfiles, readlink, mmap, raise, mem2, shm) all OK.
++
++## Step 6: X86-WINE-NEXT2 (main and #1067 merged; Wine prints `hello-page` in container Chromium)
++
++Branch `claude/x86-wine-next2-1798468060`, on step 5 (`claude/x86-wine-next-1798461884`), with `origin/main` (the
++SSE4.2/JIT chain #1047-#1057) and #1067 (X86-WEBKIT-MEM: JavaScriptCore GC nudge, bulk `rep stos/movs`) merged in;
++#1067 merged again at its later head, where the GC nudge is **off by default** (owner 28/12; `X86_GC_NUDGE=50` turns
++it on).
++Same run as step 5: `wine cmd /c echo hello-page`, uid 1000, `X86_MEM=wine WINELOADERNOEXEC=1`,
++`x86jit/tests/wine-page.mjs` with the Wine 11.21 sysroot (`WINE_TAR`, kept out of the repository).
++
++**Result [container-Chromium]: Wine prints `hello-page`** (`HELLO=1` in the guest's `/tmp/w.log`, exit `C=0`), in
++320-323 s, with at most 8 x86 processes at once and browser RSS +1,077 to +1,202 MB (three runs: 320 s/+1,202 before
++the copy-on-write maps' last form, 322 s/+1,137 and, at the final head with #1067's nudge-off default, 323 s/+1,077;
++V8 never had the nudge on). Natively in the Alpine x86-64 chroot
++the same command takes 23 s and at most 9 processes (strace). Container WebKit does not get there yet (below).
++
++### Findings
++
++| finding                                                         | evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | change                                                                                                                                                                                                                                                                                                                                                                                                                |
++| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| the shared session object: a client's view of it was a snapshot | Wine maps every read-only view `MAP_PRIVATE` (ntdll `map_file_into_view`: on Linux a private map shows the file's pages until the process writes one); win32u maps wineserver's `__wine_session` section that way (`map_shared_session_block`, `PAGE_READONLY`). x86jit gave a private map a copy made at map time, so objects the server added later (the desktop) never appeared: `Failed to get shared session object`, `get_desktop_window failed to create desktop window` | Wine mode with the page's pool: a `MAP_PRIVATE` map of a file that has an object in the pool reads the object until the process writes a page; the write copies that page into the process's own memory and takes it out of the map (`os/shm.mjs` `cow` maps, `cowPages`; interpreter, bridge and the JIT's slow path). New procipc row `memfd_private_view`: Wine mode FAIL before (later writes not seen), OK after |
++| 49-54 x86 processes at once (natively at most 9)                | win32u `get_desktop_window` starts `explorer.exe /desktop` whenever the thread has no desktop window and waits up to 10 s for it; explorer could not create the desktop (finding above), so every thread that asked started one more explorer: a respawn loop caused by the failure, not a process-creation bug                                                                                                                                                                 | none of its own: with the private maps fixed, at most 8 processes at once [container-Chromium], 7 [container-WebKit]                                                                                                                                                                                                                                                                                                  |
++| "the page does not answer for 90 s after Wine ends" (step 5)    | not the page: `wine-page.mjs` left a 90 s timer per terminal read that fired anyway and marked the page crashed while it answered, and the end-of-run command was a quoted `${...}` the shell refused (no end marker, counted as a hang). Fixed, the page answers 0.1 s after Wine's end [container-WebKit]; the harness also read `C=1` out of `WINELOADERNOEXEC=1`                                                                                                            | harness only: timer cleared when the page answers, template string, `^C=` match; new row "page answers after Wine's end"                                                                                                                                                                                                                                                                                              |
++| WebKit, does it still OOM (task 1)                              | one Wine-mode x86 process (`memhold-x86 20`, `tests/x86run-mem.mjs`, K=6, nudge on) costs 30 MB RSS (31 MB with `X86_WINE_H=512`; step 4 measured ~1.1 GB per Wine-mode Worker before #1067). The whole Wine run is still too big for container WebKit: see the table                                                                                                                                                                                                           | none here                                                                                                                                                                                                                                                                                                                                                                                                             |
++
++Merges: main's `cpu/ssex.mjs` replaces this branch's pextrw/pinsrw, packed conversions and packed float math (main's
++are exact and compiled); `core.mjs` keeps main's wasm-side jump cache and clears it when a shared map moves the JIT's
++fast windows; #1067's bulk `rep` falls back to the element loop when its range touches a shared map. Off mode
++(region hashes vs `origin/main`, Node): sum_mem 48e2a96a, 7zzs i 57353a01 and run-insn with main's case list 8093005c
++are identical; python3 `print(1)` (with `PYTHONHASHSEED=0`, run from the same directory) differs, from two guest-visible
++Linux-accuracy changes of step 5, not from the JIT: argv/envp strings in ascending order (`cpu/elf.mjs`) and run-node's
++host `readlink` (PROTON-P1). With both put back as on main, its hash is main's (e470c4f2, 204 modules).
++
++### Wine's stop now
++
++GC nudge column: whether #1067's JavaScriptCore GC nudge was on in the x86 Workers (V8 is not affected by it).
++
++| `wine cmd /c echo hello-page`          | container Chromium            | WebKit, nudge on (#1067 1a9e0ad1 default) | WebKit, nudge on (`X86_GC_NUDGE=50`, final head) | WebKit, nudge off (final head default, 2 runs) | WebKit, `X86_WINE_H=512`, nudge on |
++| -------------------------------------- | ----------------------------- | ----------------------------------------- | ------------------------------------------------ | ---------------------------------------------- | ---------------------------------- |
++| result                                 | **`hello-page` printed**, C=0 | stop: kernel32.dll c0000135 (C=53)        | stop: kernel32.dll c0000135 (C=53)               | page crashed before Wine ended (see below)     | page ended (WebKit closed it)      |
++| time (lower = better)                  | 320-323 s (natively 23 s)     | 52 s                                      | 121 s                                            | -                                              | -                                  |
++| browser RSS peak, MB (lower = better)  | 2,518-2,640 (+1,077-+1,202)   | 6,934 (+3,976)                            | 7,633 (+4,228)                                   | -                                              | 9,504 (sampled every 2 s)          |
++| x86 processes at once (lower = better) | 8 (step 5: 49-54)             | 7                                         | 7                                                | -                                              | -                                  |
++| page answers after Wine's end          | 0.1 s                         | 0.1 s                                     | yes                                              | -                                              | -                                  |
++
++Nudge on, both stops follow `x86run: Out of memory` (a new Worker's memory refused) and `try_map_free_area mmap()
++error Out of memory`. Nudge off, the WebKit page crashed after 7 and 10 Wine processes had started; in the second run
++the container's kernel killed a process for lack of memory (16 GB for everything, while another session's WebKit test
++held 3-4 GB), so the nudge-off runs say "worse than nudge on here" but not by how much in a clean container.
++
++In container WebKit, new x86 Workers get `RangeError: Out of memory` once about 7 Wine-mode processes are alive (each
++asks a 4 GB memory; the page has a budget for all of them, ~44 GB measured in step 4), and in one run the guest
++kernel's own allocation failed too. Wine then misses explorer and rpcss and the prefix is not finished. Not an OOM kill
++by the container any more (step 5: killed at 13.7 GB). Still logged in Chromium and not stopping it: the preloader's
++low reserve and `map_fixed_area out of memory for 0x140000000` (step 5), `x86run: fault at 0x0` in one process,
++32-bit `syswow64\rundll32.exe` not started (c0000135: x86jit runs 64-bit code only), no FreeType (trimmed sysroot), no
++display driver (expected without X11).
++
++Gates [container]: run-insn 9,220/9,220 (native = interpreter = JIT, also at 0x10000); procipc both browsers: native
++33/33, x86run 22/33, Wine mode 30/33 (before the copy-on-write maps 32 rows: 32, 22, 29), gates 20/20 and 4/4,
++syslogd/logger OK; the new row `memfd_private_view` is the added Wine-mode OK (WebKit re-run at the final head with the
++nudge off by default: same counts); Node tests (remote-node, runaway, region-cap, devfiles, readlink, mmap, raise,
++mem2, shm, sweep-fds, sse42-real, rep-bulk) all OK. No iPhone or iPad run.
++
++Left: WebKit's budget for Wine-mode memories (fewer or smaller memories per Wine process, e.g. area H sized per
++program, or why a busy Wine process costs ~560 MB in WebKit against ~150 MB in Chromium); Wine's speed (320 s against
++23 s natively); the `fault at 0x0` process; 32-bit Windows code.
+diff --git a/index.html b/index.html
+index c1eb2178..445ab76d 100644
+--- a/index.html
++++ b/index.html
+@@ -435,7 +435,7 @@
+ <script src="app/store.js?v=2"></script>
+ <script src="app/mounts.js?v=3"></script>
+ <script src="app/mount-changes.js?v=3"></script>
+-<script src="app.js?v=601"></script>
++<script src="app.js?v=602"></script>
+ <script src="monitor.js?v=17"></script>
+ </body>
+ </html>
+diff --git a/inkwasi-program.js b/inkwasi-program.js
+index 8b912983..dac306e0 100644
+--- a/inkwasi-program.js
++++ b/inkwasi-program.js
+@@ -1,6 +1,6 @@
+ // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
+ import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
+-import { reusable, runKid, runShared } from './inkwasi-run.js?v=47';
++import { reusable, runKid, runShared } from './inkwasi-run.js?v=48';
+ import { runViaServiceWorker } from './inkwasi-sw.js?v=6';
+ 
+ /** A program: its main process and the forks it drives. */
+diff --git a/inkwasi-run.js b/inkwasi-run.js
+index ad4eec6d..c2dc725d 100644
+--- a/inkwasi-run.js
++++ b/inkwasi-run.js
+@@ -6,7 +6,7 @@ const HDR = 128;
+ export const isNode =
+   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
+ 
+-const X86_WORKER_URL = new URL('./x86-worker.js?v=42', import.meta.url); // X86-M3
++const X86_WORKER_URL = new URL('./x86-worker.js?v=43', import.meta.url); // X86-M3
+ let nodeWorker = null; // node:worker_threads' Worker, loaded once
+ 
+ /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
+diff --git a/inkwasi.js b/inkwasi.js
+index b4795228..0b02497e 100644
+--- a/inkwasi.js
++++ b/inkwasi.js
+@@ -19,8 +19,8 @@ import { runBusybox } from './inkwasi-busybox.js?v=3';
+ import { Link, Reader } from './inkwasi-link.js?v=3';
+ import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=7';
+ import { profStart } from './inkwasi-prof.js?v=1';
+-import { Program } from './inkwasi-program.js?v=50';
+-import { dropX86Spare, isNode } from './inkwasi-run.js?v=47';
++import { Program } from './inkwasi-program.js?v=51';
++import { dropX86Spare, isNode } from './inkwasi-run.js?v=48';
+ import { listenServiceWorker } from './inkwasi-sw.js?v=6';
+ 
+ export const INKWASI_PORT = 1031;
+diff --git a/uk-programs.js b/uk-programs.js
+index d2e54b2b..c6765e08 100644
+--- a/uk-programs.js
++++ b/uk-programs.js
+@@ -6,7 +6,7 @@ const OVERLAY = new URL('overlay.tar?v=222', location.href).href;
+ const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
+ 
+ /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
+-const loadBridge = () => import('./inkwasi.js?v=117');
++const loadBridge = () => import('./inkwasi.js?v=118');
+ 
+ /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
+ async function mirrorList() {
+diff --git a/unkernel.js b/unkernel.js
+index 7150f46d..c30cf70b 100644
+--- a/unkernel.js
++++ b/unkernel.js
+@@ -34,7 +34,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=12';
+ import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=18';
+ import { findDistro, bootKernel } from './uk-kernel.js?v=19';
+ import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=10';
+-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=77';
++import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=78';
+ import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
+ import { dropOldSession } from './uk-session.js?v=11';
+ 
+diff --git a/x86-worker.js b/x86-worker.js
+index 3757a4b4..ef6c5aa8 100644
+--- a/x86-worker.js
++++ b/x86-worker.js
+@@ -7,8 +7,8 @@
+ // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
+ // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
+ // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
+-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=39';
+-import { remoteBackend } from './x86jit/remote.mjs?v=34';
++import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=40';
++import { remoteBackend } from './x86jit/remote.mjs?v=35';
+ 
+ const node =
+   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
+@@ -170,7 +170,7 @@ function channel(m) {
+ 
+ onMsg(async (m) => {
+   // X86-BRIDGE-SHM: os/shm.mjs only once the page has a pool (a Wine-mode program ran): other programs never load it
+-  if (m.shm && !shm) shm = await import('./x86jit/os/shm.mjs?v=2');
++  if (m.shm && !shm) shm = await import('./x86jit/os/shm.mjs?v=3');
+   const { sys, done, sigF } = channel(m);
+   const say = (s) => {
+     const b = new TextEncoder().encode(s + '\n');
+diff --git a/x86jit/bench.mjs b/x86jit/bench.mjs
+index 39123b68..481904c6 100644
+--- a/x86jit/bench.mjs
++++ b/x86jit/bench.mjs
+@@ -1,7 +1,7 @@
+ // M1 bench, shared by Node (bench-node.mjs) and the browser page (page.html).
+ // For each test: interpreter on N=1e7, JIT flat and JIT TLB on N=1e7 and N=1e9.
+ // Guest instruction counts come from the interpreter (exact on 1e3 and 1e7, linear for 1e9).
+-import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs?v=39';
++import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs?v=40';
+ export const TESTS = ['sum_reg', 'sum_mem', 'sum_call'];
+ const MASK = 0x8d5; // CF PF AF ZF SF OF
+ 
+diff --git a/x86jit/core.mjs b/x86jit/core.mjs
+index 5da633c0..9258fb33 100644
+--- a/x86jit/core.mjs
++++ b/x86jit/core.mjs
+@@ -5,25 +5,25 @@
+ 
+ import { RNAMES } from './cpu/consts.mjs?v=3';
+ import { rflags } from './cpu/flags.mjs?v=3';
+-import { getIns, interpBlock } from './cpu/interp.mjs?v=26';
++import { getIns, interpBlock } from './cpu/interp.mjs?v=27';
+ import { jitable, setM1Only } from './jit/ops.mjs?v=4';
+-import { compileRegion, setCountJit } from './jit/region.mjs?v=28';
++import { compileRegion, setCountJit } from './jit/region.mjs?v=29';
+ import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
+-import { doSyscall, sayErr } from './os/syscalls.mjs?v=26';
+-import { sigCheck } from './os/signals.mjs?v=10';
+-import { preempt } from './os/threads.mjs?v=25';
++import { doSyscall, sayErr } from './os/syscalls.mjs?v=27';
++import { sigCheck } from './os/signals.mjs?v=11';
++import { preempt } from './os/threads.mjs?v=26';
+ export { exportFiles } from './os/files.mjs?v=7';
+ export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=11';
+ export { BASE } from './cpu/consts.mjs?v=3';
+ export { makeMachine } from './cpu/machine.mjs?v=5';
+ export { wineLayout } from './cpu/mem2.mjs?v=3'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
+-export { loadElf, elfInterp } from './cpu/elf.mjs?v=26';
++export { loadElf, elfInterp } from './cpu/elf.mjs?v=27';
+ export { decode } from './cpu/decode.mjs?v=12';
+-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=26';
+-export { doSyscall } from './os/syscalls.mjs?v=26';
++export { resetCaches, interpBlock } from './cpu/interp.mjs?v=27';
++export { doSyscall } from './os/syscalls.mjs?v=27';
+ export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
+ export { setM1Only, jitable } from './jit/ops.mjs?v=4';
+-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=28';
++export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=29';
+ 
+ // ---------------------------------------------------------------- driver
+ // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
+diff --git a/x86jit/cpu/elf.mjs b/x86jit/cpu/elf.mjs
+index 665da9ad..e73b2547 100644
+--- a/x86jit/cpu/elf.mjs
++++ b/x86jit/cpu/elf.mjs
+@@ -4,7 +4,7 @@
+ 
+ import { PIE_BIAS, STACK_SIZE, STACK_TOP, XMM } from './consts.mjs?v=3';
+ import { lin, page } from './machine.mjs?v=5';
+-import { mmapAlloc } from '../os/syscalls.mjs?v=26';
++import { mmapAlloc } from '../os/syscalls.mjs?v=27';
+ import { wineZero } from './mem2.mjs?v=3';
+ 
+ // ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at PIE_BIAS, PT_INTERP: the interpreter's bytes in `interp`,
+diff --git a/x86jit/cpu/fpstate.mjs b/x86jit/cpu/fpstate.mjs
+index 2c3aa4db..a0dfb9cb 100644
+--- a/x86jit/cpu/fpstate.mjs
++++ b/x86jit/cpu/fpstate.mjs
+@@ -4,9 +4,9 @@
+ // MIT, clean room: written from the public Intel/AMD manuals (Intel SDM vol. 2 CMPPS/CMPSD, FXSAVE table 3-53).
+ 
+ import { XMM } from './consts.mjs?v=3';
+-import { iAddr, mset, xget, xset } from './interp.mjs?v=26';
++import { iAddr, mset, xget, xset } from './interp.mjs?v=27';
+ import { lin } from './machine.mjs?v=5';
+-import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=23';
++import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=24';
+ 
+ export const MXCSR = 200; // q[25] of the CPU state (jit/region.mjs JCOUNT is q[24])
+ // MXCSR is kept XOR its reset value 0x1f80 (all exceptions masked, round to nearest): loadElf zeroes the CPU state at
+diff --git a/x86jit/cpu/interp.mjs b/x86jit/cpu/interp.mjs
+index 95eda10e..45ce25a3 100644
+--- a/x86jit/cpu/interp.mjs
++++ b/x86jit/cpu/interp.mjs
+@@ -20,10 +20,10 @@ import {
+ import { decode } from './decode.mjs?v=12';
+ import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
+ import { lin } from './machine.mjs?v=5';
+-import { sse } from './sse.mjs?v=26';
+-import { fpstate } from './fpstate.mjs?v=24';
+-import { x87 } from './x87.mjs?v=23';
+-import { doSyscall } from '../os/syscalls.mjs?v=26';
++import { sse } from './sse.mjs?v=27';
++import { fpstate } from './fpstate.mjs?v=25';
++import { x87 } from './x87.mjs?v=24';
++import { doSyscall } from '../os/syscalls.mjs?v=27';
+ 
+ // ---------------------------------------------------------------- interpreter
+ // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
+diff --git a/x86jit/cpu/sse.mjs b/x86jit/cpu/sse.mjs
+index 42396828..c3bba9b3 100644
+--- a/x86jit/cpu/sse.mjs
++++ b/x86jit/cpu/sse.mjs
+@@ -4,9 +4,9 @@
+ 
+ import { MASK, XMM } from './consts.mjs?v=3';
+ import { setExpl } from './flags.mjs?v=3';
+-import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=26';
++import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=27';
+ import { lin } from './machine.mjs?v=5';
+-import { ssex } from './ssex.mjs?v=13';
++import { ssex } from './ssex.mjs?v=14';
+ 
+ // SSE2 integer ops on 16-byte lanes.
+ export function sse(m, I) {
+diff --git a/x86jit/cpu/ssex.mjs b/x86jit/cpu/ssex.mjs
+index 98b282c3..bd52ff4b 100644
+--- a/x86jit/cpu/ssex.mjs
++++ b/x86jit/cpu/ssex.mjs
+@@ -9,8 +9,8 @@
+ // MIT, clean room: written from the public Intel/AMD manuals.
+ 
+ import { rflags, setExpl } from './flags.mjs?v=3';
+-import { mxcsr } from './fpstate.mjs?v=24';
+-import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=26';
++import { mxcsr } from './fpstate.mjs?v=25';
++import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=27';
+ import { lin } from './machine.mjs?v=5';
+ 
+ // the source operand as 16 bytes: an xmm register, or n bytes of memory (the rest 0)
+diff --git a/x86jit/cpu/x87.mjs b/x86jit/cpu/x87.mjs
+index e544fe18..d8abf00a 100644
+--- a/x86jit/cpu/x87.mjs
++++ b/x86jit/cpu/x87.mjs
+@@ -8,7 +8,7 @@
+ // between them) are exact. Exception flags are not kept and no #MF is raised (every exception is masked on Linux).
+ 
+ import { rflags, setExpl } from './flags.mjs?v=3';
+-import { iAddr } from './interp.mjs?v=26';
++import { iAddr } from './interp.mjs?v=27';
+ import { lin } from './machine.mjs?v=5';
+ 
+ // Bytes 512..663 of the CPU state (cpu/consts.mjs: free after xmm); exec zeroes them, so each field reads 0 as its reset value
+diff --git a/x86jit/jit/region.mjs b/x86jit/jit/region.mjs
+index 013743c8..a8fabe63 100644
+--- a/x86jit/jit/region.mjs
++++ b/x86jit/jit/region.mjs
+@@ -29,7 +29,7 @@ import {
+   XMM,
+ } from '../cpu/consts.mjs?v=3';
+ import { ENDS } from '../cpu/decode.mjs?v=12';
+-import { getIns } from '../cpu/interp.mjs?v=26';
++import { getIns } from '../cpu/interp.mjs?v=27';
+ import { lin } from '../cpu/machine.mjs?v=5';
+ import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
+ import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
+diff --git a/x86jit/os/fdio.mjs b/x86jit/os/fdio.mjs
+index ddb26882..a07fc203 100644
+--- a/x86jit/os/fdio.mjs
++++ b/x86jit/os/fdio.mjs
+@@ -5,7 +5,7 @@
+ 
+ import { lin } from '../cpu/machine.mjs?v=5';
+ import { writeStat } from './files.mjs?v=7';
+-import { blockOn } from './threads.mjs?v=25';
++import { blockOn } from './threads.mjs?v=26';
+ 
+ const EBADF = -9,
+   EAGAIN = -11,
+diff --git a/x86jit/os/shm.mjs b/x86jit/os/shm.mjs
+index 6f75294c..f51bd776 100644
+--- a/x86jit/os/shm.mjs
++++ b/x86jit/os/shm.mjs
+@@ -156,8 +156,14 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
+   const s = m.shm,
+     p = s.p,
+     io = m.remote && m.remote.io,
+-    n = Number(pg(len));
+-  let id;
++    cow = (flags & 3) === 2;
++  let n = Number(pg(len)),
++    id;
++  // X86-WINE-NEXT2: MAP_PRIVATE of a file: Linux gives the file's pages until the process writes one (then that page is
++  // its own copy), so a private map sees what other processes write to a shared map of the file. Wine relies on it: its
++  // read-only views are MAP_PRIVATE (ntdll map_file_into_view), e.g. every client's view of wineserver's session memory.
++  // Routed to the object while one exists (another process maps the file shared); a write copies the page (cowPages).
++  if (cow && (flags & 0x20 || !io || !Atomics.load(p.i32, 3))) return null;
+   if (flags & 0x20) {
+     lock(p);
+     const k = ++p.i32[2];
+@@ -174,7 +180,9 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
+       Number(st.ino & 0xffffffffn) | 0,
+       Number(st.ino >> 32n) | 0,
+     ];
+-    if (!(prot & 2) && !has(p, k)) return null;
++    if ((cow || !(prot & 2)) && !has(p, k)) return null;
++    if (cow && st.size <= off) return null;
++    if (cow) n = Math.min(n, Number(pg(BigInt(st.size - off)))); // past the file's end: zero pages of its own
+     let fresh = false;
+     lock(p);
+     id = findOrMake(p, 1, ...k, Math.max(off + n, st.size), (u8, o, c) => {
+@@ -212,8 +220,8 @@ export function shmMap(m, at, len, prot, flags, fd, off) {
+     p.i32[E(id) + 1]--; // findOrMake counted this process again
+     unlock(p);
+   } else s.objs.set(id, (o = { fd: -1 }));
+-  if (prot & 2 && !(flags & 0x20) && o.fd < 0 && io) o.fd = io.keep(fd);
+-  s.maps.push({ lo: at, hi: at + pg(len), id, off: BigInt(off) });
++  if (prot & 2 && !(flags & 0x20) && !cow && o.fd < 0 && io) o.fd = io.keep(fd);
++  s.maps.push({ lo: at, hi: at + BigInt(n), id, off: BigInt(off), ...(cow ? { cow } : {}) });
+   s.maps.sort((x, y) => (x.lo < y.lo ? -1 : 1));
+   windows(m);
+   return 0;
+@@ -374,6 +382,21 @@ const dirty = (s, r) => {
+   if (!s.p.i32[E(r.id) + 5]) Atomics.store(s.p.i32, E(r.id) + 5, 1);
+ };
+ 
++// a write to a private map (r.cow) at [lo, hi): its pages get the object's bytes as they are now, in this process's
++// own memory, and leave the map (the JIT's windows change: compiled regions go at the next block)
++function cowPages(m, r, lo, hi) {
++  const s = m.shm,
++    a = (lo & ~4095n) > r.lo ? lo & ~4095n : r.lo,
++    b = pg(hi) < r.hi ? pg(hi) : r.hi;
++  views(s.p);
++  for (let g = a; g < b; g += 4096n) m.u8.set(s.p.u8.subarray(poolAt(s, r, g), poolAt(s, r, g) + 4096), lin(g));
++  const keep = s.maps.filter((x) => x !== r);
++  if (r.lo < a) keep.push({ ...r, hi: a });
++  if (r.hi > b) keep.push({ ...r, lo: b, off: r.off + (b - r.lo) });
++  s.maps = keep.sort((x, y) => (x.lo < y.lo ? -1 : 1));
++  if (!keep.some((x) => x.id === r.id)) detach(m, r.id, s.objs.get(r.id));
++  windows(m);
++}
+ /** n bytes at guest a, from the pool where shared (null when no byte of them is shared: the caller reads its memory). */
+ export function shGet(m, a, n) {
+   const s = m.shm;
+@@ -400,7 +423,8 @@ export function shPut(m, a, b) {
+   for (let i = 0; i < n; ) {
+     const g = a + BigInt(i),
+       r = at(m, g);
+-    if (r) {
++    if (r && r.cow) cowPages(m, r, g, g + 1n);
++    else if (r) {
+       const k = Math.min(n - i, Number(r.hi - g));
+       s.p.u8.set(b.subarray(i, i + k), poolAt(s, r, g));
+       dirty(s, r);
+@@ -441,6 +465,12 @@ export function shAcc(m, a) {
+     else m.u8.set(shGet(m, a, n), scr);
+     return scr - WIN;
+   }
++  if (st && r.cow) {
++    cowPages(m, r, a, a + BigInt(n)); // the page is this process's own now
++    const l = lin(a);
++    m.u8.set(m.u8.subarray(scr, scr + n), l);
++    return scr - WIN;
++  }
+   const p = views(s.p),
+     o = poolAt(s, r, a);
+   if (n === 4 && !(o & 3)) {
+diff --git a/x86jit/os/signals.mjs b/x86jit/os/signals.mjs
+index 0160e62c..a8aa8291 100644
+--- a/x86jit/os/signals.mjs
++++ b/x86jit/os/signals.mjs
+@@ -9,7 +9,7 @@
+ // handler when the handler has SA_RESTART (and the call can restart), or when no handler ran at all (the signal was blocked).
+ // MIT, clean room: from the Linux man pages (signal(7), sigaction(2), sigreturn(2), sigprocmask(2), sigsuspend(2),
+ // rt_sigtimedwait(2), tgkill(2)) and the x86-64 SysV ABI (ucontext layout from the public kernel uapi headers' field list).
+-import { mget, mset } from '../cpu/interp.mjs?v=26';
++import { mget, mset } from '../cpu/interp.mjs?v=27';
+ import { lin } from '../cpu/machine.mjs?v=5';
+ import { rflags, setExpl } from '../cpu/flags.mjs?v=3';
+ 
+diff --git a/x86jit/os/sigsys.mjs b/x86jit/os/sigsys.mjs
+index 8b0ed3e1..59668df6 100644
+--- a/x86jit/os/sigsys.mjs
++++ b/x86jit/os/sigsys.mjs
+@@ -4,9 +4,9 @@
+ // Waiting for a signal: with one thread the Worker sleeps on the page's flag (m.sigF[0], remote.mjs sigWait) while the stub
+ // waits for its next call (a signal wakes it, inkwasi.c get()); with green threads the thread is parked (blockOn) and the
+ // others run. MIT, clean room: from the Linux man pages (sigsuspend(2), pause(2), rt_sigtimedwait(2), tgkill(2)).
+-import { mget, mset } from '../cpu/interp.mjs?v=26';
++import { mget, mset } from '../cpu/interp.mjs?v=27';
+ import { lin } from '../cpu/machine.mjs?v=5';
+-import { blockOn } from './threads.mjs?v=25';
++import { blockOn } from './threads.mjs?v=26';
+ import {
+   UNBLOCKABLE,
+   gather,
+@@ -20,7 +20,7 @@ import {
+   sigprocmask,
+   takePending,
+   th,
+-} from './signals.mjs?v=10';
++} from './signals.mjs?v=11';
+ 
+ const bit = (s) => 1n << BigInt(s - 1);
+ const sx = (v) => Number(BigInt.asIntN(64, v));
+diff --git a/x86jit/os/syscalls.mjs b/x86jit/os/syscalls.mjs
+index 44780545..ba6867d0 100644
+--- a/x86jit/os/syscalls.mjs
++++ b/x86jit/os/syscalls.mjs
+@@ -4,10 +4,10 @@
+ 
+ import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
+ import { rflags } from '../cpu/flags.mjs?v=3';
+-import { mget, mset } from '../cpu/interp.mjs?v=26';
++import { mget, mset } from '../cpu/interp.mjs?v=27';
+ import { lin, page } from '../cpu/machine.mjs?v=5';
+ import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=3';
+-import { fdSys } from './fdio.mjs?v=14';
++import { fdSys } from './fdio.mjs?v=15';
+ import {
+   cstr,
+   devRead,
+@@ -23,9 +23,9 @@ import {
+   truncate,
+   writeStat,
+ } from './files.mjs?v=7';
+-import { sigCheck, sigreturn } from './signals.mjs?v=10';
+-import { sigSys } from './sigsys.mjs?v=5';
+-import { threadSys } from './threads.mjs?v=25';
++import { sigCheck, sigreturn } from './signals.mjs?v=11';
++import { sigSys } from './sigsys.mjs?v=6';
++import { threadSys } from './threads.mjs?v=26';
+ 
+ // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
+ // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
+@@ -531,13 +531,11 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
+       if (m.mem2 && !a2 && flags & 0x20) wineReserve(m, at, at + page(len));
+       else if (m.mem2) wineZero(m, at, at + page(len));
+       else m.u8.fill(0, l, l + Number(page(len)));
+-      // X86-BRIDGE-SHM (Wine mode with the page's pool only): MAP_SHARED goes to the pool (os/shm.mjs); null = a read-only
+-      // map of a file no process maps shared: the private copy below, as before
++      // X86-BRIDGE-SHM (Wine mode with the page's pool only): MAP_SHARED goes to the pool (os/shm.mjs), and MAP_PRIVATE of a
++      // file that has an object there (X86-WINE-NEXT2); null = the private copy below, as before
+       if (m.shm) {
+-        const r =
+-          (flags & 3) === 1
+-            ? m.shm.ops.map(m, at, len, Number(a2), flags, mfd, off)
+-            : (m.shm.ops.unmap(m, at, at + page(len)), null);
++        const r = (flags & 3) === 1 || !(flags & 0x20) ? m.shm.ops.map(m, at, len, Number(a2), flags, mfd, off) : null;
++        if (r === null) m.shm.ops.unmap(m, at, at + page(len));
+         if (typeof r === 'number') {
+           if (r < 0) mapDel(m, at, at + page(len));
+           return ret(r < 0 ? r : at);
+diff --git a/x86jit/os/threads.mjs b/x86jit/os/threads.mjs
+index 46d05220..0f2a10b5 100644
+--- a/x86jit/os/threads.mjs
++++ b/x86jit/os/threads.mjs
+@@ -4,10 +4,10 @@
+ // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
+ 
+ import { XMM } from '../cpu/consts.mjs?v=3';
+-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=23';
++import { X87, X87_SIZE } from '../cpu/x87.mjs?v=24';
+ import { lin } from '../cpu/machine.mjs?v=5';
+-import { MXCSR } from '../cpu/fpstate.mjs?v=24';
+-import { gather } from './signals.mjs?v=10';
++import { MXCSR } from '../cpu/fpstate.mjs?v=25';
++import { gather } from './signals.mjs?v=11';
+ 
+ const ENOSYS = -38,
+   EAGAIN = -11,
+diff --git a/x86jit/page.html b/x86jit/page.html
+index a9eda442..d81dfaed 100644
+--- a/x86jit/page.html
++++ b/x86jit/page.html
+@@ -7,7 +7,7 @@
+ <p><button id="go">Run</button> <label><input type="checkbox" id="big" checked> N=1e9 runs</label></p>
+ <pre id="log"></pre>
+ <script type="module">
+-import { bench } from './bench.mjs?v=39';
++import { bench } from './bench.mjs?v=40';
+ const out = document.getElementById('log');
+ const log = (s) => { out.textContent += s + '\n'; };
+ async function go() {
+diff --git a/x86jit/remote.mjs b/x86jit/remote.mjs
+index f929862c..b85553f9 100644
+--- a/x86jit/remote.mjs
++++ b/x86jit/remote.mjs
+@@ -7,9 +7,9 @@
+ // (a short read/write is legal; libc loops).
+ //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
+ //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
+-import { lin, forkSnapshot } from './x86.mjs?v=35';
+-import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=10';
+-import { blockOn } from './os/threads.mjs?v=25';
++import { lin, forkSnapshot } from './x86.mjs?v=36';
++import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=11';
++import { blockOn } from './os/threads.mjs?v=26';
+ 
+ const AT_FDCWD = -100,
+   AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno
+diff --git a/x86jit/tests/bin/procipc-x86 b/x86jit/tests/bin/procipc-x86
+index 67b2a18010a06d93c7277251057535e5f86476a0..9a79859f9c17292864a464dd128a2fe275b80dc0 100755
+GIT binary patch
+delta 14706
+zcma)j30zcF`~STcMp1-8SsYmh7!(i$R20NP&_S;(in*t`1ZbM6A-GlVr~~OVPHIPU
+z$;`}L)2u1nN)S}kpZ2C%uUabZm(VmzMYHDjJ?G2}yl?OS|M~Ix%suBk=lMS8+0Jqo
+zHd@>_?sQ)sBeq=;JEPTUf&Gm?y<$_B$bBKa<tzms-WE}`z%S8DT=Cm<$xE~qh!x&`
+zS%RQ^fJ;)9vhRNc!F)w&yN|^CB(=YkA!H?;kZTVMJ{f{sTbq)bA=Gy;*h+o;L@~$q
+zR@>8}XeFb3<Gcz4LAK~)pFz?a6UhqSNHLQXbc={TL<g3w`lM6nX~Y=iRq7@CK{MAJ
+z60|64mFIRbYWaDAgom{^f>?=uLD@GDNb^zI)M!_iT?Iw9zOM687BcqIcC@8YW^r)Y
+z6N<Q%AqbWfB_UG~2AZp6tCs?6WUD_l%BhGA^?hI#6!o8WyKEVzi!PKq`$a{Aq%K#x
+z8G$ezNgVS+=Ge>^GRM^@?{J|%qToWuaiN9HgpPL!J^0LSZ`h%{z(HGFpnMKWXa<UP
+zf!+kDzSwTJD^VF3A0|w90V6o@@yR9=9-z)m7({`+0Hn^)DldH^2$|+1aB=yAzwGv7
+z2A!v%^czBnM>EaGsOza4)a4V92$?hr=sCY%LV3Uq7a9?x!~1%fdcTHy|1dgb>olF`
+z0RTb%#qzq&Pr0}oxF&)|NkuR$Zl*?0b=g|*)w&@o{tIr?f8s<3u0XxA%BZfWvJjfE
+zrl)c0mDTEsvsOdC*x%ZHo5B28>A3@ullm|x<)GjpiG)WG=W{2Tob*rBxsy8o0VlPG
+zKPp>69p&M6fOoP1{tU=euRNNiuDHup&9xTljNHat^DSm$BUEEHa)L$~2_KvO3{aQn
+z!R^%80(E&`S~W3|jdAMoZfMr$v#5-9x$H8;`6wNLuFVoWsdvgLAOJOo4=G2mVqEMT
+zQ8shTt(}5ku#{3<xC<BepSXO$WNV48%>ncX2J<~-+(;N|(6v!loZ4nQ0Cnu@tdp6h
+zzdTDKv&{G5uJY5A@fK$1=HpIh2_2q7`8&v~?M6G&L%s3{{Bxt>8)X6c!ncbg_9r)d
+zyNG9quU}+vJOlt8>Ov2Ff>bme@fh<$4Vl=X0~x9bH;%-lr&&~@Lps$8G+z|oL3GN`
+z9Z)*I*6pmjbHabU6<teuv)G<N!DCxq%VPUH3g;YNj5?3)XN{O{GnAnmwB7|O;h?Bm
+zVVVo|oD20jMfIZIa%bMcBJ|F14C`re(^GXa)GLo=s4E`9N7<*Ci2*Kb2C#J1@Nlgf
+zr7d8x&zKtJP#PKEAz0GpkvBR-_V$Ft)br}HGHUQY(wJ4XD7aOdk1?zAQ8=wyiaNJy
+zEBUEIU`jH_P$<LbM^KFU3AA!|!Z`nnk73XL%2+y5!WPmcFf=5T@>=z+T{5G<Q$G($
+zpnTDbuFT;W*26K^SEciHIS|1y*HqFDB}q?+UpHx*o*eg!kTmJ!j$cr~%a}X+6)Y8w
+zDe(wtc3V$E`~#((TS=;aQb6QUXHNZg#A!~$L$bhMXPlnOe6SY<_rVTuz?cjaP9J>W
+z0<C_?7SdD>TI2#*ILNaZXsQeJB0zj06*(^3g_{`7f#20Mjn>r#jHN)jkShCANKQb=
+za~C(m6^CW(Se*}4><-35TDVs>U*Rr)YYb~B#r@!n1@POUYTm6>_2tgohBn>gFv*c$
+zQ#WIC)Al%@L1B(n^#gDqukfcVAISH>pU`029Lvi?bY)hC^(8*-qmA=3(8cz`w?M5G
+zI-?Vz0>k}HxE$=syz8Fg%$7kglxNFZ)ee)n>dJ4hbtMHZ1_s(#qWRAHQeUXr86m9%
+zorh=^ps-)A7K&UkdITDm^Z_I_460O7S<^OAPUrdqi+AQz0$udlLN1$IROM!Ks{(?M
+zqgzmLd4qo=!J0tnR1cCC)PXDt948JXR|7|hPf4$!En+0O8Wb${Ab$mQPs!vbiE=<)
+zdVOC7HP#^D<{G-wJ!W0p`wup9_iBhXEZldL9^*O>7U77U5<oTt_sf?koq0GL#M%sx
+zt3Y!X&q1t|zTKINEhxBm?xGXk@k8NE;G3v(V_v>bl0vk`2i+Jb%>_CHR)CJ6aDrC3
+zKtcE6(cQ||9Mr-E+QUK1nt>*`K)3E8ptEW6mUG-UD7c1;j2t+!88F%f+)aV$6qv_>
+z@4A4~IWDXj?mp_=wAmEb0=UZ7aB@tolD+|sVrkGFHOIbn51WXI3=UQGzt@%dAjKuU
+z5~ARP!(TV~;2oEA4VAtP`*l+~8O*npSh6lOtfNG;+N#fXaew;@xF>*H8IMtZQ-?my
+z95$RR?CP%r3*${hMY-04&&qqCHO<Q2L=zU%a#Jtrt|R1?;85`mGC52yCXkQAqI^5>
+z{49W$-0sS|<WiW{*guJxvkV3Ia=WjXIT{qsL494I8FyJo+j7wJE|5D1T|d|ax(pH@
+zsTV*zq!$v|U=c3d579utc{`f{x43{31+tK?NF-jJlF0X34d%=*T3yJQ6yVGTod?^E
+zM;}6tQ&$GwfqQn5gzx~(v8pCr9zZ<TrOzGmLU^e0cmh+TE%f15AH^C4J=URcTD{o?
+z`n3U8@4->fIp67G>c5hyu7AVDc9OE0m9dabLzh2FHr??s{{^*1H$bhGd5(~d$Rtn0
+zqqRwBA8JGO#y!fpTr9n)qj4E24fb}VZ$wO?28RptQRPe*dTfeTo~%Q&mZ6lp^iW&t
+zuA`}%Ykq(;9TjvNQgLi{$)b)?Hi2kauiHrL6%dhHBU?jugGaWiHXb1VjOgmy6{AAa
+zVi38fmi$coBD?y=gFQ19CkTFuXjrHGNJd8{NlHCg8X1;9H=CwnX;H1J_-9C`1AMub
+z=}2djvV8ys_8NmOi)uKorpDGzN$_CBem3SN6nxAN>&YLHp*>>bS#)Nh;L&-3G5SB-
+z+Z3H)F3`|=8Xe^(8LSJ4yNp%Ftoov!4tM}p=oV^GZR9n-O1j-EJKm$c>+8u1U79pg
+zA>ZiQ8`H68)vCIKkNzo@SUu^wYeK_(^dQcJg1QVxSHa@%M`fKYRag3S0%HJVnHt2>
+z+fDNud(LvK=oYV^6*|rhTuqH_o0**lW8v!ID7e`v3Mq`z_N(j+{uIR{&S`dC1!eSK
+zfx?-TDi=t(O{XHyl`r3gDl-8m>vf6JnA;>VF~r!G8sdQ@sa5@Q8+F<=_hxpLeS!w;
+zibHl-ROiqOKRGPAwf4VRG{NA|p^}LWhr0|GuXlhnSX9eUSX5SAQx)8(-ehWbQH3E~
+zvf6OmqMC&+W<jb_(gzmV_|$0u2JV3iw@6LLD4k^$6%-C`Q=?c~VNtbXRh83u4Ie4d
+zq)n$Jsr4<=r&If=)BUM+dv7u0gi4m{9Uw!l#mYd57S)DZ<h4$**~Q=~uPV80QN4tk
+zsnHvHYM7oXFIq4)^LUqYG${Hhn<M&PzjP|P>n6F^DOBu8yrYvP_nRauI>PuBqD>D6
+z9?EkV8=mZ8u2FjSq8>)WSh=7qR8Y3Ab{sTiYjPJDjr*fEinPYLCm$z>4v7XmMfnK@
+z&-+z2D%rmXg);%#xm5Y;20gs5)R9}!;e~B(Huu4FNW%@Y8^9$xH+H_ocpl0v=!eaL
+zQXMx7_moAMOc@VlKR`^YJ+z`abc5QGYxSD(1yw>d?+fyBOoa5-4YDjo7upX*^JQdl
+zEGj&P=dNS5_N5ze0XY+sEM;D&G3w%u%;DZy2f6fi{w!3*-IMC#_2xSFeg__SO!8ub
+z2JT!5i1}!iMW<tGThPTcTSP0W<-nC!L8VL^b59N})LGT$dfD`+z0^O`^vu0fZSjBU
+zI{7R%*xwuKF;&yR$5lOWja-ZE*dwhY#HA=@D7e4%pD}@6D4hPj`MDERcnuTo6Xg*}
+z@7zmzdX>!Y96e}ZU#jU%8FPM1KY-|>M;imtK<d!OFMNtFh8t>C!>@6Zl{G7%R4wCI
+zmiD2uC|-Y!-0$o!htiqG<y=vQK#sY_C5a_?JQyr0`&F98tr4I1xYEl}<f;uPv&!!x
+zx8MAX<i&;izRyxzzZHGl@}R3^VVutWZ5`H%j7p6W`v=ts^TnN(%C%&c!9mK}<xL7&
+z)17H*T1HK}#T3G^_z0Fs<x>vvtE79GvcknXlJYiXTCMUfxGl&$_1<G9Ma(qc&oq&Y
+z_+fFMBBhZ@EA}{*e0b$=x1}oFmTGF05>gfaT&EatDsk|jLdU>v$B*Xg(4hH+B!|<K
+z*GOuY0ig#!1=}GQqda*VWCI?v)zL}~4bz)sLzmD#w;_oKX_pmzb0b(*97e&jV*W0w
+zpMN$AXI6}aRPN9ZFOxsIL?m|PpcyXE01j%zO6vrvT%f_1NnS#v@gpewZ~I2yGz1k7
+zPC$(}?53TnR9dLB6oX}&PDAa~Dz8sRzNFTbbff2s;aTSTT&qEsXfR)elG~8uEZOG+
+z$2B~13Esp_eSIM2rXjUZrzt(g1|jznT1jc)L>=8-GF-x*5n()o5Y?*w=Mv2YT082f
+zu?dVFmpS5JxKm;_DQD+!kDo_}`KU$pHrTP`IriC=Fwdfz&uArgcuuqVJZ1rlnq&JZ
+z;vl;H7~%f$K(QUQR+WMtn)2L%4EifrEdB}Tz&?R%YIUwvbrMd7t13}o22^F0-zfFA
+zsJzi_FyF)^DH+3^Q--;0{spPl5y9ck8TAuiM7Lp>LYd?zX?oml7P6mF=ZwK%Y^b*Q
+zfA|v}n&6sRjg8_c9<AJMuqyA84M~Pkug+%nzhXKn4#blq)1MxtKg!mZGh|B|cUav&
+zpsA_GLr!fd{n_F*8e$ecS&$+&zmpu#tkLJYhJNu!(yMDkm`^jk0$iQZKSHk~%7IY&
+zxW*WqNEMjtX|5^lt=xM{5E`B+YeJ!MigFbN&*%NySs16HU|PW;-{5S+?L2%D@?Ngo
+z_@*c*gRJ0C)7V~77Ns<;63u4y6=i=<h{y6_K5V*50=k98&w?z7oahoc3?ly@Pnph=
+z7rUhxFT^vqO{ZC=QG%d0yX!4S3Jc1!E;P6Jli($1Kv9>sMN%Lef|W!wtN1CFTXws-
+zmY&#fU=R+p#0C58#T~$ZvXr{KvE@E`PBy5s>gfH~<R$3o8p0g&S~N=TnM+6mOd@v_
+zPR}fb4DOjR7f5Dzo$+!oLv?b2>b5e_9u!VciVM{80^GSn+0H=^Q1FpXa?oqdKyEJ3
+z+4I;*=_B-gt)X*FBUaiqi!o}6F4&SoA3_X)xi}$}q$oqU;B_v+;oOACW`cJj(A<Ri
+zR4`oznD@RX3CTg?36hf>Dn3u9CWjgd;BmHkB)TB>e*y9VyMe{p<MeD0`jz-8$ljau
+z$!e>k>XkL>iXR)kR9+&dlDmtuh}a|2xCgqhSv&hJ76W&6*+Lkkv<zY{%tyh!v6L%)
+z;bW%@&G)#%-7$JYg7QNk1BAH%3%4+zZ~Gg-4FKnR5b{xvXrsJ@4szrGjXqMskE_&1
+zsWLN_R3+V&;avI#6kHugL_7UW`l27;jQQ|i7JbrOqVqf80kO=)Is|AS@|2!EB2A5|
+z(onW384tAL1Fu0ql%<ntqH|wmnH7WiS7h4~^uXy(lf&p3?J<V3y92*rq{}>1p9Vhu
+zTq2%^1M5o-z0Gv=7SLXadRN`Nx0R!N#8z^)r(WDld{R;pJC|d`!voDXsETe-!L%8U
+ze;Huz^&hbfSzmH9|BQP|O#QKBZc3;zBpRUFOmqD}a~<0W*jpCp^$}vBEbGMF>838D
+zX9Hz{h6U^d3hvTHJYdg#<czRYKMEv1-u82dayKQ1gI2mg2^<tcLB0@6mz78ts^lDr
+zPSqy<(Vh)uaG`!j*kIG?O-)062NEAjcaF?W4IQG#smEMnYIG}!Fkb-kUNG>t2g_Wn
+zb>ATnlMx8&r4pyLi_oul7tuJn-Y0ye<dNH{Y3)~Zq*AE^1opI(-;m%O(rc#i<Ra?x
+zTqKQ_%8SIH`~ThRb5q%_sBC1Mvh^z+VJ7=;_;<d1#)nKh;$|>k%QZhjh)#vG6*N54
+zbQJOYLWlDX?D-i-oX^pN*JY_lyE2?}@LVB)`D+Xc9vV-Ghc-7hHu=j3B<`=Yvt(jg
+zTw;Yk1KCk<&^p8fpe4;fUx36xSI&^H(}KmR<YHQcc$@s0)~WBy=!7;J9bnY$DT)^t
+zIl?7U%|%}Mph*u;m&hJx$fVw~m`pzH-Cz2LmR!{bCKgAsEh*R?X35rEohHv*#}+8|
+zGzebF)MC&p%1N9VFm?^e)CUH9i~KQ|@is&+AVIjkoxdfo>SINjtk?GwSCTq?khp|A
+z(`(fu!<YcNYeT>V(mCBA9w9T+yLtFTfTViopJZoxs&N_Z$0MO>O|jiY9n&<U^vRe}
+zquk6F>FY*)r+*?22e5(QtfXPeTJ*k@HanE94`o=J1f^9w=JV%JaGy_xO!)lA^-T^+
+z25DbQaAP<7hD`0FOZ>7eL;Zz<qt?QoKrL>Dx(X7v{PJmXs85hMpIqz{ZOnY#anr(7
+z;>r8I7N+4gcCH^?@3iKN*o!U%gNDb_CC@9~e6*3S(GK#_>fUS8v6pMKo~JRR1U94m
+z>)vnT&@c`owZfmWTy|_XK5Rc#cD#lcHPprfJkrU2;72_A!dpltcO=tdA7=HpD7e*+
+zHZZG4H`Bug61RHKDGV|XgE09rTfcA4!1xgQ7Y4KF6Hh~z-)J@d;YnOo_i&{{h2tjE
+z>c0V^*giSICG!O;vm<0Wm7Iw#WZC6YkYs*=#g*@oUn?hZrlL#tP`*@9(=7V0eJH0-
+z5apcLwpKO&Bw3aj?7sw5_&l8YTs0J0AfXMUDl;x)G1Q}3x1P;*XmyjiGy}q1FLt_j
+zWew%o8-I`N5)#)pr`u1^?7(z}`2~{mum{pxsGmSNM7<4KE2u<MKwbU^2uf?Rqp!|*
+zGXz9DMJ&<zFgR3<a9}%%5UHXfvE4!?h}eqp5h<0r+!vjd=o6HJdAM}(hUqEF927im
+z?bcJAzp%C`I}U-w<2Ldn-P~8|@Nq?6zX;<wF9r^Aflt53z+2WdfeT&WKTlwj*{poP
+zK?({!qQpmhwHYYE1v(B;{WQ86Pv*EiF5Hp<KtR>hX28c#U>~z?IR$nHu+ohh`}|y(
+zP5r6lqt+C5_+~swHpF-rVe6nvK3%w#ZDg836Mvg#IlWt%>XPb4rEX=j;|tvqurfcx
+z_XXrLLzwq(QO$((AeRl1S`T2AOQUg6yUq@3HO_mM`mxk1UlN`bplNdgIOKlWG$gqy
+z3N4W~ACkdYF~)yDC{0$Z0qLc$;JcWgk5g_OLvhQsU>&XFrkXx+(?TH_fs~Lf{-?mD
+zR0hNB0#KDNac86~@MHlyfr9y7pT^+yCGg;P9WmqX+f|ETWkY5g@;Ixlc#yQ}9~S>R
+zk^=6iL&3Qwg3Ec>;~%}0(&q#zHA-D;GGsuYr1T@N_Ky$~DctxbhtGAve>nCx_-qa@
+zYRwegje;l1o2%&1{ykCfHN&b;bjf)eavCb&nQ^t$8{9L$uc7s3o(XliCIf6rw;-o$
+zVoK4xLGlNLdaIZK>OiaNy*1?Z0UH0?$8b}N`+J}L)VnNmlpwNwK&bRAg0$`*>f4VF
+zWYw3V;9l8ulsp{}7;VJCQ)VwJlF{YVnr16!n{*UfS1XOAx7<x~KSo}a{f*1;kdnSc
+zC?Co9p$ACWOq1PB{k9t>H0Ja74u(Q7&^4iC7Kq<Ch=UzOb=eh`2+4;W9X-%N&mTWx
+z@`HbmgB<4K--St%YfYBYt4Pa%;l{ma$`*H>Y?<q${4xxUg7fm>>wZ+VdssVVb2YP}
+zq4hC$Nt9LewX|G*wnQbTo-e+G8U|@a2eGQ2A+PZG1Yd~g-9X`{ca8zkqK~VF<BgqY
+zosFeY7GW%NZGXiR*;-Fed@e1fpa&lwu}zTgjJIDE1Uzd~zfJiv&378yaF1FEX^ufg
+zlDh*nLA$|aZfKD3nhwVErH?CdgJ`n@@QSWyc4z6tI#QUOm-jPGDG6*!BjnU?Mb)Li
+zh@lWvgNM3dbLshUlybA!5rWoVQ_1!7C^y}sxq21kuk4VHOORVwctv&jI50Urbf6zR
+zjZ!Yna(3mB%pAWi<7QHPu5JQfotU=tqNoC>efSUy=Utrt@6t1D7%}Gri^Is4oG`5)
+z4k&z#^I*pbRBYHo70KX=d{1uXL`bn~Nvqr_-(hmhgGuUpCmzV^*pm;`qrD!iA(^?M
+zQ$RcWKpp$t1NFFSwy{oJ<8(zItc>-)K=K2%kJl!U8_s@BeN=xD7he08)({1u9+SmU
+z`wBI@<XV9;*ZPqUb7h)RO%CO1q<M$P`P^txO~kwu?TNQ3qpFe?YQud4{U$}f-IXgN
+z$>_Yy82{-IUPj*m<1spJa$3^Qu)5-+yoPZnby0_vVLU-tPO9?W5UWV~p#FYU5QrJl
+zQZ}m|V#|}w{v)c$nnC*_vR4SgqrNS)C7!wF<7yR{=83<{rfQGe)aue($5eThq<HXD
+z4V$tUb|+o$Ypa*H%cOcPUrv4>9E}w*B!3dFW%<|r9^!HNLc0mW&uJ?c;C98ohS**k
+z5~OO6Ov}a74r306x2V>jiIv&BkL((u38alwMQxgaAj{?WDiIE#T!Z(KD<eKq??uC`
+z`h*v|_L3DNW5vDXtC1s$C`mjcryf?9pP;I_`TJ0kMc<Y&`%Ap|tpbl~!XV@iS-dBk
+z^|VcuIhYNbZUHz+9cI8Xn_P{KeQXL_{Ewk7clNKXAah2=h!y0+QORP3?O&tvBxymp
+zt>c)}EybPW_ZLgWtz>G!PI0R(pfFdG7A>|FPV$q)No3wjH^fhD<EB)L5jPg$8&LZ`
+zZ&;;P)l6E>?v>3?GubUW7KpDFk-jfCh#!$I(}qWFqSii@zq=+EoRAOKw~(#w$M4In
+zd=}`#&?V5viMuzEZPTK~O|~=Bl11@D(sKGDjQ`g3ShpDLVo7&tti9od9JG}F*j%w%
+z;H4N2K+c|p?~_Zfej0+qg|ajOWUK0X)SGVPt@^LmlkLS;aSiD?D?bm50p9-ON$^r6
+z{ZRN3c`^<64+kOJo|SY%@f$;z)ww-P`X}IMUD6ZdEkR9AQ_VwB(n+@Fi%CBs@ru`w
+zbF)T3Zs(HkB=32jmu9<3g)foZxm%?}lgY!m5z?B;q{F=49X#jKyQ5s)*bA@g24$6>
+zkg@YjxS(pBW1Bv&t($bFge-hrBUP5z-g|wWTdS25m=!A~kn{y>THPDZS~td%D+^{y
+zUNgy%g@Mx58RV6P6;kRewx~rPN|NVT+wrpZBx(9+QndJh*9%jS3uAt_+b^hMr`Y0_
+zd?QK!8cv?Q6(<cV{3zDqF2#<w#Vu<uNy`V@vQ}IWrS!2xOFBtQ^T<H5QEJE~4djp%
+zn@e`CoFJXeAzrJdNH65r=B`>LO2-Bg_3Cw!WhB|TI!tOc&~|F|YEhawfE2CmBn=oq
+z-d-Cn=?2(7Tf5Fpx;lX5y}w$L2iR`C-`8E7Mq)O-C{D92-PA@5$Ff-O6X19fW7R*L
+zf%XDFSNrA+vj3wlVOZu<Yf7?{s_v^l3t59!t~Kgcu$rq8z$LGe7Mnvm(5;{vw|v*>
+z_qa7Y{l}P8U(6u-&4DtQ(bvnYiUZ$$QyU%bIu<fwi8gZ|4*rf$E3JA@DjuH%n}5LK
+zVQRcs;$Nc<%MkER1$PKD$OoG>9icSdQA;(;hhhypjut+AwkC%`9Nj}lCScyF+Rm_D
+z+B{Wk{SuCQr7e%CX1rt@vZa+M7TU&a?J8n2y}hlgSVRtQi%2Y_{5o7^^E6$ejAKoT
+zjAy<Xvc>C%B2ek({xLMf128Nw-%TaH+oyX@rR)l3M0OEbx?PXQ0VlW55~q;#9Ua6%
+zGHOQ_t{ZlI+@Sz`7TmofS<9=;{?pN>>J%1`u{*nhf7#A?fs@$*qI@`(akFX;vc}<{
+zQ<F)=CwHK$dRLe@jwImvA{o4EK&MGmnKu_eCne|+z8+TjPlTEE!C11@VU$dlx|m7i
+z>s_(p1fuMk*l_~-)#ab#J8FySJs5RNRR9t@x9kLwdDm1#X6!a;sUz?(R!hx``BoP1
+zQ;$T~XF@p4KUZjL_i2`=*Jv7plCE?HzdM=~9x%j#!Xm|%BCB4H_C7k9@2d~1649WK
+zbltF2SyUZIlXC|aN1LNC^Ra+h^(#@MkMfk=>{y4aQsJSQ{l2XJ%-=MGm=0!$Lu^M5
+z4pn*KprTfp`z3<oY#z}a)@t)WX`ACCoBL^#s<7PP^G+mR8H}S=j?N>6hr`ui%C$rd
+zK_Od0dgYOohjYX{Qg`^n#368{B|lm=C(lC_o5FlX$w-uIRsC||HHZPVgms35<dV;-
+zL;A2ray~8a?0t?uczdGZ0p0_*aoI;}viJjl*XizL)%Rw+w;D0d3C!f0sb0@DSyG%s
+z%4)P?Hu<=wr#O&YstM{g5c4n>+sHB1e(We>{TR3dyC}7eZ7hhylfjT|NxsGk)o+7s
+zosYB?#ep{c(d};1qG+3PT*8<Cq~XNY5Qw0E>Izk)0ifDN%Q*q>z|;ov>B$7KpY6&?
+zqlbvkV!sQKd_ryi_->AyG$+vZ_=f<oLmKjoDu8VNy&LL-c|E14t>gKNZtv9j4Vqaz
+zqhQL+f^NbqMXyXM9A8jeG_j;eh?><)8#T*8n^`<%Hi+YAPbr!sOe!fZonAnBUU_BW
+zOkw7fnMJ~+DRYYo$D=umtgY+ZvS@bE^pZ)1B))F6=gf)4XlQ2@70n`5busT;t+v%(
+zjdB}CWfc``XHA@=od#jW+BwBjN{VL1X{VIT($1JOowv2KN+!-LDs&QiX^ZAgDbYq1
+z#zA25Y@lXNoLr=xIEe~~Dzx3Xam&qiP1)jMJUtgjAbg11h~FCg^6}dT8vcwpExG=L
+z#diBf{HpMyb>~mJ#BLu&+bHXr(VhLyaxVI`_>JF;@iy7*cek<9$Ox3^?4X_hmtVrx
+zzw>Q#2><`#o#X6+0t-Gi@`0Nxu;Al=7aY7DFJ18q*<!aZ#?L8yr=vateNGxxpaz1C
+zj^8$v75JTA-$ZkyrI47^wOe<a>bEhHIFC$x=o>RL$Zp4tHT(0y6=^I?22IN-f`Bbc
+z7=_;~^8Um2qKSO@uv5DXv^P>(h~54K2U(#%+3+-2yg<Hv?B^-yK)8WlbU3;7Ftn8x
+z)i#*y?~ykig{cxz+dw{i6x2Ec^kHa~MH25v=`GfvnifT#dlb=EgPtR3KI>?=pG935
+z;JsXwwzu~7$n>Orb?E!NlihyA)wh@RC8GTdea}aezaDjIm55dU&se+t8}ebJFOeT>
+z(hEUZ9cQ;EgGtEot`eo=E};w1w<q3irvnIC-aeV$9tLkX1S^%W9(|w0lMRovTiikQ
+zXczL!<A4YcSpGqR-OknkAWV{E@W%QS4TKJTrxQrW#*QuWQ9YGNo@<PaSb*w{B)eU5
+zjsL4l@%89C*_CW)?9%F6R7c|>&?`_}L+&<)weWElgg28(yC=OO@=@L0!)~YFsSC2V
+z)~$`mWXNbvL*FMo$@C}vTkS)2ZK~b=F=VtS=bmU<+y|va8hP-fM~gU>AZ$q^U7m(|
+z=c78cx7|J!cJVNh*-ryotOR*^I(heL`jGRew#cyCL&1OneTKtEniTgzZ}VU19xVi+
+z-G9)#gI^1}2K1IheC$tp{Snw=6ezbd$@71VXz>NAe*H<sAF;7FP`xZ;e$(-oTc<Ds
+z4Yb`-5CR8c_P|3-TMdbL7STcmIVqQ9KkJxYf@(%CRu;-FduK>LGq6Czx*UDMd3O6V
+zXWtu5eV?H3SsvN_ETGkKR8I}E+utCkpLN1Rpoh=WY#YT1-ejZrj3oZ)V=S)Apb~`Q
+z4!lgb!OQ$?UQTedb8~pRjiWtkAaB2RjhE|^c^P?~mxt1L+0N14=xG0WjnfzLwo&-q
+z3CQ9dy&dhJ9DqX(z_^~gf4QT7T3_CN(b2xH=k2$z@^W}5UhZ(TS4H#ox@)|g-Gi1!
+zK^Ws8JnY6h`Z?NPCGmEQqrEASw>vo6y%Ko)jAH<g&b;mI=sz9L+t(fat>bw6fTLX%
+zgEqz&<~Rs<qBui_qy2%7w+kF0%F*z4lB54j1aG%=w4dStO#f~;_~!)k_9{pF^+4Vp
+z<!J9|pCKUck!~c(9yYM<SKj@9E%&H1DOmVV{(Q3CzFaz!K~{+It*g#(p?l7(Di&9Z
+zm3v!@;v7*ty?T)(CbYT4JI7vvnAH<iqVMW&B{5OlxLR}*6WVQj$h$W_L^u949;^Gh
+zi9PXOj;mjD6VqvV&{6(DOSQN<&7GI8p%i^qA8;4@h;3It<wY-**vEr@H-W#|t1~4r
+G?0*5M^+?SC
+
+delta 13519
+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
+Dj5e9T
+
+diff --git a/x86jit/tests/procipc-x86.c b/x86jit/tests/procipc-x86.c
+index 22112ac4..d75c348f 100644
+--- a/x86jit/tests/procipc-x86.c
++++ b/x86jit/tests/procipc-x86.c
+@@ -588,6 +588,45 @@ static int t_fixed_map(void) {
+                  -1, 0);
+   return res(n, k == (void *)0x7ffe0000 && r == (void *)0x100000000, "0x7ffe0000 -> %p, 1 GB reserve at 4 GB -> %p", k, r);
+ }
++static int t_memfd_private(void) {
++  // Wine's read-only views are MAP_PRIVATE (ntdll map_file_into_view): a client's view of wineserver's session memory
++  // must see what the server writes later through its MAP_SHARED map; a page the viewer writes becomes its own
++  const char *n = "memfd_private_view";
++  int fd = memfd_create("procipc3", 0), ready[2], go[2], done[2];
++  if (fd < 0) FAILE(n, "memfd_create");
++  if (ftruncate(fd, 8192)) FAILE(n, "ftruncate");
++  volatile int *a = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
++  if (a == MAP_FAILED) FAILE(n, "mmap");
++  if (pipe(ready) || pipe(go) || pipe(done)) FAILE(n, "pipe");
++  char b = 0;
++  pid_t c = fork();
++  if (c < 0) FAILE(n, "fork");
++  if (c == 0) {
++    volatile int *v = mmap(0, 8192, PROT_READ | PROT_WRITE, MAP_PRIVATE, fd, 0);
++    if (v == MAP_FAILED) _exit(9);
++    write(ready[1], &b, 1);
++    read(go[0], &b, 1); // the server wrote 11 and 22
++    int seen = v[0] == 11 && v[1024] == 22;
++    v[0] = 99; // this page is the viewer's own now
++    write(ready[1], &b, 1);
++    read(go[0], &b, 1); // the server wrote 33 and 44
++    _exit(seen && v[0] == 99 && v[1024] == 44 ? 0 : 1 + (v[0] == 99) + 2 * (v[1024] == 44) + 4 * seen);
++  }
++  read(ready[0], &b, 1);
++  a[0] = 11;
++  a[1024] = 22;
++  write(go[1], &b, 1);
++  read(ready[0], &b, 1);
++  int mine = a[0];
++  a[0] = 33;
++  a[1024] = 44;
++  write(go[1], &b, 1);
++  int st;
++  waitpid(c, &st, 0);
++  return res(n, mine == 11 && WIFEXITED(st) && !WEXITSTATUS(st),
++             "viewer saw later writes, its own write stayed its own: exit %d, server page after %d",
++             WIFEXITED(st) ? WEXITSTATUS(st) : -1, mine);
++}
+ 
+ static struct {
+   const char *name;
+@@ -625,6 +664,7 @@ static struct {
+   {"shm_open", t_shm_open},
+   {"eventfd_epoll", t_eventfd_epoll},
+   {"fixed_maps", t_fixed_map},
++  {"memfd_private_view", t_memfd_private},
+ };
+ #define NT (int)(sizeof T / sizeof T[0])
+ 
+diff --git a/x86jit/tests/readlink.mjs b/x86jit/tests/readlink.mjs
+index 4592c6df..4a39ddb4 100644
+--- a/x86jit/tests/readlink.mjs
++++ b/x86jit/tests/readlink.mjs
+@@ -7,9 +7,9 @@ import { spawnSync } from 'node:child_process';
+ import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
+ import { tmpdir } from 'node:os';
+ import path from 'node:path';
+-import { makeMachine } from '../core.mjs?v=39';
+-import { lin } from '../x86.mjs?v=35';
+-import { remoteBackend } from '../remote.mjs?v=34';
++import { makeMachine } from '../core.mjs?v=40';
++import { lin } from '../x86.mjs?v=36';
++import { remoteBackend } from '../remote.mjs?v=35';
+ 
+ const here = path.dirname(new URL(import.meta.url).pathname);
+ const dir = mkdtempSync(tmpdir() + '/readlink-'),
+diff --git a/x86jit/tests/remote-node.mjs b/x86jit/tests/remote-node.mjs
+index 24378bea..c82893f0 100644
+--- a/x86jit/tests/remote-node.mjs
++++ b/x86jit/tests/remote-node.mjs
+@@ -3,9 +3,9 @@
+ // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
+ import fs from 'node:fs';
+ import cp from 'node:child_process';
+-import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=39';
+-import { lin } from '../x86.mjs?v=35';
+-import { remoteBackend } from '../remote.mjs?v=34';
++import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=40';
++import { lin } from '../x86.mjs?v=36';
++import { remoteBackend } from '../remote.mjs?v=35';
+ const dir = new URL('./bin/', import.meta.url).pathname,
+   BASE = 0x7f0000000000,
+   SIZE = 1 << 20,
+diff --git a/x86jit/tests/wine-page.mjs b/x86jit/tests/wine-page.mjs
+index 75a32605..fc8b5ddd 100644
+--- a/x86jit/tests/wine-page.mjs
++++ b/x86jit/tests/wine-page.mjs
+@@ -5,7 +5,8 @@
+ // the repository): `wine cmd /c echo` under x86run in Wine mode, with the time, the browser's RSS, the x86 processes and
+ // the last lines of Wine's output (how far it gets). Container/local only (Wine is LGPL and ~265 MB; it is not in CI).
+ // Ends with === SUMMARY ===.
+-//   usage (repository root): [BROWSER=chromium|webkit] [MEM=3072] [WINE_TAR=/abs/wine.tar.gz] node x86jit/tests/wine-page.mjs
++//   usage (repository root): [BROWSER=chromium|webkit] [MEM=3072] [WINE_TAR=/abs/wine.tar.gz] [WINE_H=MB|none]
++//     [WINE_DEFAULT=0] node x86jit/tests/wine-page.mjs
+ import http from 'node:http';
+ import fs from 'node:fs';
+ import path from 'node:path';
+@@ -65,16 +66,22 @@ p.on('console', (m) => {
+ await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
+ await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
+ // a page that died (WebKit past its memory budget) may never answer: 90 s without an answer counts as crashed
+-const text = () =>
+-  Promise.race([
+-    textOf(),
+-    sleep(90000).then(() => {
+-      if (!crashed) console.log('[page does not answer in 90 s: counted as crashed]');
+-      if (!crashed && process.env.HANG_STACK && process.env.BROWSER !== 'webkit') hangStack();
+-      crashed = true;
+-      return '';
++// X86-WINE-NEXT2: the timer is cleared when the page answers; before, every call's timer fired 90 s later anyway and
++// marked the page crashed while it answered (the "page does not answer after Wine" of step 5 was this)
++const text = () => {
++  let t;
++  return Promise.race([
++    textOf().finally(() => clearTimeout(t)),
++    new Promise((r) => {
++      t = setTimeout(() => {
++        if (!crashed) console.log('[page does not answer in 90 s: counted as crashed]');
++        if (!crashed && process.env.HANG_STACK && process.env.BROWSER !== 'webkit') hangStack();
++        crashed = true;
++        r('');
++      }, 90000);
+     }),
+   ]);
++};
+ // HANG_STACK=1 (Chromium): where the page's main thread is when it stops answering (debugging aid)
+ const hangStack = async () => {
+   const c = await p.context().newCDPSession(p);
+@@ -244,13 +251,19 @@ if (TAR && !crashed) {
+     }
+     const secs = ((Date.now() - t2) / 1000).toFixed(0);
+     const fr = out.match(/Mem:.*/)?.[0]?.replace(/\s+/g, ' ') || '?';
+-    const log = await sh(
+-      'echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -${process.env.WINE_TAIL || 25} /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20',
+-      180000,
++    // X86-WINE-NEXT2: a template string (in quotes, the shell got `${...}` and stopped: no answer, counted as a hang)
++    const tA = Date.now(),
++      log = await sh(
++        `echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -${process.env.WINE_TAIL || 25} /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20`,
++        180000,
++      );
++    info(
++      `${way}: page answers after Wine's end, s (lower = better)`,
++      log ? ((Date.now() - tA) / 1000).toFixed(1) : 'no',
+     );
+     const ok = /HELLO=[1-9]/.test(log || '');
+     rows.push(
+-      `| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/C=\d+/)?.[0] || 'no end'} |`,
++      `| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/^C=\d+/m)?.[0] || 'no end'} |`,
+     );
+     if (!ok) {
+       const stop = (log || '')
+@@ -269,12 +282,16 @@ if (TAR && !crashed) {
+   info('accessible memory, part 1 processes (Wine mode)', wineMem.splice(0).join(' ; ') || 'none seen');
+   // WINE_PE=MB: the first run with X86_WINE_PE (cpu/mem2.mjs: area H starts that much below 8 GB, for Wine's PE images)
+   const pe = process.env.WINE_PE ? ` X86_WINE_PE=${process.env.WINE_PE}` : '';
+-  await wineRun(`x86run, X86_MEM=wine${pe}`, 'x86run', `X86_MEM=wine${pe}`);
++  // WINE_ENV='A=1 B=2': more environment for every Wine run (e.g. X86_GC_NUDGE=50)
++  const xe = process.env.WINE_ENV ? ` ${process.env.WINE_ENV}` : '';
++  // WINE_DEFAULT=0: no run with the default area H (container WebKit: its memory budget, so only the WINE_H run)
++  if (process.env.WINE_DEFAULT !== '0')
++    await wineRun(`x86run, X86_MEM=wine${pe}${xe}`, 'x86run', `X86_MEM=wine${pe}${xe}`);
+   info('Wine processes that ended (x86-worker.js)', wineMem.length);
+   for (const l of wineMem.splice(0)) info('accessible memory', l);
+   // WINE_H=none: only the run with the default area H
+   if (HS !== 'none') {
+-    await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}`);
++    await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}${xe}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}${xe}`);
+     for (const l of wineMem.splice(0)) info('accessible memory', l);
+   }
+   // the page's default x86 path, for comparison: qemu-x86_64 in the guest (QEMU_BIN: Alpine's static aarch64 build;
+diff --git a/x86jit/x86.mjs b/x86jit/x86.mjs
+index a8f21f1a..804581c6 100644
+--- a/x86jit/x86.mjs
++++ b/x86jit/x86.mjs
+@@ -26,10 +26,10 @@ export {
+   RNAMES,
+ } from './cpu/consts.mjs?v=3';
+ export { makeMachine, lin } from './cpu/machine.mjs?v=5';
+-export { elfInterp, loadElf } from './cpu/elf.mjs?v=26';
++export { elfInterp, loadElf } from './cpu/elf.mjs?v=27';
+ export { decode, ENDS } from './cpu/decode.mjs?v=12';
+ export { flagsOf, rflags, cond } from './cpu/flags.mjs?v=3';
+-export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=26';
++export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=27';
+ export { exportFiles } from './os/files.mjs?v=7';
+ export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=11';
+-export { doSyscall } from './os/syscalls.mjs?v=26';
++export { doSyscall } from './os/syscalls.mjs?v=27';

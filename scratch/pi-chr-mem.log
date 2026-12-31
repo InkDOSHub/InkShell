@@ -1,0 +1,68 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m5""-END
+native fork                   OK 6 ms  child exit 42
+native execve                 OK 5 ms  fork+execve self, exit 7
+native posix_spawn            OK 4 ms  exit 7
+native vfork                  OK 8 ms  vfork+execve, exit 7
+native threads                OK 13 ms  8 threads x 10000 = 80000
+native socketpair_stream      OK 5 ms  4+5 bytes
+native socketpair_dgram       OK 4 ms  4+5 bytes
+native socketpair_seqpacket   OK 3 ms  4+5 bytes
+native unix_bind_connect      OK 4 ms  server read 5 from forked client (exit 0)
+native unix_abstract          OK 4 ms  recv 3
+native scm_rights             OK 4 ms  pipe fd passed to a forked child: read 7, child exit 0
+native kill_handler           OK 3 ms  handler got 10
+native sigchld                OK 3 ms  handler got 17
+native kill_child             OK 104 ms  child ended by signal 15
+native tgkill_thread          OK 18 ms  pthread_kill=0 handler ran in target thread: yes
+native sigsegv_handler        OK 5 ms  fault caught as signal 11
+native mapshared_anon_fork    OK 4 ms  parent sees 1234 after child wrote 1234
+native memfd_two_maps         OK 4 ms  second map sees 77, pread sees 77
+native memfd_scm_shared       OK 3 ms  parent map sees 4321 (child exit 0)
+native shm_open               OK 4 ms  parent sees 555
+native eventfd_epoll          OK 4 ms  empty 0, ready 1, value 3
+native fixed_maps             OK 4 ms  0x7ffe0000 -> 0x7ffe0000, 1 GB reserve at 4 GB -> 0x100000000
+
+| test | native |
+|---|---|
+| fork | OK (6 ms)  |
+| execve | OK (5 ms)  |
+| posix_spawn | OK (4 ms)  |
+| vfork | OK (8 ms)  |
+| threads | OK (13 ms)  |
+| socketpair_stream | OK (5 ms)  |
+| socketpair_dgram | OK (4 ms)  |
+| socketpair_seqpacket | OK (3 ms)  |
+| unix_bind_connect | OK (4 ms)  |
+| unix_abstract | OK (4 ms)  |
+| scm_rights | OK (4 ms)  |
+| kill_handler | OK (3 ms)  |
+| sigchld | OK (3 ms)  |
+| kill_child | OK (104 ms)  |
+| tgkill_thread | OK (18 ms)  |
+| sigsegv_handler | OK (5 ms)  |
+| mapshared_anon_fork | OK (4 ms)  |
+| memfd_two_maps | OK (4 ms)  |
+| memfd_scm_shared | OK (3 ms)  |
+| shm_open | OK (4 ms)  |
+| eventfd_epoll | OK (4 ms)  |
+| fixed_maps | OK (4 ms)  |
+
+browser RSS (MB, lower = better)
+| state | MB | note |
+|---|---|---|
+| guest booted, no extra Worker | 818 |  |
+| 1 Workers x 4 GB, untouched | 815 | ok 4294967296 |
+| 4 Workers x 4 GB, untouched | 821 | ok 4294967296 |
+| 8 Workers x 4 GB, untouched | 831 | ok 4294967296 |
+| 10 Workers x 4 GB, untouched | 835 | ok 4294967296 |
+| 10 Workers x 4 GB, 55 MB touched in each | 1418 |  |
+| guest shell still answers |  | yes |
+| baseline before the x86run processes | 852 |  |
+| x86run: 8/8 live processes x 55 MB touched (ready after 1 s) | 1386 | guest `free -m`: Mem: 998 9 973 12 16 969 |
+| baseline before the qemu processes | 767 |  |
+| qemu: 8/8 live processes x 55 MB touched (ready after 3 s) | 1278 | guest `free -m`: Mem: 998 466 516 12 16 512 |
+
+=== SUMMARY ===
+native: 22/22 OK
+browser: chromium 159.0.8154.112
+RESULT OK (OK = the native reference passed every test; the page columns are findings, not gates)

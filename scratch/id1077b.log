@@ -1,0 +1,12 @@
+OK 9203 single-instruction cases, native
+f0b7bb94a95d8dd3b93f744155c7377f  -
+f0b7bb94a95d8dd3b93f744155c7377f  -
+OK 9203 single-instruction cases, native
+f0b7bb94a95d8dd3b93f744155c7377f  -
+f0b7bb94a95d8dd3b93f744155c7377f  -
+k1 45501 IDENT
+k2 22 IDENT
+k3 2 IDENT
+k4 21 IDENT
+k5 2 IDENT
+tests: run-insn:ok remote-node:ok runaway:ok region-cap:ok devfiles:ok readlink:ok mmap:ok raise:ok mem2:ok shm:ok sweep-fds:ok sse42-real:ok rep-bulk:ok

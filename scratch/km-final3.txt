@@ -1,0 +1,48 @@
+== page memhold
+before webkit: | 6/6 | 961 -> 4322 | 560 | 559 | 560 | 0 | 0 | 0 |
+after webkit: | 6/6 | 983 -> 1194 | 35 | 36 | 35 | 0 | 0 | 0 |
+before chromium: | 6/6 | 739 -> 927 | 31 | 31 | 30 | 0 | 0 | 1 |
+after chromium: | 6/6 | 739 -> 921 | 30 | 18 | 29 | 0 | 0 | 1 |
+== 7z worker paired
+webkit 1 before  348.2  "rating":1757,"ms":19361 
+webkit 1 after  187.5  "jsc":true "rating":1837,"ms":18892 
+webkit 2 before  352.9  "rating":1781,"ms":19520 
+webkit 2 after  190.8  "jsc":true "rating":1754,"ms":19283 
+webkit 3 before  349.5  "rating":1923,"ms":18164 
+webkit 3 after  106.6  "jsc":true "rating":1776,"ms":19408 
+webkit 4 before  346.4  "rating":1846,"ms":18750 
+webkit 4 after  110.1  "jsc":true "rating":1811,"ms":18802 
+webkit 5 before  346.8  "rating":1680,"ms":20357 
+webkit 5 after  113.0  "jsc":true "rating":1782,"ms":19323 
+chromium 1 before  94.1  "rating":1732,"ms":19657 
+chromium 1 after  52.5  "jsc":false "rating":1598,"ms":21333 
+chromium 2 before  87.4  "rating":1484,"ms":22721 
+chromium 2 after  53.6  "jsc":false "rating":1365,"ms":24167 
+chromium 3 before  51.8  "rating":1395,"ms":24235 
+chromium 3 after  51.9  "jsc":false "rating":1254,"ms":27782 
+chromium 4 before  95.1  "rating":1546,"ms":21941 
+chromium 4 after  96.4  "jsc":false "rating":1568,"ms":21366 
+chromium 5 before  51.9  "rating":1610,"ms":21049 
+chromium 5 after  52.3  "jsc":false "rating":1632,"ms":20685 
+== python3 node
+1 kmbase "ms":3904.6
+1 km "ms":4187.1
+2 kmbase "ms":3895.1
+2 km "ms":3870.7
+3 kmbase "ms":4065
+3 km "ms":3344.9
+4 kmbase "ms":3717.1
+4 km "ms":3425.9
+5 kmbase "ms":3429.7
+5 km "ms":3668.5
+6 kmbase "ms":3391.5
+6 km "ms":3943.5
+7 kmbase "ms":4041.5
+7 km "ms":4198.2
+8 kmbase "ms":4122.1
+8 km "ms":4081.8
+9 kmbase "ms":4166
+9 km "ms":4098.2
+10 kmbase "ms":4015.5
+10 km "ms":3554.1
+== done

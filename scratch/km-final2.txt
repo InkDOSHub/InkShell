@@ -1,0 +1,39 @@
+== 7z worker paired
+chromium 1 before  52.0  "rating":1325,"ms":25038 
+chromium 1 after  52.2  "jsc":false "rating":1388,"ms":24123 
+chromium 2 before  52.7  "rating":1197,"ms":27594 
+chromium 2 after  51.7  "jsc":false "rating":1276,"ms":27649 
+chromium 3 before  52.7  "rating":1579,"ms":21427 
+chromium 3 after  52.9  "jsc":false "rating":1530,"ms":22024 
+chromium 4 before  96.9  "rating":1391,"ms":24214 
+chromium 4 after  51.9  "jsc":false "rating":1550,"ms":21790 
+webkit 1 before  347.2  "rating":1740,"ms":19650 
+webkit 1 after  97.4  "jsc":true "rating":1687,"ms":20418 
+webkit 2 before  348.4  "rating":1828,"ms":19031 
+webkit 2 after  104.5  "jsc":true "rating":1785,"ms":19307 
+webkit 3 before  347.5  "rating":1585,"ms":21951 
+webkit 3 after  109.6  "jsc":true "rating":1795,"ms":19206 
+webkit 4 before  349.1  "rating":1816,"ms":19133 
+webkit 4 after  102.3  "jsc":true "rating":1759,"ms":19595 
+== python3 node
+1 kmbase "ms":3994.2
+1 km "ms":4203.1
+2 kmbase "ms":4376.3
+2 km "ms":3210.7
+3 kmbase "ms":3102.6
+3 km "ms":3165.2
+4 kmbase "ms":4322.9
+4 km "ms":4463.7
+5 kmbase "ms":3778.9
+5 km "ms":3416.4
+6 kmbase "ms":4345.8
+6 km "ms":4512.2
+7 kmbase "ms":4609.9
+7 km "ms":4658.2
+8 kmbase "ms":4118.7
+8 km "ms":4269.1
+9 kmbase "ms":4103.3
+9 km "ms":3229
+10 kmbase "ms":3219.7
+10 km "ms":3269.5
+== done

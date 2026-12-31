@@ -1,0 +1,27 @@
+gate passed 11:50:00 load 0.91
+[1s] [page error] /challenges.cloudflare.com" from accessing a frame with origin "http://localhost:8136".  The frame requesting access has a protocol of "https", the frame being accessed has a protocol of "http". Protocols must match.
+
+[6s] [container-WebKit] 1: boot 5152 ms, nproc 1, DEF_CPUS 4, MemAvailable 978 MB, PSS 870 MB
+[89s] [container-WebKit] 1: single {"awk":9170,"gzip":3619,"shloop":4460}
+[104s] [container-WebKit] 1: 2 x gzip at once 7339/7740 ms, speedup 0.99x
+[168s] [container-WebKit] 1: 7zz b -md18 Tot rating -mmt1 497, -mmt1 497
+[789s] [container-WebKit] 1: idle 10 min: browser CPU 3.9% of one host core, PSS 953 MB
+[790s] [page error] /challenges.cloudflare.com" from accessing a frame with origin "http://localhost:8136".  The frame requesting access has a protocol of "https", the frame being accessed has a protocol of "http". Protocols must match.
+
+[795s] [container-WebKit] 2: boot 5401 ms, nproc 2, DEF_CPUS 4, MemAvailable 960 MB, PSS 910 MB
+[899s] [container-WebKit] 2: single {"awk":11929,"gzip":5119,"shloop":5980}
+[912s] [container-WebKit] 2: 2 x gzip at once 6640/5910 ms, speedup 1.73x
+[1057s] [container-WebKit] 2: 7zz b -md18 Tot rating -mmt1 442, -mmt2 667
+[1059s] [page error] /challenges.cloudflare.com" from accessing a frame with origin "http://localhost:8136".  The frame requesting access has a protocol of "https", the frame being accessed has a protocol of "http". Protocols must match.
+
+[1064s] [container-WebKit] def: boot 6255 ms, nproc 1, DEF_CPUS 4, MemAvailable 942 MB, PSS 917 MB
+[1159s] [container-WebKit] def: single {"awk":11420,"gzip":5020,"shloop":4810}
+[1169s] [container-WebKit] def: 2 x gzip at once 5250/4980 ms, speedup 2.02x
+[1238s] [container-WebKit] def: 7zz b -md18 Tot rating -mmt1 465, -mmt1 465
+[3058s] [container-WebKit] def: idle 30 min: browser CPU 3.6% of one host core, PSS 1277 MB
+=== SUMMARY ===
+[container-WebKit] saved 1 -> 1 CPU: boot 5152 ms; PSS boot 870 / peak 989 MB; MemAvailable 978 MB; awk 9170 ms, gzip 3619 ms, sh loop 4460 ms; 2 x gzip 7339 ms = 0.99x; 7zz Tot -mmt1 497, -mmt1 497; idle 10 min CPU 3.9% of a host core, PSS 953 MB
+[container-WebKit] saved 2 -> 2 CPU: boot 5401 ms; PSS boot 910 / peak 1247 MB; MemAvailable 960 MB; awk 11929 ms, gzip 5119 ms, sh loop 5980 ms; 2 x gzip 5910 ms = 1.73x; 7zz Tot -mmt1 442, -mmt2 667
+[container-WebKit] default -> 1 CPU: boot 6255 ms; PSS boot 917 / peak 1218 MB; MemAvailable 942 MB; awk 11420 ms, gzip 5020 ms, sh loop 4810 ms; 2 x gzip 4980 ms = 2.02x; 7zz Tot -mmt1 465, -mmt1 465; idle 30 min CPU 3.6% of a host core, PSS 1277 MB
+[container-WebKit] default (1) vs 1 CPU (smaller time = better): boot +21.4%, awk +24.5%, gzip +38.7%, sh loop +7.8%; PSS peak +229 MB; MemAvailable -36 MB; parallel gzip work 1.47x the 1-CPU throughput
+[container-WebKit] RESULT FAIL def: nproc 1, expected 4 (host cores 4, mem 1024 MB, reps 3)

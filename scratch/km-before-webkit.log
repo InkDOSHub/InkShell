@@ -1,0 +1,18 @@
+[console] [kernel] [    0.000000] Early memory node ranges
+[console] [kernel] [    0.020300] Memory: 3083076K/3145664K available (0K kernel code, 681K rwdata, 892K rodata, 24K init, 9540K bss, 61904K reserved, 0K cma-reserved)
+[console] [kernel] [    0.086840] Freeing initrd memory: 1572K
+[console] [kernel] [    0.098360] Freeing unused kernel image (initmem) memory: 24K
+[console] [kernel] [    0.098420] This architecture does not have kernel memory protection.
+before: all 961/670, browser 117/51, network 95/59, web 748/560
+process 1: all 1510/1219, browser 117/51, network 97/61, web 1295/1106
+process 2: all 2071/1780, browser 117/51, network 97/60, web 1857/1668
+process 3: all 2639/2347, browser 117/51, network 97/60, web 2425/2236
+process 4: all 3213/2918, browser 117/50, network 97/60, web 2999/2808
+process 5: all 3754/3459, browser 117/51, network 96/59, web 3540/3349
+process 6: all 4322/4027, browser 117/51, network 96/59, web 4108/3917
+
+=== SUMMARY ===
+[container-WebKit 26.6] x86run memhold-x86 20 600
+| live processes | RSS all before -> after, MB | MB RSS per process (lower = better) | PSS per process | web | network | gpu | browser |
+| 6/6 | 961 -> 4322 | 560 | 559 | 560 | 0 | 0 | 0 |
+OK

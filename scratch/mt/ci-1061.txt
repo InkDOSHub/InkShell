@@ -1,0 +1,33 @@
+cancelled: DISK-SAFE a start never deletes a saved disk it cannot read
+cancelled: APP-PARTS the page's own parts (find bar, failed starts, trace of a dead start, roomtest)
+cancelled: offline1
+cancelled: BF1 upgrade (saved disk 0.2.0 -> 0.3.0)
+cancelled: NET-AFTER2 relay session
+cancelled: S3 big swap on WebKit
+cancelled: VK-ON guest Vulkan on WebGPU
+cancelled: S1 swap on unkernel
+cancelled: DISP-WL Wayland windows (vkcube)
+cancelled: PAGE-SMALL Small page checks in WebKit
+cancelled: XEOS-MEM2
+cancelled: S4 swap give-back on WebKit
+cancelled: JITTAIL-IOS tail calls on iPhone/iPad and the way back after a crash
+cancelled: OFFLINE-GREP
+cancelled: CATUP-PAGE
+cancelled: HOST-TOOLS InkShell tools on the runner (no browser)
+cancelled: ST1 memory self-test button
+cancelled: WASI-FREEZE
+cancelled: DEV-CHECK inkcheck reliability score on the real page
+cancelled: WORKER-START the programs' Workers start in every browser
+cancelled: INK-UPDATE-OSC inkupdate and sw.js UPD_MIN update the page
+cancelled: DATA-OPFS ~ on OPFS, 1 GB + move
+cancelled: SW-SWITCH the first start after an update that brings a new service worker
+cancelled: boot4g
+cancelled: START-PARTS the engine's start
+cancelled: EMPTY-ARG
+cancelled: RELAY-LOCAL Network through a local relay (WebKit, Chromium)
+cancelled: M14 files
+cancelled: JS-JIT js command vs qjs
+cancelled: RAM-BIG default Linux RAM on iPhone and iPad, page memory bounded
+cancelled: MEM-RELOAD a reload gives the memory back
+=== SUMMARY ===
+OK   CI-ONLY 9c5f44d21b5436888bd27fab65601dce144e56ad: kept Linux test, WASM-MANY hundreds of short programs, LOST-MODES permissions, owner and dates of files through the WebAssembly programs, TIDY, X86-MATRIX real x86-64 programs on x86jit (report-only), READ-FAST big reads from WebAssembly programs, GUEST-PROGRAMS Guest programs on unkernel under Node, M19 non-blocking pipes, GUEST-BRIDGE Bridge calls in the guest under Node, X86-M3 x86run in the InkShell shell (Chromium + WebKit)

@@ -1,0 +1,18 @@
+gate passed 14:52:33 load 0.49
+[9s] [page error] /challenges.cloudflare.com" from accessing a frame with origin "http://localhost:8136".  The frame requesting access has a protocol of "https", the frame being accessed has a protocol of "http". Protocols must match.
+
+[15s] [container-WebKit] def: boot 6842 ms, nproc 4, DEF_CPUS 4, MemAvailable 920 MB, PSS 943 MB
+[123s] [container-WebKit] def: single {"awk":11210,"gzip":6159,"shloop":5430}
+[142s] [container-WebKit] def: 4 x gzip at once 9709/8289 ms, speedup 2.97x
+[341s] [container-WebKit] def: 7zz b -md18 Tot rating -mmt1 365, -mmt4 854
+[343s] [page error] /challenges.cloudflare.com" from accessing a frame with origin "http://localhost:8136".  The frame requesting access has a protocol of "https", the frame being accessed has a protocol of "http". Protocols must match.
+
+[350s] [container-WebKit] 1: boot 7293 ms, nproc 1, DEF_CPUS 4, MemAvailable 970 MB, PSS 873 MB
+[443s] [container-WebKit] 1: single {"awk":9500,"gzip":3259,"shloop":6049}
+[460s] [container-WebKit] 1: 2 x gzip at once 7969/9439 ms, speedup 0.82x
+[542s] [container-WebKit] 1: 7zz b -md18 Tot rating -mmt1 386, -mmt1 386
+=== SUMMARY ===
+[container-WebKit] default -> 4 CPU: boot 6842 ms (all CPUs online +1150 ms); PSS boot 943 / peak 1241 MB; MemAvailable 920 MB; awk 11210 ms, gzip 6159 ms, sh loop 5430 ms; 4 x gzip 8289 ms = 2.97x; 7zz Tot -mmt1 365, -mmt4 854
+[container-WebKit] saved 1 -> 1 CPU: boot 7293 ms (all CPUs online +1113 ms); PSS boot 873 / peak 1032 MB; MemAvailable 970 MB; awk 9500 ms, gzip 3259 ms, sh loop 6049 ms; 2 x gzip 7969 ms = 0.82x; 7zz Tot -mmt1 386, -mmt1 386
+[container-WebKit] default (4) vs 1 CPU (smaller time = better): boot -6.2%, awk +18.0%, gzip +89.0%, sh loop -10.2%; PSS peak +209 MB; MemAvailable -50 MB; parallel gzip work 1.92x the 1-CPU throughput
+[container-WebKit] RESULT OK (host cores 4, mem 1024 MB, reps 3)

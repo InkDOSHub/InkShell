@@ -1,0 +1,21 @@
+Refreshing run status every 60 seconds. Press Ctrl+C to quit.
+
+* claude/jit2-lse2-1798715862 JIT-BUILD unkernel bundle from upstream source (base = vendored commit, jit2 = + tools/jit2/patches) · 53008219704
+Triggered via workflow_dispatch about 28 minutes ago
+
+JOBS
+* build (jit2) (ID 164131186033)
+  ✓ Set up job
+  ✓ Run actions/checkout@v5
+  ✓ clang 22 and host tools (as upstream's release.yml)
+  ✓ Run mlugg/setup-zig@v2
+  ✓ Run actions/setup-node@v5
+  ✓ Run npm i -g pnpm@10 && pnpm --version
+  ✓ Restore wasm-ld, downloads, kernel tree
+  * build jit2
+  * Save wasm-ld, downloads, kernel tree
+  * compare with vendor
+  * Run actions/upload-artifact@v4
+  * Post Run actions/setup-node@v5
+  * Post Run mlugg/setup-zig@v2
+  * Post Run actions/checkout@v5

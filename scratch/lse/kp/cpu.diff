@@ -1,0 +1,25 @@
+--- a/arch/wasm/kernel/cpu.c	2026-12-31 11:09:42.467942987 +0000
++++ b/arch/wasm/kernel/cpu.c	2026-12-31 11:09:55.909126008 +0000
+@@ -50,9 +50,11 @@
+ 	{ "atomics",	HWCAP_ATOMICS,	KW_ISA_LSE,	"lse" },
+ 	{ "cpuid",	HWCAP_CPUID,	0 },	/* only if KW_HWCAP_CPUID */
+ 	{ "jscvt",	HWCAP_JSCVT,	KW_ISA_JSCVT },
++	{ "lrcpc",	HWCAP_LRCPC,	KW_ISA_LRCPC },
+ 	{ "sha3",	HWCAP_SHA3,	KW_ISA_SHA3 },
+ 	{ "asimddp",	HWCAP_ASIMDDP,	KW_ISA_DOTPROD,	"dotprod" },
+ 	{ "sha512",	HWCAP_SHA512,	KW_ISA_SHA512 },
++	{ "uscat",	HWCAP_USCAT,	KW_ISA_LSE2,	"lse2" },
+ };
+ 
+ /* The KW_ISA_* features the command line leaves on (all of them). */
+@@ -72,8 +74,8 @@
+  * turns every optional feature off (ARMv8.0-A with FP and AdvSIMD only),
+  * "-feat" turns one off, "+feat" (or "feat") turns one back on if kwemu
+  * implements it; the names are those of the Features line (aes, pmull,
+- * sha1, sha2, crc32, atomics, jscvt, sha3, asimddp, sha512; "lse" is atomics
+- * and "dotprod" asimddp too). For example
++ * sha1, sha2, crc32, atomics, jscvt, lrcpc, sha3, asimddp, sha512, uscat;
++ * "lse" is atomics, "dotprod" asimddp and "lse2" uscat too). For example
+  * kw.isa=armv8, kw.isa=-pmull, kw.isa=-lse or kw.isa=armv8,+crc32.
+  * kwemu runs SHA512 only together with SHA2 (kw_set_isa drops it
+  * otherwise), so -sha2 turns both off.

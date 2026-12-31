@@ -1,0 +1,1336 @@
+diff --git a/.github/workflows/x86-bridge-cost.yml b/.github/workflows/x86-bridge-cost.yml
+new file mode 100644
+index 00000000..d2321669
+--- /dev/null
++++ b/.github/workflows/x86-bridge-cost.yml
+@@ -0,0 +1,67 @@
++name: X86-BRIDGE-COST where a forwarded x86run call's time goes, X86_BRIDGE off vs fast (Chromium + WebKit)
++# Item X86-BRIDGE-COST: x86jit/tests/bridge-cost-page.mjs stamps each step of a forwarded call (x86 Worker -> page -> kernel ->
++# stub -> back) in the real page, with the kernel in the page (Chromium's default) and in a Worker (?ukworker=1, as on Safari
++# with its OPFS disk), and runs real programs off and with X86_BRIDGE=fast (opt-in), alternated, same output required.
++# Measuring only: nothing here gates a merge of another item.
++on:
++  workflow_dispatch:
++  push:
++    branches: ['claude/x86-bridge-cost-*']
++    paths: ['.github/workflows/x86-bridge-cost.yml']
++concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
++  group: x86-bridge-cost-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
++  cancel-in-progress: true
++jobs:
++  run:
++    strategy: { fail-fast: false, matrix: { browser: [chromium, webkit], kernel: [page, worker] } }
++    runs-on: ubuntu-24.04
++    timeout-minutes: 75
++    steps:
++      - uses: actions/checkout@v5
++      - uses: actions/setup-node@v5
++        with: { node-version: 24 }
++      - name: Playwright
++        timeout-minutes: 12
++        uses: ./.github/actions/playwright
++        with: { browsers: '${{ matrix.browser }}', xvfb: true }
++      - name: busybox 1.35.0 static x86-64 musl and 7-Zip 7zzs 25.01 (fetched here, checked by sha256, never in the repository)
++        run: |
++          curl -fsSL --retry 3 -m 300 -o $RUNNER_TEMP/busybox https://busybox.net/downloads/binaries/1.35.0-x86_64-linux-musl/busybox
++          echo "6e123e7f3202a8c1e9b1f94d8941580a25135382b99e8d3e34fb858bba311348  $RUNNER_TEMP/busybox" | sha256sum -c
++          curl -sSfL -o $RUNNER_TEMP/7z.tar.xz https://github.com/ip7z/7zip/releases/download/25.01/7z2501-linux-x64.tar.xz
++          echo "4ca3b7c6f2f67866b92622818b58233dc70367be2f36b498eb0bdeaaa44b53f4  $RUNNER_TEMP/7z.tar.xz" | sha256sum -c
++          mkdir -p $RUNNER_TEMP/7z && tar -xf $RUNNER_TEMP/7z.tar.xz -C $RUNNER_TEMP/7z 7zzs
++      - name: equivalence, the X86-WINE-PAGE harness (24 rows, x86run column) with X86_BRIDGE=fast (${{ matrix.browser }}, kernel in the ${{ matrix.kernel }})
++        timeout-minutes: 25
++        # the same socket rows are gates as in x86-m3.yml (normal path); the other rows are compared off/on in the brief
++        env:
++          BROWSER: '${{ matrix.browser }}'
++          ONLY: x86run
++          MEM4G: '0'
++          X86_BRIDGE: fast
++          UKWORKER: "${{ matrix.kernel == 'worker' && '1' || '0' }}"
++          X86_BB: '${{ runner.temp }}/busybox'
++          GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts
++        run: timeout 1400 xvfb-run -a node x86jit/tests/procipc-page.mjs 2>&1 | tee unix-fast.log; test "${PIPESTATUS[0]}" = 0
++      - name: bridge cost, kernel in the ${{ matrix.kernel }} (${{ matrix.browser }})
++        if: success() || failure()
++        timeout-minutes: 60
++        env:
++          BROWSER: '${{ matrix.browser }}'
++          UKWORKER: "${{ matrix.kernel == 'worker' && '1' || '0' }}"
++          RELAY: 'wss://wisp-ci.feitores-varanda-0a.workers.dev/'
++          SETUP: 'x86setup python3'
++          ROUNDS: '3'
++          N: '2000'
++          PUT: '${{ runner.temp }}/7z/7zzs=/tmp/7zzs,${{ runner.temp }}/busybox=/tmp/busybox,x86jit/tests/bridge-cost.py=/tmp/bridge-cost.py'
++          PROGS: >-
++            python::x86run /usr/x86_64-alpine/usr/bin/python3 /tmp/bridge-cost.py /tmp/pyb::md5;;
++            python-start::x86run /usr/x86_64-alpine/usr/bin/python3 -c "import json, re, os; print(len(os.listdir('/')))"::md5;;
++            7z-a::rm -f /tmp/e.7z; x86run /tmp/7zzs a -bd -mx1 /tmp/e.7z /usr/lib/inksoc /usr/share/apk >/dev/null && x86run /tmp/7zzs t /tmp/e.7z | grep -E "^(Everything|Files|Folders|Size)"::md5;;
++            7z-b::x86run /tmp/7zzs b 1 -mmt1 -md18::rc;;
++            bb-find::x86run /tmp/busybox find /usr /etc | x86run /tmp/busybox wc -l::md5;;
++            bb-syslog::rm -f /tmp/sl.log; (x86run /tmp/busybox syslogd -n -O /tmp/sl.log &); sleep 2; for i in $(seq 20); do x86run /tmp/busybox logger -t t m$i; done; sleep 1; pkill -f "syslogd -n -O /tmp/sl.log"; sleep 1; grep -c " t: m" /tmp/sl.log::md5
++        run: timeout 3500 xvfb-run -a node x86jit/tests/bridge-cost-page.mjs 2>&1 | tee cost.log; test "${PIPESTATUS[0]}" = 0
++      - name: Summary
++        if: always()
++        run: cat unix-fast.log cost.log 2>/dev/null | sed -n '/^[|]/p;/^{/p;/=== SUMMARY ===/,$p' | tee -a "$GITHUB_STEP_SUMMARY"
+diff --git a/SERVED.sha256 b/SERVED.sha256
+index 3c8d3830..cb5f62e3 100644
+--- a/SERVED.sha256
++++ b/SERVED.sha256
+@@ -1,6 +1,6 @@
+ # SEC-INVENTORY: SHA-256 of every served file (check: sha256sum -c SERVED.sha256). Rewrite: node tools/check-versions.mjs --write-served
+ # relay/worker.js is deployed to Cloudflare, not GitHub Pages: compare its line with the deployed script
+-3ee030287df76eecc34db618f72fccacab30fb42f2c8c2068bd90f3939569823  app.js
++ecb7928ced846f83a7dcd6dd441cb04054e3ade3ecbc4952b576033ebe0605e0  app.js
+ bda9aad03526d1bca57401529fb62e6bcd231b372b49153f641b0017dee98040  app/erase.js
+ 92f00fdecc149ab1f6a815662b220de157a94787e98ca2ed8ce27551c7c2b440  app/file-transfer.js
+ 20b5310d2a44494969d16fe98e0a10eb22d626e8c0c420420c4ecdc98dade4ca  app/files.css
+@@ -112,7 +112,7 @@ c6257ba6eb10da037bebc19223d4ac4ca7fa62a82848b8979773af4e55a4fb32  hub/barra.css
+ c9ddba415f9c6b1cae589ad7a9473bd622dd8df231e4e345d4a34ad0e6521007  hub/icones.js
+ a13d73fd2516e28c2e838c7c7433deda150ffa9a984a822888456cfca3d6e0dd  hub/inkos-bridge.js
+ fba5c64e42bf6fd9fbfb8a6656693a64e2e7f3d885f667d1a22f11eb7cbd45f3  hub/tema.js
+-c415403a3f2107a68151af5097e7bb1a38914b159b31c819905d22d9f723ad93  index.html
++612d9dc9246c91dfb9e513728126dc0df258ccec8d01aaed5f4ebcda26294672  index.html
+ 41f02241c32303300eafda6b7baffe9312cc5bc0b6f3589d7d7c5297ba8dd3bb  inktools/index.html
+ ff71406dca030dd308fce5368f4eeba94ffb7e302a900bc46328a8f99c189c7f  inktools/inktools-core.js
+ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inktools-worker.js
+@@ -127,12 +127,12 @@ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inkto
+ 6c042f0d726b7657d45150153a78edba75dabc476816df28b3df1746999b49bd  inkwasi-link.js
+ 82a156cf73cce5230ba647154fe343105cf93de450910a9dd0aaec967f9a8ff3  inkwasi-module.js
+ 1b976a3ce3c082c55cf8ebb9a4da413efc677bbd6c624dfc24c9f5e2f16e8444  inkwasi-prof.js
+-ced09c35b9882aa8cd6733757e91ffeb2492f2a9b144d69d21cdd853d7e31e33  inkwasi-program.js
+-84b5bc96c68ea90810588efbb44d05424148850914411f2bb88bc342b895a420  inkwasi-run.js
++633848ad4273cf47f635d41a8f496568bad97f740aec2518a4c3325656dffa4c  inkwasi-program.js
++c507b617a880352288cc2738a62ef0b74d8df449f85dbc4247652ca3419ccef3  inkwasi-run.js
+ f991d5a60e0e1e9dcf215b54c62ea3bd2efe116241556d00bd144fdc7edddc47  inkwasi-start.js
+ 36736cdb2a85ff26be311f8374962213eda58790a815cab49692de15f3dfe0d3  inkwasi-sw.js
+ 4fb8462220d67a2a47bba712796bb5788d9260e73666aef73e5113bdbf74b7b6  inkwasi-worker.js
+-94fdcfb28b094d27bf8dedcbbed90a7d1683833289fd171ffe71673984071fab  inkwasi.js
++83e2fea57c9df9b5f1e2f0ffc6e5d8758e6907fe08b106ebf02ae82dd6282b5a  inkwasi.js
+ 41a7a89bd649473be014be4696b3a174425f7a7357498ba3108642142964adf5  js-modules.js
+ 7412a21d05f0a63b78962db73a3457bc8d50636f695a25b0ab0b87d17f6eb697  js.js
+ e6ba2d80f897467db4c93ebf277ae30ccb4a1420b08c844fd886178b37bb6a12  lab.js
+@@ -143,7 +143,7 @@ e6ba2d80f897467db4c93ebf277ae30ccb4a1420b08c844fd886178b37bb6a12  lab.js
+ 7e0562cb6fee1b27630145b8a521fe5dbe7cf46404ddc5584122920330ed98ad  mnt-overlay.js
+ c2cd35fbf5a1197073f5f163822b1e81acd03e59520ed926d419197ddec8672d  mnt-store.js
+ b8599ee8e55aa8e0450e6b29e81ccfe9281a5cb08576122e9c3df2fdfa58576f  monitor.js
+-fc23544af07024d9ae8764bfa18d30b74b768412c68e300d296d66b17bac9496  overlay.tar
++add079b8a6d423a4ac7d39c398987a23092ee912c698dec6423475024c3e1410  overlay.tar
+ 9d8268acf777cd62bd0bc7af4bfdee37597c4adab94a305e169809fa55c2309c  probe-worker.js
+ 7deaaaeccd910815803d50c0061c534fabf784b8d1cbcafef2c8596218254808  relay/worker.js
+ 567341ba57a104bdaf8bef511f53483f023129e0c539ccfa9c0211981711c852  relaymux.js
+@@ -156,11 +156,11 @@ fb1e5da18467769a35c04965f8f74dd259339889b1ae16c4ae5133fde10d7a4f  uk-files.js
+ 02718c113b190b9fdf98799f6c2a76cc50466cc4a82dbded04497ba5622943c7  uk-graphics.js
+ 9ef0d34c538bf3e80c91c1345c29c4a03f4b8bdbb0b9efec94dd2699af5e0f3d  uk-kernel.js
+ 487af597608eb9389c2cd4e3f19362631e53217c601bfb70dd3924d49ef621d5  uk-measure.js
+-e6ccb1b9afa3781f1ae726288c257d9670182d493b6ec592650870f6b63050e6  uk-programs.js
++0bc30e793d4cfeee475be624f22b3758c7b2cc8cfd43e51a6ce04266317ec8e3  uk-programs.js
+ d6b4ad168d1f155d9a947dc4d864b93468d46df5fe751dc214cec3902512589d  uk-relay.js
+ b179cebac61e556cb93b22dcbf7f342dc6da76fba7382bb6218af0e4bd49ce6c  uk-session.js
+ e28fd987085dba1c46d9a29fc1f3c806ec0672f3c3f65d85a1c52a03bcde3e4d  uk-worker-text.js
+-8ce910de4795992407a194bbae43bb17675af5932b0a5fb1bed2f485a7276ee8  unkernel.js
++18f7ee08f356b7775239a6e1d3193d60ffc2f54ec9243fcea70b6e2694a57905  unkernel.js
+ e5aec0527a04120a5354d38928c1e5af8b307a61c0043cf07c61cf639f646d74  vendor/kwvk-icd/libvulkan_kw.so.gz
+ ea3213a4d66b81b3d601ab153b430623655d2e841880f04fcbeda9439727e633  vendor/unkernel-jit2/unkernel.wasm
+ cbe78d9093b1c720a83c14fd35d6424c135a33c26566e4730d991689f108b689  vendor/unkernel/_chunks/client.mjs
+@@ -199,4 +199,4 @@ de4043c8b73c5418f1510f77da98de6f0d886af2f5622063a79315ea7dc62e88  wasi-spawn.js
+ 6927cd505071bc7dd80e19f4c79f7b5a8a11519999c25d701256d0cb53b38c1a  wasi-worker.js
+ 556d0ccb6680b96b98fb92e48ae353aca9d39ad270dc3a5605bc9905dc65e9fe  wasi.js
+ dacfe349457fa29a52a67cf2c077bf1b336c27668717b0d967353ec1137bccf0  wl.js
+-f13973492b43dcc5db9e2034ba3238d32c63b26113444efdfe263d31e6fea31c  x86-worker.js
++66ada6555d5a14ce6777fd1a5b59c88c2ae4c0773ffb6a9a4d1e1a78b917ab88  x86-worker.js
+diff --git a/app.js b/app.js
+index a617cc05..19ff5b9f 100644
+--- a/app.js
++++ b/app.js
+@@ -51,7 +51,7 @@ function ukEngine() {
+     },
+     { once: true },
+   );
+-  import('./unkernel.js?v=409').then(
++  import('./unkernel.js?v=410').then(
+     async (mod) => {
+       ss((s) => s.removeItem('uk-import-retry'));
+       const t = dead ? null : await tails.start();
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 2c3fe6ce..d003b212 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -163,6 +163,7 @@ An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qem
+ - Dynamic ELFs (X86-M4a): the PT_INTERP interpreter (e.g. musl's `ld-musl-x86_64.so.1`) is read through the stub from the user's x86-64 sysroot, `$X86_ROOT` (default `/usr/x86_64-alpine`, then `/`), and `LD_LIBRARY_PATH` points at its `lib` and `usr/lib`. `x86setup [PKG...]` (overlay script, X86-ROOT-SETUP) makes that sysroot in one command: Alpine's x86-64 `musl`, `libgcc`, `libstdc++` and `gcompat` (glibc-built programs) plus any PKG, via `apk --root --arch x86_64 --initdb --no-scripts`, with this Linux's repositories and the `alpine-keys` x86_64 keys; a second run reads apk's installed list and writes nothing; offline it says so and removes a sysroot it started. glibc-built programs (X86-GLIBC): their interpreter `/lib64/ld-linux-x86-64.so.2` is gcompat's loader, a small program that execve's the absolute `/lib/ld-musl-x86_64.so.1`, which from x86run is the guest's aarch64 `/lib`; so `x86-worker.js` does what it does inside the sysroot: `ld-musl-x86_64.so.1` is the interpreter and `lib/libgcompat.so.0` is preloaded (`libc.so.6` and friends link to it), with `/usr/lib/inksoc/x86/libinkglibc.so` (overlay, InkShell's own, source `x86jit/shim/inkglibc.c`, 5 KB, no libc) for what gcompat lacks (`pthread_attr_setaffinity_np`, which 7zz calls); as with the loader's `--preload`, its children get the shell's `LD_PRELOAD` back (`remote.mjs` `envSwap`), so `system()`'s aarch64 `/bin/sh` loads no x86-64 library. The general option (run a missing absolute execve path from the sysroot) is not enough: the loader's `--preload /lib/libgcompat.so.0` and every other absolute open would still name the guest's `/lib`. `x86run` passes the program's real path and `x86-worker.js` makes any relative one absolute, so `readlink /proc/self/exe` is absolute as on Linux (glibc's `$ORIGIN` asserts it; D547 X86-RELPATH); argv[0] and AT_EXECFN stay as typed. Test: `x86jit/x86-setup.mjs` (7zz `i`, also as `./7zz`, and an `a`/`x` round trip are gates). File `mmap` is a private copy (zeroed pages filled by pread through the stub); a shared writable file mapping gets `ENODEV`, because it cannot stay in step with the file from here.
+ - Spawn and exec (X86-M4b): `clone(CLONE_VM|CLONE_VFORK)`/`vfork`, as musl's `posix_spawn` and `system()` use them, run the child in place: its registers are saved, its dup2 (onto 0-2), close and chdir are recorded, and its `execve` becomes one SPAWN-FAST call (nr 1001) in the stub; then the parent goes on with the pid. A plain `execve` replaces the stub with the new program. A real `fork` (X86-M5) copies the memory. `x86jit` (`forkSnapshot`) takes only the used parts of the window plus the 64 KB CPU state. `remote.mjs` forks the stub (nr 57), and the child stub connects again (CHILD). `x86-worker.js` posts the snapshot (transferred) to the page. There `inkwasi-run.js` (`runKid`) starts another x86 Worker from it (`restoreFork`, rax = 0); that Worker's calls go to the child's pid. One program and its forks share a count of live forks, at most 8: past that, `fork` gives `EAGAIN` after waiting up to 200 ms for a place. The page counts a fork out once, at its exit_group or at any other end (its stub killed, or its Worker failed). Each fork is a Worker with its own window: there is no copy-on-write, no signals between machines, and no threads. X86-FORK-POOL: the page keeps one spare x86 Worker with x86jit loaded (`inkwasi-run.js` `x86Worker`/`parkX86`); a fork that ends by itself gives its Worker back as the spare (its decoded code dropped, `resetCaches`), so fork + exit + wait loops start no Worker. A spare holds no window (each run makes its own machine), goes after 30 s unused and on low memory (trim). `window.__uk.inkwasi.fork` sums where the forks' time went.
+ - Sockets (X86-BRIDGE-UNIX): `socket`, `socketpair`, `bind`, `listen`, `accept`/`accept4`, `connect`, `getsockname`/`getpeername`, `shutdown`, `setsockopt`/`getsockopt`, `sendto`/`recvfrom` and `sendmsg`/`recvmsg` go to the stub like file calls, so an x86 program's sockets are the guest kernel's (AF_UNIX paths and abstract names, socket pairs, and the other families the kernel has). sockaddr, msghdr, iovec, cmsghdr and the option values have the same layout on x86-64 and aarch64: `remote.mjs` copies them into the stub's buffer with buffer pointers (one iovec for the data). SCM_RIGHTS needs no translation, because the program's descriptors are the stub's. A call that may wait (accept, recvmsg, sendmsg) blocks in the stub when the program has one thread; with green threads the stub only tries (AGAIN, as a pipe read does since M19) and `remote.mjs` parks that thread (`os/threads.mjs` `blockOn`) and tries again every 5 ms, so the other threads go on. `read`/`write` on a socket still block in the stub (as on a pipe, the program's other threads wait). Measured (`x86jit/tests/procipc-page.mjs`, CI step in `x86-m3.yml`): the 8 socket rows of the X86-WINE-PAGE harness pass in [container-Chromium] and [container-WebKit], and busybox `syslogd` + `logger` (x86-64, over `/dev/log`) log the same lines as the guest's own busybox; a socketpair round trip costs ~0.23 ms (two bridge calls), like a pipe's.
++- Bridge cost (X86-BRIDGE-COST, `docs/briefs/X86-BRIDGE-COST.md`): a forwarded call is mostly thread wake-ups, not copies: x86 Worker -> page message and page -> Worker `Atomics.notify` (~45-55 of ~100 us [CI-Chromium], kernel in the page), plus page <-> kernel Worker messages when the kernel runs in a Worker (Safari's default with its OPFS disk: ~190 us [CI-Chromium], ~130 us [CI-WebKit]). `X86_BRIDGE=fast` (opt-in, off by default): both ends watch the channel briefly before sleeping (no 'call' message when the page is watching) and the stub sends a reply in one `writev`: ~50% less per call with the kernel in the page, ~25-35% in a Worker; same answers (24-row harness identical). Test: `x86jit/tests/bridge-cost-page.mjs` (CI `x86-bridge-cost.yml`).
+ - Needs SharedArrayBuffer (cross-origin isolated page, the default). Fork (X86-M5) and threads (X86-THREADS, green threads in one Worker) work, see above. Not yet (measured in `docs/briefs/X86-WINE-PAGE.md`): signal handlers run only for SIGCHLD in `rt_sigsuspend` (no `tgkill`; `getpid` answers 1000, not the stub's pid), no SIGSEGV on protected pages, no memory shared between processes (MAP_SHARED across fork, memfd, `shm_open`), eventfd/epoll (ENOSYS in the page), fixed maps outside the 256 MB window; an x86 program's `execve` of another x86 ELF goes to qemu-x86_64 (binfmt_misc). Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
+ - arm64 glibc programs (STEAMSETUP): Valve's arm64 `steamcmd` runs natively (aarch64), with Ubuntu's arm64 glibc beside musl. `steamsetup` (overlay script) downloads `libc6` 2.39 (pinned sha256), unpacks only `usr/lib/aarch64-linux-gnu` (the `.deb` is read as an ar archive with `tail`/`head`, its `data.tar.zst` through `zstd`) into `/usr/lib/aarch64-linux-gnu` next to Mesa's `dri/`, lists each added file in `.inkshell-libc6` (sha256 first) and links `/lib/ld-linux-aarch64.so.1`; musl never reads these paths. Valve's bootstrapper (pinned sha256) goes into `~/.local/share/steamcmd` (the user's, because steamcmd updates itself there). The `steamcmd` wrapper sets `CPU_MHZ` and `LD_LIBRARY_PATH` and reruns on exit 42 (self-update); it never prints or keeps its arguments. Alpine's `gcompat` cannot run it (`pthread_rwlockattr_setkind_np` missing). Test: `tests/steamsetup.mjs` (page, CI relay, anonymous app 1007); native reference: `tests/steamcmd-arm64/run.sh`.
+ 
+diff --git a/docs/briefs/X86-BRIDGE-COST.md b/docs/briefs/X86-BRIDGE-COST.md
+new file mode 100644
+index 00000000..d65a6a7f
+--- /dev/null
++++ b/docs/briefs/X86-BRIDGE-COST.md
+@@ -0,0 +1,165 @@
++# X86-BRIDGE-COST: where a forwarded x86run call's time goes, and what was cut
++
++Owner (28/12): one x86 socket or pipe round trip through the bridge costs ~200-260 us against <1 us native; that must
++not be taken as the final cost. Measure each step, cut crossings, keep any optimization off by default until it is shown
++equal and faster. Base: X86-BRIDGE-UNIX (#1059).
++
++Labels: [container-Chromium] / [container-WebKit] = Playwright Chromium / WebKit (Linux build, **not iOS**) on a shared,
++loaded host (load 4-8 on 4 cores during these runs: single numbers are noisy, medians and CI decide);
++[CI-Chromium] / [CI-WebKit] = GitHub runner (ubuntu-24.04), `x86-bridge-cost.yml`. Nothing here ran on an iPhone or
++iPad. us = microseconds; lower = better everywhere.
++
++## The path of one forwarded call
++
++    x86 Worker (x86-worker.js sys)  -- 'call' message -->  page main thread (inkwasi-run.js serve)
++      -> Link.call: frame into the vsock stream (inkwasi-link.js)
++      -> unkernel: kernel in the page (Chromium default, ?data=0) or in a Worker ('vsock' postMessage; Safari with its
++         OPFS disk, ?ukworker=1)
++      -> guest kernel wakes the stub (tools/inkwasi/inkwasi.c): read header, read call, the system call, write reply
++      -> reply packets back to the page stream -> Reader -> Link -> serve: answer into the SharedArrayBuffer
++      -> Atomics.notify -> x86 Worker wakes in Atomics.wait
++
++Two topologies matter: **kernel in the page** (Chromium and the tests by default) and **kernel in a Worker** (what an
++iPhone/iPad uses by default: `uk-disk.js planData`, the OPFS data disk needs the kernel in a Worker). The second adds
++two more thread hops (page <-> kernel Worker messages).
++
++## Method
++
++`x86jit/tests/bridge-cost-page.mjs` (new, measuring only): boots the page, stamps from outside every context (a
++Playwright init script and `worker.evaluate`: 'call' message arrivals, vsock stream writes/reads, the kernel's
++`wasm_driver_vsock_recv`/`send` imports when the kernel runs in the page, 'vsock' messages page <-> kernel Worker), plus
++`?wasiprof=1`'s own counters (serve: wake, copy in, guest round trip, copy out; and, new, the x86 Worker's: reply ->
++running again). Program: `procipc-x86 callcost 2000` (2000 x `fcntl(0, F_GETFD)`, the stub answers, vs `getppid`,
++which x86jit answers alone) and `sockcost` (pipe and socketpair round trip). Same idea as WASI-PROF-WAKE / BRIDGE-IO
++(#421, #503): split the wake-ups from the guest round trip.
++
++## Breakdown (normal path)
++
++Per forwarded call, us, mean over 2000 calls (three CI runs each; container sub-steps are medians / trimmed means of the
++stamped chain).
++
++| step | [CI-Chromium] kernel in page | [CI-WebKit] kernel in page | [CI-Chromium] kernel in Worker | [CI-WebKit] kernel in Worker |
++|---|---|---|---|---|
++| x86 Worker -> page ('call' message wake) | 27-40 | 33-38 | 29-33 | 17-24 |
++| page: copy in, frame (serialization) | 2-3 | 1-2 | 3 | 1-2 |
++| page -> kernel -> stub -> page (guest round trip) | 41-50 | 34-45 | 140-151 | 85-101 |
++| page: copy out | 0.2 | 0.1 | 0.3 | 0.1 |
++| page reply -> x86 Worker running (Atomics.wait wake) | 15-18 | ~1-5 (*) | 10-16 | 11-16 (*) |
++| whole call seen by the x86 Worker | 96-99 | 70-89 | 186-200 | 115-137 |
++| `fcntl` per call seen by the program | 106-110 | 82-103 | 202-218 | 129-152 |
++
++(*) WebKit's clocks in different threads are coarse and not exactly aligned (some cross-thread values come out
++negative); its per thread totals are right, its wake split is approximate.
++
++The guest round trip split further [container-Chromium], kernel in the page (stamped chain, median / trimmed mean, us):
++page stream write -> guest takes the packet 10 / 12; stub reads, runs the call, first reply packet 5 / 7; the stub's
++two more reply packets (header, result, data written separately) 5 / 7; last packet -> page stream read 10 / 10; the
++reply came in 3 vsock packets and 2 stream reads per call. Kernel in a Worker [container-Chromium]: stream write ->
++'vsock' message posted 5 / 8; page -> kernel Worker message 30 / 38; kernel: deliver, stub, call, first reply packet
++10 / 9; kernel Worker -> page message 35 / 44; -> stream read 5 / 6.
++
++What the time is:
++
++- **Thread wake-ups dominate.** Kernel in the page: 2 per call (x86 Worker -> page message, page -> x86 Worker
++  notify), ~45-55 us of ~100 [CI-Chromium]. Kernel in a Worker: 4 per call (also page -> kernel Worker -> page
++  messages), ~110-120 us of ~190 [CI-Chromium].
++- The guest kernel and the stub (the real work) are ~25-35 us, of which the system call itself is a few us.
++- Serialization and copies: 2-3 us (copy in, frame build) + <0.5 us (copy out). Not worth cutting.
++- No timers on this path: the 5 ms park retry is only for a waiting call with two or more green threads; the stub's
++  20 ms pipe poll only when a pipe is full/empty (M19). No kernel timer tick in the loop (calls of a single thread are
++  answered as soon as the guest runs).
++- Outside the bridge: one system call that x86jit answers itself (`getppid`) costs 10-19 us in the page
++  [CI] and ~2-3.6 us in Node: the libc wrappers around `syscall` read the stack canary at `%fs:0x28`, which x86jit's JIT
++  does not compile (`jitable` refuses FS-segment operands), so these blocks run in the interpreter (`PROFB=1`
++  run-node: 2 interpreted blocks per call, `flagsOf`/`interpBlock` ~40% of the profile). A JIT item, not a bridge one.
++
++## What was cut: `X86_BRIDGE=fast` (opt-in, off by default)
++
++Set in the program's environment (`X86_BRIDGE=fast x86run PROG`, or `fast:W:P` for the two times in us). Without it
++nothing changes (normal path byte for byte: no spin, no `writev`, the 'call' message every time).
++
++1. **x86 Worker watches for its answer** up to 300 us (`Atomics.load` loop) before `Atomics.wait` (x86-worker.js).
++2. **The page watches for the next call** up to 50 us after answering (inkwasi-run.js serve) and sets a flag in the
++   channel while it does; the x86 Worker then posts no 'call' message. The flag is cleared before the page looks at
++   the channel again, so a call stored while the Worker saw the flag is always found (both sides use Atomics).
++3. **The stub sends a reply frame in one `writev`** (1 vsock packet instead of 3; 2 guest system calls fewer) and
++   reads the call's header and body in one `read` (inkwasi.c; only when its environment has `X86_BRIDGE=fast`).
++
++Why these: they remove the two x86 <-> page wake-ups (~50% of the call with the kernel in the page) and the extra
++packets, with the same calls in the same order and the same answers; nothing is cached or answered without the stub.
++Only CPU time is spent watching (bounded per call).
++
++Not done, and why:
++
++- **Answering locally / caching** (e.g. `fcntl F_GETFL`, `fstat` of a known fd): not exact. File status flags belong to
++  the open file description, which another process holding the same description (a fork, an `SCM_RIGHTS` peer) can
++  change; `fstat` sizes change under writers. `getpid` is already local. No safe candidate with a measurable share.
++- **Batching consecutive calls** (writev+read, poll then read): the program needs each result before its next call
++  (synchronous system calls), so a batch would have to guess results. The exact form of batching is read-ahead and
++  gathered writes on regular files, as BRIDGE-IO-FIX did for WebAssembly programs (#424); for x86 programs it needs
++  shared file offsets across fork handled first. Left as the next item (X86-IO-AHEAD).
++- **A shared ring instead of a wake per call**: the fast mode is that ring with one slot (both ends poll the slot); the
++  page <-> kernel Worker hop is unkernel's own vsock transport (vendor), not reachable from InkShell's code.
++
++## Results, off vs `X86_BRIDGE=fast`, paired and alternated in the same job
++
++Per call / per round trip, us (lower = better), three runs each, [CI], `x86-bridge-cost.yml` runs 52235269598 (first)
++52236417363 (second) and 52237226661 (third); runners differ between runs and jobs: compare inside a cell only:
++
++| | Chromium, kernel in page | WebKit, kernel in page | Chromium, kernel in Worker | WebKit, kernel in Worker |
++|---|---|---|---|---|
++| `fcntl`, run 1 | 106-110 -> **48-56** | 82-103 -> **42-56** | 202-218 -> **163-178** | 129-152 -> **95-103** |
++| `fcntl`, run 2 | 140-174 -> **64-75** | 132-140 -> **60-79** | 110-129 -> **80-93** | 291-346 -> **234-250** (slow runner) |
++| `fcntl`, run 3 | 145-152 -> **71-80** | 116-127 -> **61-62** | 121-130 -> **79-86** | 138-150 -> **105-112** |
++| socketpair round trip, run 1 | 211-217 -> **83-114** | 162-187 -> **89-106** | 420-451 -> **337-359** | 277-282 -> **186-200** |
++| socketpair round trip, run 2 | 280-315 -> **131-152** | 264-280 -> **104-159** | 238-280 -> **154-174** | 568-604 -> **453-462** |
++| socketpair round trip, run 3 | 300-320 -> **131-149** | 267-272 -> **97-126** | 234-270 -> **154-164** | 282-306 -> **196-213** |
++| pipe round trip, run 1 | 212-232 -> **89-105** | 178-218 -> **97-114** | 447-465 -> **350-352** | 270-295 -> **186-225** |
++
++Real programs, ms per run (wall clock of the test around the shell command; lower = better), run 2 (run 1 had no Python), plus the Python script in run 3:
++
++| program | Chromium, page | WebKit, page | Chromium, Worker | WebKit, Worker |
++|---|---|---|---|---|
++| python3 script: 300 small files written/stat/read, 500 pipe round trips (6.5k bridge calls) | 24032-28078 -> 23781-23880 | 23965-27025 -> 24669-25352 | 15917-19089 -> 15792-16090 | 26241-27844 -> 25463-27488 |
++| python3 script, run 3 | 24232-26370 -> 23969-24446 | 20353-23815 -> 19769-20447 | 15360-17474 -> 15549-16523 | 19224-21202 -> 18803-19322 |
++| python3 start + `import json, re, os` (606 calls) | 13882-13903 -> 13756-13845 | 12864-13640 -> 13145-13754 | 8576-8896 -> 8733-8824 | 26241-27844 -> 25463-27488S |
++| 7zzs `a -mx1` of ~5 MB of files, then `t` (~423 calls) | 6479-6529 -> 6442-6527 | 4594-4626 -> 4622-4688 | 3979-4061 -> 3941-4032 | 5573-5799 -> 5715-5892 |
++| 7zzs `b 1 -mmt1 -md18` | 26237-26352 -> 26133-26550 | 27251-27848 -> 27730-28426 | 17715-18406 -> 17724-17753 | 37365-38533 -> 37724-38442 |
++| busybox `find /usr /etc \| wc -l` (~980 calls) | 1758-1851 -> 1595-1713 | 1770-1846 -> 1775-1837 | 1244-1285 -> 1187-1222 | 2639-2708 -> 2560-2675 |
++| busybox syslogd + 20 x logger (20 program starts, 3 s of sleeps) | 9609-9658 -> 9694-9746 | 6402-6443 -> 6404-6454 | 7622-7678 -> 7640-7701 | 7082-7164 -> 7059-7234 |
++
++Every program gave the same exit code and output (md5) in every run, off and on.
++
++Reading: the forwarded call costs about half with the kernel in the page and ~25-35% less with the kernel in a Worker.
++The programs measured here barely move (0-10%): they make few calls for their run time. The python3 script's 6.5k
++calls are ~1.4 s of 16-24 s; python3's start (606 calls) is 9-14 s of x86jit compute; 7-Zip is compute. Programs whose
++time **is** their calls gain the per call number: Wine.
++
++**Wine (estimate, not run).** `wine cmd /c echo` makes ~200k system calls natively, ~185k of which would cross the
++bridge (X86-WINE-PAGE). At the per call numbers above: kernel in the page ~18-20 s off -> ~9-10 s fast [CI-Chromium];
++kernel in a Worker ~24-28 s off -> ~18 s fast [CI-WebKit]. Wine itself was not run in the page here: the Step 4 branch
++(claude/x86-wine-page-1798422996) is WIP and its harness needs a 265 MB sysroot that is not in CI.
++
++## Equivalence
++
++- `x86jit/tests/procipc-page.mjs` (the X86-WINE-PAGE harness, 24 rows, x86run column) with `X86_BRIDGE=fast`:
++  every row the same OK/FAIL and the same detail text as the normal path, [container-Chromium] and [container-WebKit]
++  (kernel in the page), 11/24 OK both ways, gate 8/8, busybox syslogd + logger the same log lines as the guest's own
++  busybox. CI: `x86-bridge-cost.yml` runs it with `X86_BRIDGE=fast` in all four jobs (socket rows gated): run 52237226661, all four jobs 24 rows identical to the normal path's (same OK/FAIL and detail), gate 8/8, busybox syslogd + logger lines the same, kernel in the page and in a Worker, Chromium and WebKit.
++- Normal path unchanged: `x86-m3.yml` (m3-inkshell, procipc, 7-Zip, x86setup) green (run 52236651773, Chromium + WebKit); `x86jit/tests/remote-node.mjs`
++  OK (Node); X86-MATRIX, TIDY, Linux test on the PR.
++
++## What is left, and the floor
++
++- Kernel in the page, fast: ~45-55 us per call [CI-Chromium/WebKit]: ~25-35 us guest kernel + stub + vsock streams,
++  ~10-15 us x86jit's own system call entry (interpreted canary blocks), a few us of page work. **Estimate** of the
++  reachable floor without changing unkernel: ~30-35 us (JIT the `%fs:` canary blocks: -5 to -10 us; one stream read
++  per reply and fewer promise hops in Link/Reader: -5 us). That is ~30-100x native, not 200x.
++- Kernel in a Worker (iPhone/iPad default), fast: ~85-100 us [CI-WebKit]; the page <-> kernel Worker messages are ~65-80
++  us of it ([container-Chromium] 30 + 35 us medians). Going lower needs unkernel to let the x86 Worker reach the kernel
++  Worker directly (a vsock endpoint over a SharedArrayBuffer ring, or a MessagePort), which is an upstream (vendor)
++  change. **Estimate** with that: ~40 us.
++- Fewer calls: read-ahead and gathered writes for regular files (BRIDGE-IO-FIX for x86, X86-IO-AHEAD).
++- Default: `X86_BRIDGE=fast` stays opt-in. Before making it the default: a measurement on a real iPhone/iPad (watching
++  costs CPU time; under CPU contention [container, load 6-8 on 4 cores] it sometimes made calls slower), and a battery
++  check. Suggested device check: `X86_BRIDGE=fast x86run /tmp/procipc-x86 callcost 2000` against the same without it.
+diff --git a/index.html b/index.html
+index 6eba195d..6c210cf1 100644
+--- a/index.html
++++ b/index.html
+@@ -435,7 +435,7 @@
+ <script src="app/store.js?v=2"></script>
+ <script src="app/mounts.js?v=3"></script>
+ <script src="app/mount-changes.js?v=3"></script>
+-<script src="app.js?v=582"></script>
++<script src="app.js?v=583"></script>
+ <script src="monitor.js?v=17"></script>
+ </body>
+ </html>
+diff --git a/inkwasi-program.js b/inkwasi-program.js
+index c6ca2c63..cb18c848 100644
+--- a/inkwasi-program.js
++++ b/inkwasi-program.js
+@@ -1,6 +1,6 @@
+ // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
+ import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
+-import { reusable, runKid, runShared } from './inkwasi-run.js?v=31';
++import { reusable, runKid, runShared } from './inkwasi-run.js?v=32';
+ import { runViaServiceWorker } from './inkwasi-sw.js?v=6';
+ 
+ /** A program: its main process and the forks it drives. */
+diff --git a/inkwasi-run.js b/inkwasi-run.js
+index 28772e85..4ff50e24 100644
+--- a/inkwasi-run.js
++++ b/inkwasi-run.js
+@@ -6,7 +6,7 @@ const HDR = 128;
+ export const isNode =
+   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
+ 
+-const X86_WORKER_URL = new URL('./x86-worker.js?v=26', import.meta.url); // X86-M3
++const X86_WORKER_URL = new URL('./x86-worker.js?v=27', import.meta.url); // X86-M3
+ let nodeWorker = null; // node:worker_threads' Worker, loaded once
+ 
+ /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
+@@ -123,6 +123,18 @@ function watchStart(prog, w, srv) {
+   }, ms);
+ }
+ 
++/** X86-BRIDGE-COST (opt-in, off by default): `X86_BRIDGE=fast` in an x86 program's environment. Where a forwarded call's time went
++ *  (docs/briefs/X86-BRIDGE-COST.md): about half is two thread wake-ups, the page's 'call' message and the x86 Worker's Atomics.wait. With
++ *  it, both ends watch the channel for a moment before they sleep: the x86 Worker up to `spin` us for its answer, the page up to
++ *  `pspin` us for the next call (no message needed when it comes in time). Same calls, same order, same answers; only CPU time
++ *  is spent waiting. `X86_BRIDGE=fast:W:P` sets both times (us). null = the normal path. */
++export function x86Bridge(info) {
++  if (!info) return null;
++  const m = new TextDecoder().decode(info).match(/\0X86_BRIDGE=fast(?::(\d+):(\d+))?\0/);
++  if (!m) return null;
++  return { spin: Math.min(5000, m[1] ? +m[1] : 300), pspin: Math.min(1000, m[2] ? +m[2] : 50) };
++}
++
+ /** Runs `prog` in a Worker with a SharedArrayBuffer channel (Node; pages that are cross-origin isolated).
+  *  Workers whose program ended by itself are kept (srv.idle, 2 at most) for the next one: no Worker start, wasi.js already loaded. */
+ export async function runShared(prog, start, srv) {
+@@ -154,6 +166,7 @@ export async function runShared(prog, start, srv) {
+     ); // a spare for the next program
+   // X86-M5: the x86 program and its forks share one count of live forks (x86-worker.js MAX_KIDS)
+   if (start.x86 && !start.live) start.live = new SharedArrayBuffer(4);
++  if (start.x86 && start.bridge === undefined) start.bridge = x86Bridge(start.info);
+   w.postMessage({ ...start, sab });
+   watchStart(prog, w, srv);
+   return serve(prog, prog, sab, srv);
+@@ -226,7 +239,7 @@ export async function runKid(prog, m, srv) {
+   w.prog = kid;
+   const { base, size } = prog.start,
+     s = m.s;
+-  w.postMessage({ x86: true, fork: s, pid: m.pid, base, size, live: prog.start.live, sab }, [
++  w.postMessage({ x86: true, fork: s, pid: m.pid, base, size, live: prog.start.live, sab, bridge: prog.start.bridge }, [
+     s.cpu.buffer,
+     ...s.parts.map((p) => p.bytes.buffer),
+   ]);
+@@ -271,7 +284,9 @@ async function serve(prog, who, sab, srv) {
+   // BRIDGE-IO (opt-in, srv.opts.prof): host side counters per call kind: worker -> host wake, copy in, guest round trip (vsock, stub, kernel), copy out
+   const ts = new Float64Array(sab, 88, 5),
+     HP = srv.opts.prof && who === prog ? (prog.hio = { ops: {}, wake: 0 }) : null,
+-    epoch = () => performance.timeOrigin + performance.now();
++    epoch = () => performance.timeOrigin + performance.now(),
++    pspin = (prog.start && prog.start.bridge && prog.start.bridge.pspin) || 0, // X86-BRIDGE-COST (x86Bridge)
++    watch = new Int32Array(sab, 120, 1); // X86-BRIDGE-COST: the last Float64 slot of ts, as an Int32 (x86-worker.js)
+   for (;;) {
+     // answer the program's calls; the worker sleeps in Atomics.wait meanwhile. WAKE-MESSAGE: it wakes this page with a message, not with
+     // Atomics.waitAsync, which made every call of a program 2.4 times as long in WebKit (0.57 ms against 0.24, tests/call-cost.mjs)
+@@ -323,6 +338,15 @@ async function serve(prog, who, sab, srv) {
+     }
+     Atomics.store(ctl, 0, 2);
+     Atomics.notify(ctl, 0);
++    if (pspin) {
++      // X86-BRIDGE-COST: the program's next call often comes within microseconds; seen here, it needs no 'call' message.
++      // watch[0] = 1 while this page watches: the x86 Worker then posts none. Cleared before the loop looks at ctl[0] again,
++      // so a call stored after the Worker saw 1 is still found there (both sides use Atomics: one order for all).
++      Atomics.store(watch, 0, 1);
++      const end = performance.now() + pspin / 1000;
++      while (Atomics.load(ctl, 0) !== 1 && performance.now() < end);
++      Atomics.store(watch, 0, 0);
++    }
+   }
+ }
+ 
+diff --git a/inkwasi.js b/inkwasi.js
+index 13e21e64..68826aea 100644
+--- a/inkwasi.js
++++ b/inkwasi.js
+@@ -19,8 +19,8 @@ import { runBusybox } from './inkwasi-busybox.js?v=3';
+ import { Link, Reader } from './inkwasi-link.js?v=2';
+ import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=7';
+ import { profStart } from './inkwasi-prof.js?v=1';
+-import { Program } from './inkwasi-program.js?v=34';
+-import { dropX86Spare, isNode } from './inkwasi-run.js?v=31';
++import { Program } from './inkwasi-program.js?v=35';
++import { dropX86Spare, isNode } from './inkwasi-run.js?v=32';
+ import { listenServiceWorker } from './inkwasi-sw.js?v=6';
+ 
+ export const INKWASI_PORT = 1031;
+diff --git a/overlay.tar b/overlay.tar
+index a5c4e443b12808912ae1037c7537107456e68e89..3e93de267f822ae59d58a53a5f91308a76526d8c 100644
+GIT binary patch
+delta 5940
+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
+
+delta 5817
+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
+W0rh|O9<sNF47m^_L+;0Rt?|E~rF$3v
+
+diff --git a/overlay/usr/lib/inksoc/inkwasi b/overlay/usr/lib/inksoc/inkwasi
+index e26654adb394cd89d32e8d360fe11aad3ca03a3c..3492e756aa2b20ae0ff0b744c427e50a3afebfd6 100755
+GIT binary patch
+delta 2898
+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
+
+delta 2761
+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
+
+diff --git a/tools/inkwasi/inkwasi.c b/tools/inkwasi/inkwasi.c
+index b2b6f0bb..e2227da6 100644
+--- a/tools/inkwasi/inkwasi.c
++++ b/tools/inkwasi/inkwasi.c
+@@ -66,7 +66,7 @@ static i64 sc(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f)
+ enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A_UNLINKAT = 35, A_SYMLINKAT = 36,
+   A_LINKAT = 37, A_FTRUNCATE = 46, A_CHDIR = 49, A_OPENAT = 56, A_CLOSE = 57, A_PIPE2 = 59, A_GETDENTS64 = 61,
+   A_FCHMOD = 52, A_FCHMODAT = 53,
+-  A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
++  A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_WRITEV = 66, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
+   A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_GETPID = 172,
+   A_GETPPID = 173, A_SOCKET = 198, A_SOCKETPAIR = 199, A_BIND = 200, A_LISTEN = 201, A_CONNECT = 203,
+   A_GETSOCKNAME = 204, A_GETPEERNAME = 205, A_SENDTO = 206, A_SETSOCKOPT = 208, A_GETSOCKOPT = 209, A_SHUTDOWN = 210,
+@@ -93,10 +93,23 @@ static int get(void *p, u64 n)
+   while (n) { i64 r = S3(A_READ, ch, b, n); if (r == -4) continue; if (r <= 0) return -1; b += r; n -= (u64)r; }
+   return 0;
+ }
++/* X86-BRIDGE-COST (X86_BRIDGE=fast in this process's environment, off by default): a frame in one writev, so the host gets one
++   vsock packet instead of up to three (header, result, data) and the guest makes one system call instead of three */
++static int onepkt;
+ static int frame(u32 type, const void *p, u32 n, const void *q, u32 m)
+ {
+   u32 h[2] = { n + m, type };
+-  return put(h, 8) || put(p, n) || (m && put(q, m)) ? -1 : 0;
++  if (!onepkt) return put(h, 8) || put(p, n) || (m && put(q, m)) ? -1 : 0;
++  struct { const u8 *b; u64 n; } v[3] = { { (const u8 *)h, 8 }, { p, n }, { q, m } };
++  int i = 0, k = m ? 3 : 2;
++  while (i < k) {
++    i64 w = S3(A_WRITEV, ch, v + i, k - i);
++    if (w == -4) continue;
++    if (w <= 0) return -1;
++    while (i < k && (u64)w >= v[i].n) w -= (i64)v[i++].n;
++    if (i < k) { v[i].b += w; v[i].n -= (u64)w; }
++  }
++  return 0;
+ }
+ 
+ static int connect_host(void)
+@@ -372,8 +385,12 @@ static i64 call(u32 nr, i64 *a)
+ static __attribute__((noreturn)) void serve(void)
+ {
+   for (;;) {
+-    u32 h[2]; struct { u32 nr, outlen, datalen, pad; i64 a[6]; } c;
+-    if (get(h, 8) || h[1] != 17 || h[0] < sizeof c || get(&c, sizeof c)) die(126);
++    struct { u32 h[2]; struct { u32 nr, outlen, datalen, pad; i64 a[6]; } c; } f;
++    u32 *h = f.h;
++    /* X86-BRIDGE-COST (onepkt): the header and the call in one read; a CALL frame is never shorter than the call */
++    if (onepkt ? get(&f, sizeof f) || h[1] != 17 || h[0] < sizeof f.c
++               : get(h, 8) || h[1] != 17 || h[0] < sizeof f.c || get(&f.c, sizeof f.c)) die(126);
++#define c f.c
+     if (c.datalen != h[0] - sizeof c || c.datalen > BUFSZ || c.outlen > BUFSZ) die(126);
+     if (get(buf, c.datalen)) die(126);
+     i64 r;
+@@ -389,6 +406,7 @@ static __attribute__((noreturn)) void serve(void)
+       }
+     } else r = call(c.nr, c.a);
+     if (frame(5, &r, 8, buf, c.outlen)) die(126);
++#undef c
+   }
+ }
+ 
+@@ -441,6 +459,9 @@ __attribute__((used)) void cmain(i64 *sp)
+     const char *v = *e, *k = "INK_PIPEBIG=0"; int j = 0;
+     while (k[j] && v[j] == k[j]) j++;
+     if (!k[j] && !v[j]) bigpipe = 0;
++    const char *x = "X86_BRIDGE=fast"; j = 0;
++    while (x[j] && v[j] == x[j]) j++;
++    if (!x[j] && (!v[j] || v[j] == ':')) onepkt = 1;
+   }
+   if (n + empty > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); }
+   while (empty--) buf[n++] = 0;
+diff --git a/uk-programs.js b/uk-programs.js
+index 1f283a2d..4761885d 100644
+--- a/uk-programs.js
++++ b/uk-programs.js
+@@ -2,11 +2,11 @@
+    their modules on this site, and runs the Store. */
+ import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=9';
+ 
+-const OVERLAY = new URL('overlay.tar?v=217', location.href).href;
++const OVERLAY = new URL('overlay.tar?v=218', location.href).href;
+ const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
+ 
+ /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
+-const loadBridge = () => import('./inkwasi.js?v=101');
++const loadBridge = () => import('./inkwasi.js?v=102');
+ 
+ /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
+ async function mirrorList() {
+diff --git a/unkernel.js b/unkernel.js
+index d25919b6..f60fa939 100644
+--- a/unkernel.js
++++ b/unkernel.js
+@@ -34,7 +34,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=12';
+ import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=17';
+ import { findDistro, bootKernel } from './uk-kernel.js?v=18';
+ import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=10';
+-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=60';
++import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=61';
+ import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
+ import { dropOldSession } from './uk-session.js?v=11';
+ 
+diff --git a/x86-worker.js b/x86-worker.js
+index d0833825..c6f1cae4 100644
+--- a/x86-worker.js
++++ b/x86-worker.js
+@@ -67,12 +67,21 @@ const epoch = () => performance.timeOrigin + performance.now(),
+ post('up');
+ // X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
+ let uses = 0;
+-onMsg((m) => {
++/** The channel to the stub (inkwasi-run.js serve): sys(nr, args, data, outLen) -> { r, out } (r -5 once the stub is gone), and
++ *  done() = the profile message (?wasiprof=1) or null. */
++function channel(m) {
+   const ctl = new Int32Array(m.sab, 0, 8),
+     f64 = new Float64Array(m.sab, 32, 7),
+     data = new Uint8Array(m.sab, 128);
+   let gone = false;
+-  // one call to the stub, as inkwasi-worker.js sys1 (no profiling); -1000 = AGAIN on a pipe: ask again
++  // X86-BRIDGE-COST (?wasiprof=1 only, m.prof): ts[0] = call posted, ts[1] = the page's reply stamp (inkwasi-run.js serve);
++  // here: calls, ms inside them, and reply stamp -> this thread running again
++  const ts = new Float64Array(m.sab, 88, 5),
++    PR = m.prof ? { n: 0, in: 0, hw: 0 } : null,
++    // X86-BRIDGE-COST (X86_BRIDGE=fast, inkwasi-run.js x86Bridge; off by default): watch for the answer up to `spin` us before sleeping
++    spin = m.bridge && m.bridge.spin ? m.bridge.spin / 1000 : 0,
++    watch = new Int32Array(m.sab, 120, 1); // 1 = the page is watching for this call (inkwasi-run.js serve): no message
++  // one call to the stub, as inkwasi-worker.js sys1; -1000 = AGAIN on a pipe: ask again
+   const sys = (nr, a = [], d = null, outLen = 0) => {
+     for (;;) {
+       if (gone) return { r: -5, out: null };
+@@ -82,9 +91,17 @@ onMsg((m) => {
+       ctl[4] = d ? d.length : 0;
+       for (let i = 0; i < 6; i++) f64[i] = a[i] || 0;
+       if (d && d.length) data.set(d);
++      const c0 = PR ? (ts[0] = epoch()) : 0;
+       Atomics.store(ctl, 0, 1);
+-      post('call');
++      if (!spin || Atomics.load(watch, 0) !== 1) post('call');
++      if (spin) for (const end = performance.now() + spin; Atomics.load(ctl, 0) !== 2 && performance.now() < end; );
+       while (Atomics.load(ctl, 0) !== 2) Atomics.wait(ctl, 0, 1, 1000);
++      if (PR) {
++        const c1 = epoch();
++        PR.n++;
++        PR.in += c1 - c0;
++        PR.hw += c1 - ts[1];
++      }
+       gone = ctl[5] !== 0;
+       const n = ctl[6],
+         r = f64[6],
+@@ -94,6 +111,12 @@ onMsg((m) => {
+       if (r !== -1000 || (nr !== 0 && nr !== 1)) return { r, out };
+     }
+   };
++  const done = () => PR && { type: 'prof', marks: 'x86', io: { n: PR.n, inMs: PR.in, hw: PR.hw, hwn: PR.n } };
++  return { sys, done };
++}
++
++onMsg((m) => {
++  const { sys, done } = channel(m);
+   const say = (s) => {
+     const b = new TextEncoder().encode(s + '\n');
+     sys(1, [2, m.base, b.length], b);
+@@ -194,6 +217,8 @@ onMsg((m) => {
+     say('x86run: ' + ((e && e.message) || e));
+     code = 134;
+   }
++  const pf = done();
++  if (pf) post(pf);
+   sys(231, [code]); // the stub ends here; its connection's end tells inkwasi.js
+   post({ type: 'done', code });
+ });
+diff --git a/x86jit/tests/bridge-cost-page.mjs b/x86jit/tests/bridge-cost-page.mjs
+new file mode 100644
+index 00000000..de3d57dc
+--- /dev/null
++++ b/x86jit/tests/bridge-cost-page.mjs
+@@ -0,0 +1,392 @@
++// X86-BRIDGE-COST: where the time of one forwarded x86run call goes, step by step, in the real page (measuring only).
++// Path of one call: x86 Worker (x86-worker.js sys) -> 'call' message -> page (inkwasi-run.js serve) -> Link.call (vsock
++// stream) -> unkernel kernel Worker ('vsock' message or its shared ring) -> guest kernel wakes the stub (inkwasi.c) ->
++// the system call -> the stub's reply over vsock -> kernel Worker posts it -> page (Link.loop) -> SAB + Atomics.notify ->
++// x86 Worker runs again. The page and every Worker are stamped from outside (Playwright init script and worker.evaluate:
++// message arrivals and postMessage calls, epoch microseconds); ?wasiprof=1 adds the host's own per call counters
++// (serve: wake, copy in, guest round trip, copy out) and the x86 Worker's (x86-worker.js m.prof: reply -> running).
++// The guest program is x86jit/tests/bin/procipc-x86 (callcost N: getppid stays in x86jit, fcntl(F_GETFD) is forwarded;
++// sockcost N: pipe and socketpair round trips). Off/on pairs: X86_BRIDGE (empty = the normal path) is passed to x86run.
++//   usage (repository root): [BROWSER=chromium|webkit] [N=2000] [MODES=,fast] [ROUNDS=2] [PROGS='label::cmd::md5;;...']
++//     [UKWORKER=1: the kernel in a Worker, as on Safari with its OPFS disk] [RELAY=wss://... SETUP='x86setup python3']
++//     [PUT=file=/guest/path,...] [PRE='shell command']
++//     node x86jit/tests/bridge-cost-page.mjs
++// Ends with === SUMMARY === and RESULT (OK = every run printed its numbers and every program gave the same output off/on).
++import http from 'node:http';
++import fs from 'node:fs';
++import path from 'node:path';
++import { createRequire } from 'node:module';
++const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
++const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
++// PROGS: 'label::command::md5|rc' entries separated by ';;' (commands run in the guest shell, in /tmp)
++const PROGS = (process.env.PROGS || '')
++  .split(';;')
++  .filter(Boolean)
++  .map((x) => x.split('::').map((y) => y.trim()))
++  .filter((x) => x[0]);
++const root = process.cwd(),
++  PORT = +(process.env.PORT || 8199),
++  BIN = 'x86jit/tests/bin/procipc-x86',
++  N = +(process.env.N || 2000),
++  MODES = (process.env.MODES ?? ',fast').split(','),
++  ROUNDS = +(process.env.ROUNDS || 2),
++  STAMP = process.env.STAMP !== '0';
++const T = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.wasm': 'application/wasm' };
++const srv = http
++  .createServer((q, r) => {
++    const p = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname));
++    if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) {
++      r.writeHead(404);
++      r.end();
++      return;
++    }
++    r.writeHead(200, {
++      'content-type': T[path.extname(p)] || 'application/octet-stream',
++      'cache-control': 'no-store',
++      'cross-origin-opener-policy': 'same-origin',
++      'cross-origin-embedder-policy': 'require-corp',
++    });
++    fs.createReadStream(p).pipe(r);
++  })
++  .listen(PORT);
++
++// stamps: a ring of [kind, epoch us] per context, read after each run. Kinds: page side 'C' x86 'call' message in,
++// 'P' vsock packets posted to the kernel Worker, 'K' vsock packets from the kernel Worker in; kernel Worker side
++// 'k' vsock packets in (message), 'o' vsock packets posted out. Only while window.__bcOn / self.__bcOn.
++const STAMPER = `(() => {
++  const g = globalThis, now = () => (performance.timeOrigin + performance.now()) * 1000;
++  g.__bc = { on: false, ev: [], types: {} };
++  const st = (k, n) => { if (g.__bc.on && g.__bc.ev.length < 400000) g.__bc.ev.push(k, now(), n || 0); };
++  const kind = (d) => (d === 'call' ? 'call' : d && typeof d === 'object' ? d.t || d.type || '?' : typeof d);
++  const look = (d, dir) => { if (!g.__bc.on) return; const k = dir + ':' + kind(d); g.__bc.types[k] = (g.__bc.types[k] || 0) + 1; };
++  // vsock streams (inkwasi-link.js): 'W' a write to a stream, 'R' a read of one resolved (bytes)
++  if (typeof WritableStreamDefaultWriter !== 'undefined') {
++    const w0 = WritableStreamDefaultWriter.prototype.write;
++    WritableStreamDefaultWriter.prototype.write = function (c) { st('W', c && c.length); return w0.call(this, c); };
++    const r0 = ReadableStreamDefaultReader.prototype.read;
++    ReadableStreamDefaultReader.prototype.read = function () {
++      return r0.call(this).then((x) => { if (x && x.value && x.value.length !== undefined) st('R', x.value.length); return x; });
++    };
++  }
++  // the kernel's vsock driver imports (when the kernel runs in this context): 'k' the guest takes a packet, 'o' it sends one
++  if (typeof WebAssembly !== 'undefined') {
++    const wrap = (im) => {
++      if (!im || typeof im !== 'object') return im;
++      for (const ns of Object.values(im)) {
++        if (!ns || typeof ns !== 'object') continue;
++        for (const [n, k] of [['wasm_driver_vsock_send', 'o'], ['wasm_driver_vsock_recv', 'k']])
++          if (typeof ns[n] === 'function' && !ns[n].__bc) {
++            const f = ns[n];
++            ns[n] = function (...a) { const r = f.apply(this, a); if (k === 'o' || r) st(k, k === 'k' ? r : a[2]); return r; };
++            ns[n].__bc = 1;
++          }
++      }
++      return im;
++    };
++    const i0 = WebAssembly.instantiate, I0 = WebAssembly.Instance, s0 = WebAssembly.instantiateStreaming;
++    WebAssembly.instantiate = (m, im) => i0(m, wrap(im));
++    if (s0) WebAssembly.instantiateStreaming = (m, im) => s0(m, wrap(im));
++    WebAssembly.Instance = function (m, im) { return new I0(m, wrap(im)); };
++    WebAssembly.Instance.prototype = I0.prototype;
++  }
++  if (typeof Worker !== 'undefined') {
++    const W = Worker;
++    g.Worker = class extends W {
++      constructor(u, o) {
++        super(u, o);
++        this.addEventListener('message', (e) => {
++          const d = e.data;
++          look(d, 'in');
++          if (d === 'call') st('C');
++          else if (d && d.t === 'vsock') st('K', d.packets.length);
++        });
++      }
++      postMessage(m, t) {
++        look(m, 'out');
++        if (m && m.t === 'vsock') st('P', m.packets.length);
++        return super.postMessage(m, t);
++      }
++    };
++  } else {
++    g.addEventListener('message', (e) => { const d = e.data; look(d, 'in'); if (d && d.t === 'vsock') st('k', d.packets.length); });
++    const pm = g.postMessage.bind(g);
++    g.postMessage = (m, t) => { look(m, 'out'); if (m && m.t === 'vsock') st('o', m.packets.length); return pm(m, t); };
++  }
++})();`;
++
++const b = await engine.launch();
++const p = await b.newPage();
++const workers = [];
++if (STAMP) {
++  await p.addInitScript(STAMPER);
++  p.on('worker', (w) => {
++    workers.push(w);
++    w.evaluate(STAMPER).catch(() => {});
++  });
++}
++p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
++const logs = [];
++p.on('console', (m) => {
++  const s = m.text();
++  if (/\[inkwasi\].*(IO|prof)/.test(s)) logs.push(s);
++});
++// network only with RELAY (x86setup of a sysroot: the CI relay, as x86jit/x86-setup.mjs)
++const net = process.env.RELAY ? `wisp=${encodeURIComponent(process.env.RELAY)}&tsk=1x00000000000000000000BB` : 'net=0';
++await p.goto(
++  `http://localhost:${PORT}/index.html?engine=unkernel&data=0&${net}&wasiprof=1${process.env.UKWORKER === '1' ? '&ukworker=1' : ''}`,
++);
++await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
++const text = () =>
++  p.evaluate(() => {
++    const bb = term.buffer.active;
++    let s = '';
++    for (let i = 0; i < bb.length; i++) {
++      const l = bb.getLine(i);
++      if (l) s += (l.isWrapped ? '' : '\n') + l.translateToString(true);
++    }
++    return s;
++  });
++const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
++for (const t0 = Date.now(); Date.now() - t0 < 300000; await sleep(1000))
++  if (/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(await text())) break;
++await sleep(3000);
++let k = 0;
++const sh = async (cmd, ms = 300000) => {
++  const id = 'm' + ++k;
++  await p.evaluate(() => term.clear());
++  // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
++  await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
++  for (const e = Date.now(); Date.now() - e < ms; await sleep(20)) {
++    const s = await text();
++    if (s.includes(id + '-END')) return s;
++  }
++  return null;
++};
++const put = async (name, file) => {
++  const bytes = fs.readFileSync(file);
++  await p.evaluate(
++    ([name, b64]) => {
++      // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
++      w.postMessage({ type: 'put', name, file: new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x') });
++    },
++    [name, bytes.toString('base64')],
++  );
++  await sh(`while [ "$(wc -c < ${name} 2>/dev/null)" != ${bytes.length} ]; do sleep 1; done; chmod +x ${name}`, 60000);
++};
++await put('/tmp/procipc-x86', BIN);
++for (const f of (process.env.PUT || '').split(',').filter(Boolean)) {
++  const [file, name] = f.split('=');
++  await put(name, file);
++}
++// PRE: shell commands run once before the measurements (e.g. a new stub: PUT=file=/tmp/inkwasi.new
++// PRE='cp /tmp/inkwasi.new /usr/lib/inksoc/inkwasi.n && mv /usr/lib/inksoc/inkwasi.n /usr/lib/inksoc/inkwasi')
++// SETUP: e.g. `x86setup python3` (needs RELAY): the x86-64 sysroot for the dynamic programs in PROGS
++if (process.env.SETUP) {
++  const o = await sh(`${process.env.SETUP} 2>&1 | tail -4; ls -l /usr/x86_64-alpine/usr/bin/python3 2>&1`, 1500000);
++  console.log('SETUP:', (o || 'hang').replace(/\s+/g, ' ').slice(-400));
++}
++if (process.env.PRE)
++  console.log('PRE:', ((await sh(process.env.PRE + ' 2>&1 | tail -3', 1200000)) || 'hang').trim().slice(-300));
++
++// all contexts: start / stop stamping, then collect
++const ctxs = () => [p, ...workers];
++const onOff = async (on) => {
++  await Promise.all(
++    ctxs().map((c) =>
++      c
++        .evaluate((v) => {
++          if (globalThis.__bc) {
++            globalThis.__bc.on = v;
++            if (v) {
++              globalThis.__bc.ev = [];
++              globalThis.__bc.types = {};
++            }
++          }
++        }, on)
++        .catch(() => {}),
++    ),
++  );
++};
++const collect = async () => {
++  const all = [];
++  for (const c of ctxs()) {
++    const r = await c
++      .evaluate(() => globalThis.__bc && { ev: globalThis.__bc.ev, types: globalThis.__bc.types })
++      .catch(() => null);
++    if (process.env.DEBUG)
++      console.log('ctx', (c.url && c.url()).slice(0, 60), r ? Object.keys(r.types).length : 'no __bc');
++    if (r && r.ev.length) all.push({ url: (c.url && c.url()) || 'page', ...r });
++    else if (r && Object.keys(r.types).length) all.push({ url: (c.url && c.url()) || 'page', ev: [], types: r.types });
++  }
++  return all;
++};
++
++// the per call chain of forwarded calls, from one 'W' (the page writes the call to the stub's stream) to the next: the first
++// stamp of each kind in ORDER after it, and the time between consecutive kinds that were there. Medians and means over the
++// calls, us; per call counts of each kind (packets, stream writes and reads). 'C' (the x86 Worker's message) is not the
++// anchor: serve() often finds the next call in the buffer before that message arrives.
++const ORDER = ['W', 'P', 'k', 'o', 'K', 'R'];
++function chains(all) {
++  const ev = [];
++  for (const c of all) for (let i = 0; i < c.ev.length; i += 3) ev.push([c.ev[i], c.ev[i + 1], c.ev[i + 2]]);
++  ev.sort((x, y) => x[1] - y[1]);
++  const cs = [];
++  for (let i = 0; i < ev.length; i++) if (ev[i][0] === 'W') cs.push(i);
++  const steps = {},
++    count = {};
++  for (let c = 0; c + 1 < cs.length; c++) {
++    const seg = ev.slice(cs[c], cs[c + 1] + 1);
++    const at = [];
++    let j = 0;
++    for (const kd of ORDER) {
++      const x = seg.findIndex((e, q) => q >= j && e[0] === kd);
++      if (x < 0) continue;
++      at.push([kd, seg[x][1]]);
++      j = x;
++    }
++    at.push(['W2', seg.at(-1)[1]]);
++    (steps['W>W2'] ||= []).push(seg.at(-1)[1] - seg[0][1]);
++    // the stub's reply in several packets (frame: header, result, data): first -> last packet, last packet -> last read
++    const lo = seg.findLastIndex((e) => e[0] === 'o'),
++      fo = seg.findIndex((e) => e[0] === 'o'),
++      lr = seg.findLastIndex((e) => e[0] === 'R');
++    if (fo >= 0 && lr > lo) {
++      (steps['o1>oN'] ||= []).push(seg[lo][1] - seg[fo][1]);
++      (steps['oN>RN'] ||= []).push(seg[lr][1] - seg[lo][1]);
++      (steps['W>RN'] ||= []).push(seg[lr][1] - seg[0][1]);
++    }
++    for (let q = 1; q < at.length; q++) (steps[at[q - 1][0] + '>' + at[q][0]] ||= []).push(at[q][1] - at[q - 1][1]);
++    for (const e of seg.slice(0, -1)) count[e[0]] = (count[e[0]] || 0) + 1;
++  }
++  const n = Math.max(1, cs.length - 1),
++    med = (v) => v.slice().sort((x, y) => x - y)[v.length >> 1],
++    mean = (v) => v.reduce((s, x) => s + x, 0) / v.length;
++  const out = { calls: cs.length - 1, perCall: {} };
++  for (const [k, v] of Object.entries(count)) out.perCall[k] = +(v / n).toFixed(2);
++  const pct = (v, q) => v.slice().sort((x, y) => x - y)[Math.min(v.length - 1, Math.floor(v.length * q))];
++  // trimmed: the last 1% (the call that ends the run, the shell's own work) left out of the mean
++  const tmean = (v) =>
++    mean(
++      v
++        .slice()
++        .sort((x, y) => x - y)
++        .slice(0, Math.ceil(v.length * 0.99)),
++    );
++  for (const [s, v] of Object.entries(steps))
++    out[s] = { n: v.length, med: +med(v).toFixed(1), p90: +pct(v, 0.9).toFixed(1), mean99: +tmean(v).toFixed(1) };
++  return out;
++}
++
++const res = [];
++const runOne = async (label, mode, cmd, re) => {
++  const env = mode ? `export X86_BRIDGE=${mode}; ` : 'unset X86_BRIDGE; ';
++  await sleep(500); // the previous run's last profile messages
++  logs.length = 0;
++  await onOff(true);
++  const t0 = Date.now();
++  const o = await sh(`cd /tmp && ${env}${cmd} 2>&1 | tail -5`, 600000);
++  const ms = Date.now() - t0;
++  await sleep(300); // this run's last profile messages
++  const all = STAMP ? await collect() : [];
++  await onOff(false);
++  const m = o && o.match(re);
++  const r = { label, mode: mode || 'off', ms, out: m ? m.slice(1).join(' ') : 'none: ' + (o || 'hang').slice(-200) };
++  if (STAMP && /callcost/.test(cmd)) {
++    r.chain = chains(all);
++    r.types = all.map((c) => [c.url.replace(/\?.*$/, '').slice(-40), c.types]);
++  }
++  // per call, us: x86 Worker -> page (wake), page copy in, page -> stub -> page (req), copy out, page reply -> x86 Worker
++  // running again (hw), whole call as the x86 Worker saw it (in); all calls of every x86 program of the run, every kind;
++  // top: the most frequent calls (x86-64 number x count)
++  const ios = logs
++    .filter((x) => / IO /.test(x))
++    .map((x) => {
++      try {
++        return JSON.parse(x.replace(/^.*? IO /, ''));
++      } catch {
++        return null;
++      }
++    });
++  if (ios.length && ios.every(Boolean)) {
++    const ops = ios.flatMap((j) => Object.entries(j.host?.ops || {})),
++      n = ops.reduce((s, [, o]) => s + o.n, 0) || 1,
++      sum = (k) => ops.reduce((s, [, o]) => s + o[k], 0),
++      us = (x) => +((x * 1000) / n).toFixed(1),
++      by = {};
++    for (const [nr, o] of ops) by[nr] = (by[nr] || 0) + o.n;
++    r.step = {
++      progs: ios.length,
++      n,
++      wake: us(sum('wake')),
++      in: us(sum('in')),
++      req: us(sum('req')),
++      out: us(sum('out')),
++      hw: us(ios.reduce((s, j) => s + (j.hw || 0), 0)),
++      all: us(ios.reduce((s, j) => s + (j.inMs || 0), 0)),
++      top: Object.entries(by)
++        .sort((x, y) => y[1] - x[1])
++        .slice(0, 8)
++        .map(([k, v]) => `${k}x${v}`)
++        .join(' '),
++    };
++  }
++  res.push(r);
++  console.log(JSON.stringify(process.env.VERBOSE ? r : { label, mode: r.mode, out: r.out, step: r.step }));
++  return r;
++};
++
++for (let round = 0; round < ROUNDS; round++)
++  for (const mode of round % 2 ? MODES.slice().reverse() : MODES) {
++    await runOne(
++      'callcost',
++      mode,
++      `x86run /tmp/procipc-x86 callcost ${N}`,
++      /CALLCOST n=\d+ getppid (\d+) ns fcntl (\d+) ns/,
++    );
++    await runOne(
++      'sockcost',
++      mode,
++      `x86run /tmp/procipc-x86 sockcost ${N >> 1}`,
++      /SOCKCOST n=\d+ pipe (\d+) ns socket (-?\d+) ns/,
++    );
++    for (const [label, cmd, check] of PROGS) {
++      // one real program: its time (ms, the shell's clock around it), exit code and the md5 of its output (check 'md5': the
++      // same off and on; 'rc': only the exit code, for output with timings in it such as 7-Zip's b)
++      const r = await runOne(
++        label,
++        mode,
++        `${cmd} > /tmp/bc.out 2>&1; echo "PROG rc=$? md5=$(md5sum < /tmp/bc.out | cut -c1-12)"; tail -c 300 /tmp/bc.out`,
++        /PROG rc=(\d+) md5=(\w+)/,
++      );
++      r.out = `${r.ms} ${r.out}`; // ms: the test's clock around the shell command (it polls the terminal every 20 ms)
++      r.check = check;
++    }
++  }
++
++console.log('\n=== SUMMARY ===');
++const by = {};
++for (const r of res) (by[r.label] ||= {})[r.mode] = [...((by[r.label] || {})[r.mode] || []), r.out];
++for (const [l, v] of Object.entries(by))
++  console.log(
++    `${l}: ${Object.entries(v)
++      .map(([m, o]) => `${m} [${o.join(' | ')}]`)
++      .join('  ')}`,
++  );
++// programs: the same exit code (and output, check md5) in every mode and round
++const same = [];
++for (const label of new Set(res.filter((r) => r.check).map((r) => r.label))) {
++  const rs = res.filter((r) => r.label === label),
++    key = (r) => (r.check === 'md5' ? r.out.split(' ').slice(1).join(' ') : r.out.split(' ')[1]);
++  const ok = rs.every((r) => !/^none/.test(r.out) && key(r) === key(rs[0]) && r.out.split(' ')[1] === '0');
++  same.push([label, ok]);
++  const ms = (m) => rs.filter((r) => r.mode === m).map((r) => +r.out.split(' ')[0]);
++  console.log(
++    `program ${label}: ${ok ? 'same result in every run' : 'DIFFERENT or failed'}; ms ` +
++      [...new Set(rs.map((r) => r.mode))].map((m) => `${m} ${ms(m).join('/')}`).join(', '),
++  );
++}
++const ok = res.every((r) => !/^none/.test(r.out)) && same.every(([, o]) => o);
++console.log(`RESULT ${ok ? 'OK' : 'FAIL'} (${process.env.BROWSER || 'chromium'}, N=${N})`);
++await b.close();
++srv.close();
++process.exit(ok ? 0 : 1);
+diff --git a/x86jit/tests/bridge-cost.py b/x86jit/tests/bridge-cost.py
+new file mode 100644
+index 00000000..ad3af804
+--- /dev/null
++++ b/x86jit/tests/bridge-cost.py
+@@ -0,0 +1,30 @@
++# X86-BRIDGE-COST: a Python start-up plus many small file and pipe operations (each one or more system calls through the
++# x86run bridge). Deterministic output (counts and a checksum), so off/on runs can be compared. Run: python3 bridge-cost.py DIR
++import hashlib
++import json
++import os
++import sys
++
++d = sys.argv[1] if len(sys.argv) > 1 else "/tmp/pyb"
++os.makedirs(d, exist_ok=True)
++h = hashlib.sha256()
++for i in range(300):
++    p = os.path.join(d, "f%03d.txt" % i)
++    with open(p, "w") as f:
++        f.write(json.dumps({"i": i, "s": "x" * (i % 50)}))
++for name in sorted(os.listdir(d)):
++    p = os.path.join(d, name)
++    st = os.stat(p)
++    with open(p) as f:
++        h.update(f.read().encode())
++    h.update(str(st.st_size).encode())
++r, w = os.pipe()
++for i in range(500):
++    os.write(w, b"%d" % (i % 10))
++    h.update(os.read(r, 1))
++os.close(r)
++os.close(w)
++for name in os.listdir(d):
++    os.unlink(os.path.join(d, name))
++os.rmdir(d)
++print("files 300 pipe 500", h.hexdigest()[:16])
+diff --git a/x86jit/tests/procipc-page.mjs b/x86jit/tests/procipc-page.mjs
+index 25dce70c..1bea54ee 100644
+--- a/x86jit/tests/procipc-page.mjs
++++ b/x86jit/tests/procipc-page.mjs
+@@ -11,7 +11,7 @@
+ // TESTS = run only these tests; X86_BB = the static x86-64 busybox 1.35.0 (x86-m3.yml, the matrix's pinned file): a real
+ // program on AF_UNIX, busybox syslogd + logger over /dev/log, x86run against the guest's own (aarch64) busybox, both
+ // ways mixed too (gated with GATE set); sockcost = a pipe and a socketpair round trip on each path.
+-//   usage (repository root): [BROWSER=chromium|webkit] [ONLY=qemu|x86run] [MEM4G=0] [GATE=a,b] [TESTS=a,b] [X86_BB=file]
++//   usage (repository root): [BROWSER=chromium|webkit] [ONLY=qemu|x86run] [MEM4G=0] [GATE=a,b] [TESTS=a,b] [X86_BB=file] [X86_BRIDGE=fast]
+ //     node x86jit/tests/procipc-page.mjs
+ import http from 'node:http';
+ import fs from 'node:fs';
+@@ -21,7 +21,7 @@ import { execFileSync } from 'node:child_process';
+ const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
+ const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
+ const root = process.cwd(),
+-  PORT = 8198,
++  PORT = +(process.env.PORT || 8198),
+   BIN = 'x86jit/tests/bin/procipc-x86';
+ const T = {
+   '.html': 'text/html',
+@@ -50,7 +50,10 @@ const srv = http
+ const b = await engine.launch();
+ const p = await b.newPage();
+ p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
+-await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0`);
++// X86-BRIDGE-COST: UKWORKER=1 = the kernel in a Worker (as on Safari with its OPFS disk)
++await p.goto(
++  `http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0${process.env.UKWORKER === '1' ? '&ukworker=1' : ''}`,
++);
+ await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
+ const text = () =>
+   p.evaluate(() => {
+@@ -120,13 +123,15 @@ const names = execFileSync(BIN, ['list'], { encoding: 'utf8' })
+   .trim()
+   .split('\n') // the runner is x86-64 Linux
+   .filter((t) => !process.env.TESTS || process.env.TESTS.split(',').includes(t));
++const BRIDGE = process.env.X86_BRIDGE ? `env X86_BRIDGE=${process.env.X86_BRIDGE} ` : '';
+ const gate = (process.env.GATE || '').split(',').filter(Boolean);
+ if (process.env.X86_BB) await put('/tmp/busybox', process.env.X86_BB);
+ const ways = [
+   ['native', null],
+   ...(process.env.A64_BIN ? [['aarch64', (t) => `cd /tmp && timeout 60 /tmp/procipc-a64 ${t}`]] : []),
+   ['qemu', (t) => `cd /tmp && timeout 60 /tmp/procipc-x86 ${t}`],
+-  ['x86run', (t) => `cd /tmp && timeout 60 x86run /tmp/procipc-x86 ${t}`],
++  // X86-BRIDGE-COST: X86_BRIDGE=fast (or fast:W:P) runs the x86run column on the opt-in bridge path
++  ['x86run', (t) => `cd /tmp && ${BRIDGE}timeout 60 x86run /tmp/procipc-x86 ${t}`],
+ ].filter(([w]) => !process.env.ONLY || w === 'native' || w === process.env.ONLY);
+ const res = {}; // res[test][way] = { ok, detail, ms }
+ for (const t of names) {
+@@ -195,7 +200,7 @@ for (const [way, cmd] of ways) {
+ // compared without its time and host name ("user.notice tag: text").
+ const real = [];
+ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) {
+-  const X = 'x86run /tmp/busybox',
++  const X = `${BRIDGE}x86run /tmp/busybox`,
+     N = 'busybox';
+   const pre = await sh('ls -l /dev/log 2>&1; pidof syslogd; echo PRE', 30000);
+   console.log('\n/dev/log before:', (pre || '').replace(/\s+/g, ' ').slice(-160));

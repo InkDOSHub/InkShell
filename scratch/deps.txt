@@ -1,0 +1,79 @@
+app.js -> unkernel.js lab.js
+app/roomtest.js -> probe-worker.js
+app/self-test.js -> probe-worker.js
+datamove-worker.js -> vendor/unkernel/web.mjs
+gcprobe.js -> uk-worker-text.js
+index.html -> hub/inkos-bridge.js hub/tema.js hub/barra.js hub/icones.js vendor/xterm.js vendor/xterm-addon-web-links.js vendor/xterm-addon-search.js roomlab.js app/lab-store.js app/terminal.js app/memory-plan.js app/start-safety.js app/settings.js app/self-test.js app/update.js app/erase.js app/notices.js app/keys.js app/file-transfer.js app/files.js app/mac-commands.js app/roomtest.js app/store.js app/mounts.js app/mount-changes.js app.js monitor.js
+inktools/inktools.js -> https://hub.inkdos.workers.dev/InkShell/inktools/inktools.js  + JSON.stringify(url) + 
+inkvideo.js -> inkvideo-read.js inkvideo-write.js
+inkwasi-busybox.js -> wasi.js
+inkwasi-module.js -> inkwasi-busybox.js wasi.js
+inkwasi-program.js -> inkwasi-prof.js inkwasi-run.js inkwasi-sw.js
+inkwasi-run.js -> node:worker_threads
+inkwasi-start.js -> inkwasi-worker.js
+inkwasi-sw.js -> wasi.js
+inkwasi-worker.js -> wasi.js
+inkwasi.js -> inkwasi-busybox.js inkwasi-link.js inkwasi-module.js inkwasi-prof.js inkwasi-program.js inkwasi-run.js inkwasi-sw.js
+js.js -> js-modules.js
+mnt-folder.js -> mnt-common.js
+mnt-fs.js -> mnt-folder.js mnt-list.js mnt-overlay.js
+mnt-list.js -> mnt-common.js
+mnt-overlay.js -> mnt-common.js mnt-list.js mnt-store.js
+mnt-store.js -> mnt-common.js
+relay/worker.js -> cloudflare:sockets
+relaymux.js -> uk-worker-text.js
+roomlab.js -> probe-worker.js
+uk-disk.js -> uk-env.js vendor/unkernel/web.mjs datamove-worker.js
+uk-files.js -> uk-env.js mnt-fs.js
+uk-graphics.js -> uk-env.js wl.js
+uk-kernel.js -> vendor/unkernel/web.mjs uk-disk.js uk-graphics.js uk-env.js
+uk-measure.js -> gcprobe.js uk-worker-text.js uk-env.js
+uk-programs.js -> uk-env.js inkwasi.js
+uk-relay.js -> relaymux.js
+unkernel.js -> vendor/unkernel/web.mjs uk-disk.js uk-env.js uk-files.js uk-graphics.js uk-kernel.js uk-measure.js uk-programs.js uk-relay.js uk-session.js
+wasi-files.js -> wasi-linux.js wasi-spawn.js
+wasi-paths.js -> wasi-linux.js
+wasi-spawn.js -> wasi-linux.js wasi-paths.js
+wasi-stats.js -> wasi-linux.js wasi-paths.js
+wasi-system.js -> wasi-linux.js wasi-spawn.js
+wasi-worker.js -> wasi.js
+wasi.js -> wasi-files.js wasi-linux.js wasi-module.js wasi-paths.js wasi-stats.js wasi-system.js dl.js inkvideo.js js.js
+x86-worker.js -> x86jit/core.mjs x86jit/remote.mjs
+x86jit/bench-node.mjs -> node:fs node:child_process bench.mjs
+x86jit/bench.mjs -> core.mjs
+x86jit/browser-rss.mjs -> node:fs
+x86jit/chromium.mjs -> node:child_process node:module
+x86jit/core.mjs -> cpu/consts.mjs cpu/flags.mjs cpu/interp.mjs jit/ops.mjs jit/region.mjs os/syscalls.mjs os/threads.mjs
+x86jit/cpu/decode.mjs -> consts.mjs machine.mjs
+x86jit/cpu/elf.mjs -> consts.mjs machine.mjs ../os/syscalls.mjs
+x86jit/cpu/flags.mjs -> consts.mjs
+x86jit/cpu/fpstate.mjs -> consts.mjs interp.mjs machine.mjs x87.mjs
+x86jit/cpu/interp.mjs -> consts.mjs decode.mjs flags.mjs machine.mjs sse.mjs fpstate.mjs x87.mjs ../os/syscalls.mjs
+x86jit/cpu/machine.mjs -> consts.mjs
+x86jit/cpu/sse.mjs -> consts.mjs flags.mjs interp.mjs machine.mjs
+x86jit/cpu/x87.mjs -> flags.mjs interp.mjs machine.mjs
+x86jit/jit/helpers.mjs -> ../cpu/consts.mjs wasm.mjs
+x86jit/jit/region.mjs -> ../cpu/consts.mjs ../cpu/decode.mjs ../cpu/interp.mjs ../cpu/machine.mjs helpers.mjs ops.mjs wasm.mjs
+x86jit/m0-inkshell.mjs -> node:http node:fs node:path node:module
+x86jit/m3-7zip.mjs -> node:http node:fs node:os node:path node:child_process node:module browser-rss.mjs
+x86jit/m3-inkshell.mjs -> node:http node:fs node:path node:module node:child_process
+x86jit/os/fdio.mjs -> ../cpu/machine.mjs files.mjs threads.mjs
+x86jit/os/files.mjs -> ../cpu/machine.mjs
+x86jit/os/fork.mjs -> ../cpu/consts.mjs ../cpu/machine.mjs
+x86jit/os/signals.mjs -> ../cpu/interp.mjs ../cpu/machine.mjs
+x86jit/os/syscalls.mjs -> ../cpu/consts.mjs ../cpu/flags.mjs ../cpu/interp.mjs ../cpu/machine.mjs fdio.mjs files.mjs signals.mjs threads.mjs
+x86jit/os/threads.mjs -> ../cpu/consts.mjs ../cpu/x87.mjs ../cpu/machine.mjs ../cpu/fpstate.mjs
+x86jit/remote.mjs -> x86.mjs os/signals.mjs
+x86jit/run-node.mjs -> node:fs core.mjs node:path
+x86jit/serve.mjs -> node:http node:fs/promises node:path
+x86jit/tests/devfiles.mjs -> node:child_process node:fs node:os node:path
+x86jit/tests/gen-insn.mjs -> node:fs
+x86jit/tests/region-cap.mjs -> node:child_process node:path ../core.mjs
+x86jit/tests/region-hash.mjs -> node:crypto node:url node:path
+x86jit/tests/remote-node.mjs -> node:fs node:child_process ../core.mjs ../x86.mjs ../remote.mjs
+x86jit/tests/run-insn.mjs -> node:child_process node:fs ../core.mjs
+x86jit/tests/runaway.mjs -> node:child_process node:fs node:os node:path
+x86jit/tlbcache.mjs -> node:fs core.mjs
+x86jit/tools/coverage.mjs -> node:fs ../x86.mjs
+x86jit/x86-setup.mjs -> node:http node:fs node:path node:module
+x86jit/x86.mjs -> cpu/consts.mjs

@@ -1,0 +1,748 @@
+diff --git a/SERVED.sha256 b/SERVED.sha256
+index f3300f3e..4a67bc82 100644
+--- a/SERVED.sha256
++++ b/SERVED.sha256
+@@ -1,6 +1,6 @@
+ # SEC-INVENTORY: SHA-256 of every served file (check: sha256sum -c SERVED.sha256). Rewrite: node tools/check-versions.mjs --write-served
+ # relay/worker.js is deployed to Cloudflare, not GitHub Pages: compare its line with the deployed script
+-eab5ac01ffedc3e2346e7d3cd4a4d967b1e6fc1b03e4b0caa67a815d0c432149  app.js
++cb3c222757b1eb79336014fc99650ac53e93dbc0a5784f6c184b2ece3480a531  app.js
+ bda9aad03526d1bca57401529fb62e6bcd231b372b49153f641b0017dee98040  app/erase.js
+ 92f00fdecc149ab1f6a815662b220de157a94787e98ca2ed8ce27551c7c2b440  app/file-transfer.js
+ 20b5310d2a44494969d16fe98e0a10eb22d626e8c0c420420c4ecdc98dade4ca  app/files.css
+@@ -112,7 +112,7 @@ c6257ba6eb10da037bebc19223d4ac4ca7fa62a82848b8979773af4e55a4fb32  hub/barra.css
+ c9ddba415f9c6b1cae589ad7a9473bd622dd8df231e4e345d4a34ad0e6521007  hub/icones.js
+ a13d73fd2516e28c2e838c7c7433deda150ffa9a984a822888456cfca3d6e0dd  hub/inkos-bridge.js
+ fba5c64e42bf6fd9fbfb8a6656693a64e2e7f3d885f667d1a22f11eb7cbd45f3  hub/tema.js
+-a12be481b372daec9c1afc61ee2d825c339c5a3daab46b11f5cca7be5ae58aee  index.html
++45ef328e03bea61224fa35af171da29456be46a5783777f160f2e52e7e946602  index.html
+ 41f02241c32303300eafda6b7baffe9312cc5bc0b6f3589d7d7c5297ba8dd3bb  inktools/index.html
+ ff71406dca030dd308fce5368f4eeba94ffb7e302a900bc46328a8f99c189c7f  inktools/inktools-core.js
+ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inktools-worker.js
+@@ -127,12 +127,12 @@ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inkto
+ 6c042f0d726b7657d45150153a78edba75dabc476816df28b3df1746999b49bd  inkwasi-link.js
+ 82a156cf73cce5230ba647154fe343105cf93de450910a9dd0aaec967f9a8ff3  inkwasi-module.js
+ 1b976a3ce3c082c55cf8ebb9a4da413efc677bbd6c624dfc24c9f5e2f16e8444  inkwasi-prof.js
+-3574fd890466b65674cb6fc2fc41406396e2b29b5f369173002b4ccc408643af  inkwasi-program.js
+-44f1672393c671d4f45c78f460725f9f8a7a6f88f669a8e11b7d09533fb508c6  inkwasi-run.js
++1abd09418ba1b0f7cab0df0fa78ab22bf0812a366f41085b172dd822fe1bce6d  inkwasi-program.js
++e991593eeb5b1b738068ee20a0c288a884f6176c1b7a7f2890b542ba785a52cb  inkwasi-run.js
+ f991d5a60e0e1e9dcf215b54c62ea3bd2efe116241556d00bd144fdc7edddc47  inkwasi-start.js
+ 36736cdb2a85ff26be311f8374962213eda58790a815cab49692de15f3dfe0d3  inkwasi-sw.js
+ 4fb8462220d67a2a47bba712796bb5788d9260e73666aef73e5113bdbf74b7b6  inkwasi-worker.js
+-d430ac2de63602e1834bed7b82e6cd1e0b3df8afffdf6c635ae3493b2124779c  inkwasi.js
++dd8e276114415c6017a2171734d0a89e4ee49f2c2f1b067bc36d593f9acb3d66  inkwasi.js
+ 41a7a89bd649473be014be4696b3a174425f7a7357498ba3108642142964adf5  js-modules.js
+ 7412a21d05f0a63b78962db73a3457bc8d50636f695a25b0ab0b87d17f6eb697  js.js
+ e6ba2d80f897467db4c93ebf277ae30ccb4a1420b08c844fd886178b37bb6a12  lab.js
+@@ -156,11 +156,11 @@ fb1e5da18467769a35c04965f8f74dd259339889b1ae16c4ae5133fde10d7a4f  uk-files.js
+ 02718c113b190b9fdf98799f6c2a76cc50466cc4a82dbded04497ba5622943c7  uk-graphics.js
+ 9ef0d34c538bf3e80c91c1345c29c4a03f4b8bdbb0b9efec94dd2699af5e0f3d  uk-kernel.js
+ 487af597608eb9389c2cd4e3f19362631e53217c601bfb70dd3924d49ef621d5  uk-measure.js
+-72f3e16e1c78ccc6f218a644b8020be393889c862519feac0ff1cd9f3053f8d1  uk-programs.js
++3d069e38ab5c54f3185f2df2676e9d242cf5f893835de567b8b8f4c2dd30f791  uk-programs.js
+ d6b4ad168d1f155d9a947dc4d864b93468d46df5fe751dc214cec3902512589d  uk-relay.js
+ b179cebac61e556cb93b22dcbf7f342dc6da76fba7382bb6218af0e4bd49ce6c  uk-session.js
+ e28fd987085dba1c46d9a29fc1f3c806ec0672f3c3f65d85a1c52a03bcde3e4d  uk-worker-text.js
+-aa6db61f89e13e78ad1ee3996fb356d501fd42b59cb58a13e36621fb83fcf991  unkernel.js
++2c814c550497d689c5f5335d3a83792fe942aef528f2feeb5bf3723ee979f11f  unkernel.js
+ e5aec0527a04120a5354d38928c1e5af8b307a61c0043cf07c61cf639f646d74  vendor/kwvk-icd/libvulkan_kw.so.gz
+ ea3213a4d66b81b3d601ab153b430623655d2e841880f04fcbeda9439727e633  vendor/unkernel-jit2/unkernel.wasm
+ cbe78d9093b1c720a83c14fd35d6424c135a33c26566e4730d991689f108b689  vendor/unkernel/_chunks/client.mjs
+@@ -199,4 +199,4 @@ de4043c8b73c5418f1510f77da98de6f0d886af2f5622063a79315ea7dc62e88  wasi-spawn.js
+ 6927cd505071bc7dd80e19f4c79f7b5a8a11519999c25d701256d0cb53b38c1a  wasi-worker.js
+ 556d0ccb6680b96b98fb92e48ae353aca9d39ad270dc3a5605bc9905dc65e9fe  wasi.js
+ dacfe349457fa29a52a67cf2c077bf1b336c27668717b0d967353ec1137bccf0  wl.js
+-2bc9c79be2d645d2c0990fd578d74ef5e92c2c4ab6ade2856d2969120af9b24b  x86-worker.js
++4ddbf061652df77bf7bbd9ffe8fb87403f5d3baecc99cc29de9757d8de74af32  x86-worker.js
+diff --git a/app.js b/app.js
+index 4d8f56f0..3fe44091 100644
+--- a/app.js
++++ b/app.js
+@@ -51,7 +51,7 @@ function ukEngine() {
+     },
+     { once: true },
+   );
+-  import('./unkernel.js?v=413').then(
++  import('./unkernel.js?v=414').then(
+     async (mod) => {
+       ss((s) => s.removeItem('uk-import-retry'));
+       const t = dead ? null : await tails.start();
+diff --git a/docs/briefs/X86-SWEEP.md b/docs/briefs/X86-SWEEP.md
+index b16e6dfb..b844f83a 100644
+--- a/docs/briefs/X86-SWEEP.md
++++ b/docs/briefs/X86-SWEEP.md
+@@ -423,3 +423,76 @@ no slower case beyond noise. `X86_CPUID=v2` stays as the opt-in.
+ Left: a cheaper pcmpistri equal-each (lazy flags instead of building CF ZF SF OF each time: dropping SF/OF alone saved
+ ~10% of the strcmp loop in an experiment), then measure v2 again; `leave` is still interpreted (one per call in both
+ modes).
++
++## v2 flags (X86-V2-FLAGS): lazy pcmpXstrX flags and leave compiled
++
++Before (#1057): each pcmpXstrX whose flags a later instruction could read built CF ZF SF OF as explicit bits (K_EXPL in
++`fr`), and the JIT's flag liveness is all-or-CF, so glibc's `pcmpistri; [lea]; jbe` loop built all four every 16 bytes
++(the jbe target reads CF again with jae). `leave` ran in the interpreter (one block end per call, both CPUIDs).
++
++Changes (x86jit/jit/ssex.mjs, jit/region.mjs, jit/helpers.mjs, jit/ops.mjs):
++
++- pcmpXstrX sets a lazy flag state like the other flag writers: a JIT-only kind `K_PCMP` (13; cpu/consts.mjs kinds end
++  at 12) with `fa` = IntRes2 bits, `fb`/`fr` = valid elements of a/b, width 1 (bytes) or 2 (words). Nothing is worked
++  out at the instruction: four `local.set`s. A jcc/setcc/cmov in the same block computes only what its condition needs
++  (`pcmpCond`: jbe = `fa != 0 | fr != all`); anything else (adc/sbb/inc carry-in, rol/ror, a count-0 shift keeping the
++  old state, a successor block in the region) goes through the region's `flags()` function, which handles `K_PCMP` in
++  regions that contain pcmpXstrX (`flagsFuncBody(pcmp)`). K_PCMP never leaves a region: in a region with pcmpXstrX the
++  exit turns it into K_EXPL bits before storing the state, so the interpreter, other regions and cpu/flags.mjs never
++  see it. Regions without pcmpXstrX emit the same bytes as before.
++- `leave` compiled: load [rbp] first (nothing changes before it), rsp = rbp + 8, rbp = the value; clears the
++  known-zero-upper-half set like push/pop. `66 c9` (16-bit) stays in the interpreter. Leaf inlining now also takes
++  `leave; ret` callees.
++
++Checks [Node]:
++
++- `tests/gen-insn.mjs` +219 cases (appended last): pcmpXstrX then flag readers after non-flag instructions; jbe/ja/jno
++  ending the block with flags read again on both edges; adc, sbb, inc, rol, a count-0 shl, cmp overwriting, cmov; a
++  pcmpistri/lea/jbe/dec/jnz loop like glibc's strcmp, then jae/setcc; leave on a stack frame, on a scratch frame, after
++  a 32-bit write of ebp in the same block (upper-half tracking), next to setcc, and in an inlined `leave; ret` leaf. The
++  1304 earlier pcmpXstrX cases end their block right after the op (pushfq), so they check the exit conversion.
++  `tests/run-insn.mjs`: 9256/9256 native = interpreter = JIT = JIT at 0x10000.
++- Mutations of the new code, each run through run-insn (cases failing out of 9256 [Node]): flags() ZF from fb (602 of
++  9250 before the last two leave cases), OF from bit 1 (220), bytes/words `all` swapped (826), CF inverted (1420);
++  condition B inverted (40), BE without ZF (13), Z from fb (14), S from fr (21), L as or (18), LE without ZF (4), P = 1
++  (16), O from bit 1 (34), `all` swapped in the condition (38); no exit conversion (1371); fb/fr swapped in the state
++  (602), width code swapped (826); leave without +8 (the run crashes: ret to a garbage address), leave loading at rsp
++  (17), leave not clearing the upper-half set (3, after adding the case `mov ebp, r13d; leave; mov ecx, ebp`: the first
++  version of the cases missed it). Control: forgetting the known state after pcmpXstrX (slower, still exact) passes
++  9256/9256, as it should.
++- Region hash, #1057's gen-insn.mjs, `JITNO=pcmpestri,pcmpestrm,pcmpistri,pcmpistrm,leave` on both: #1057 40563
++  modules, sha256 b87a5a7e...c277; this change the same. python3.13 `print(1)` with `X86_CPUID=v2` and the same JITNO:
++  204 modules, 39033892...ee43 on both, when both trees run from the same directory (the guest sees the cwd, python's
++  string hashes and so its hot blocks depend on it: the same tree in two directories gave 204 vs 203 modules). Full
++  run-insn with the new cases: 45921 modules, 3afc8206...b871.
++- 52-program sweep: 52/52 the same as native with CPUID SSE2 and with v2; instructions run in the interpreter (icount)
++  53,922,289 (SSE2) and 53,973,514 (v2), was 55,605,809 / 55,630,496 (leave compiled). sse42-real 3/3, devfiles 3/3,
++  sweep-fds 2/2, region-cap 7 ok, runaway 2/2, remote-node OK.
++
++Speed [Node], this container (4 cores shared with other agents' jobs). Each line = 3 pairs started at the same time
++(same load), ratio = second / first (lower = second faster; for 7zzs the rating, higher = better). strcmp/strncmp =
++equal 4000-byte strings x1e6, C loop = strcspn+strspn+strcmp+strncmp+strcasecmp, P = python3.13 `print(1)`, J = json+re
++(as in the v2 JIT section):
++
++| run                  | noise: SSE2 / SSE2  | v2 / SSE2, new code   | new / #1057, CPUID v2 | new / #1057, CPUID SSE2 |
++| -------------------- | ------------------- | --------------------- | --------------------- | ----------------------- |
++| strcmp only          | 0.990, 1.029, 0.974 | 1.053, 1.050, 1.059   | 0.876, 0.923, 0.853   | 0.994, 0.992, 1.021     |
++| strncmp only         | 0.986, 0.980, 0.987 | 1.019, 1.046, 1.017   | 0.876, 0.903, 0.844   | 0.956, 0.962, 0.970     |
++| C loop x2000         |                     | 1.075, 1.100, 1.040   | 0.972, 0.964, 0.847   | 0.829, 1.128, 1.138     |
++| C loop x200000       |                     | 0.924, 0.953, 0.931   | 0.754, 0.879, 0.869   | 0.903, 0.965, 0.941     |
++| P `print(1)`         |                     | 1.109, 1.084, 0.973   | 0.992, 1.043, 1.027   | 0.956, 0.978, 1.059     |
++| J json + re          |                     | 1.017, 1.001, 1.000   | 0.990, 1.042, 0.985   | 0.950, 1.047, 1.002     |
++| 7zzs rating (higher) |                     | 2071/2041, 1984/1919, | 2058/2072, 2032/2004, | 1888/2010, 2012/1985,   |
++|                      |                     | 1938/1926 (SSE2/v2)   | 1689/1757 (#1057/new) | 1900/1909 (#1057/new)   |
++
++Outputs are the same in every pair (7zzs: no error). The lazy flags take 8-16% off glibc's SSE4.2 strcmp/strncmp
++(v2: new / #1057), and leave 3-4% off strncmp with SSE2. v2 / SSE2 on strcmp went from 1.16-1.27 (#1057) to
++1.05-1.06, strncmp from 1.05-1.15 to 1.02-1.05; the SSE2/SSE2 pairs stay within 0.97-1.03.
++
++**CPUID decision: unchanged, SSE2 by default.** strcmp with v2 is still 5-6% slower in every pair (above the 0.97-1.03
++noise), and the short C loop x2000 4-10%; the owner's rule is no slower case beyond noise. So no CI A/B branch was run
++for a switch. `X86_CPUID=v2` stays as the opt-in.
++
++Left: the rest of the strcmp gap is the pcmpistri work itself (two valid-length masks, the equal-each mask, ctz, rcx
++per 16 bytes) and glibc's 16-bytes-per-iteration loop vs the SSE2 version; a cheaper implicit-length equal-each path
++could be tried, then measure v2 again.
+diff --git a/index.html b/index.html
+index 519417d7..57f65d1d 100644
+--- a/index.html
++++ b/index.html
+@@ -435,7 +435,7 @@
+ <script src="app/store.js?v=2"></script>
+ <script src="app/mounts.js?v=3"></script>
+ <script src="app/mount-changes.js?v=3"></script>
+-<script src="app.js?v=586"></script>
++<script src="app.js?v=587"></script>
+ <script src="monitor.js?v=17"></script>
+ </body>
+ </html>
+diff --git a/inkwasi-program.js b/inkwasi-program.js
+index 11ff1d52..4a58bb88 100644
+--- a/inkwasi-program.js
++++ b/inkwasi-program.js
+@@ -1,6 +1,6 @@
+ // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
+ import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
+-import { reusable, runKid, runShared } from './inkwasi-run.js?v=35';
++import { reusable, runKid, runShared } from './inkwasi-run.js?v=36';
+ import { runViaServiceWorker } from './inkwasi-sw.js?v=6';
+ 
+ /** A program: its main process and the forks it drives. */
+diff --git a/inkwasi-run.js b/inkwasi-run.js
+index 93cdb900..15969ce3 100644
+--- a/inkwasi-run.js
++++ b/inkwasi-run.js
+@@ -6,7 +6,7 @@ const HDR = 128;
+ export const isNode =
+   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
+ 
+-const X86_WORKER_URL = new URL('./x86-worker.js?v=30', import.meta.url); // X86-M3
++const X86_WORKER_URL = new URL('./x86-worker.js?v=31', import.meta.url); // X86-M3
+ let nodeWorker = null; // node:worker_threads' Worker, loaded once
+ 
+ /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
+diff --git a/inkwasi.js b/inkwasi.js
+index 9460106d..5502b413 100644
+--- a/inkwasi.js
++++ b/inkwasi.js
+@@ -19,8 +19,8 @@ import { runBusybox } from './inkwasi-busybox.js?v=3';
+ import { Link, Reader } from './inkwasi-link.js?v=2';
+ import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=7';
+ import { profStart } from './inkwasi-prof.js?v=1';
+-import { Program } from './inkwasi-program.js?v=38';
+-import { dropX86Spare, isNode } from './inkwasi-run.js?v=35';
++import { Program } from './inkwasi-program.js?v=39';
++import { dropX86Spare, isNode } from './inkwasi-run.js?v=36';
+ import { listenServiceWorker } from './inkwasi-sw.js?v=6';
+ 
+ export const INKWASI_PORT = 1031;
+diff --git a/uk-programs.js b/uk-programs.js
+index 60d70c9d..1bdedae7 100644
+--- a/uk-programs.js
++++ b/uk-programs.js
+@@ -6,7 +6,7 @@ const OVERLAY = new URL('overlay.tar?v=216', location.href).href;
+ const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
+ 
+ /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
+-const loadBridge = () => import('./inkwasi.js?v=105');
++const loadBridge = () => import('./inkwasi.js?v=106');
+ 
+ /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
+ async function mirrorList() {
+diff --git a/unkernel.js b/unkernel.js
+index af7b2a41..20edd929 100644
+--- a/unkernel.js
++++ b/unkernel.js
+@@ -34,7 +34,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=12';
+ import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=17';
+ import { findDistro, bootKernel } from './uk-kernel.js?v=18';
+ import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=10';
+-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=64';
++import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=65';
+ import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
+ import { dropOldSession } from './uk-session.js?v=11';
+ 
+diff --git a/x86-worker.js b/x86-worker.js
+index 6dd2292d..6607a6bc 100644
+--- a/x86-worker.js
++++ b/x86-worker.js
+@@ -7,7 +7,7 @@
+ // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
+ // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
+ // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
+-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=28';
++import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=29';
+ import { remoteBackend } from './x86jit/remote.mjs?v=24';
+ 
+ const node =
+diff --git a/x86jit/bench.mjs b/x86jit/bench.mjs
+index e7ce9191..f25fabd4 100644
+--- a/x86jit/bench.mjs
++++ b/x86jit/bench.mjs
+@@ -1,7 +1,7 @@
+ // M1 bench, shared by Node (bench-node.mjs) and the browser page (page.html).
+ // For each test: interpreter on N=1e7, JIT flat and JIT TLB on N=1e7 and N=1e9.
+ // Guest instruction counts come from the interpreter (exact on 1e3 and 1e7, linear for 1e9).
+-import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs?v=28';
++import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs?v=29';
+ export const TESTS = ['sum_reg', 'sum_mem', 'sum_call'];
+ const MASK = 0x8d5; // CF PF AF ZF SF OF
+ 
+diff --git a/x86jit/core.mjs b/x86jit/core.mjs
+index a2c6362c..eee29ef1 100644
+--- a/x86jit/core.mjs
++++ b/x86jit/core.mjs
+@@ -6,8 +6,8 @@
+ import { RNAMES } from './cpu/consts.mjs?v=3';
+ import { rflags } from './cpu/flags.mjs?v=3';
+ import { getIns, interpBlock } from './cpu/interp.mjs?v=16';
+-import { jitable, setM1Only } from './jit/ops.mjs?v=4';
+-import { compileRegion, setCountJit } from './jit/region.mjs?v=18';
++import { jitable, setM1Only } from './jit/ops.mjs?v=5';
++import { compileRegion, setCountJit } from './jit/region.mjs?v=19';
+ import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
+ import { doSyscall, sayErr } from './os/syscalls.mjs?v=16';
+ import { preempt } from './os/threads.mjs?v=15';
+@@ -20,8 +20,8 @@ export { decode } from './cpu/decode.mjs?v=9';
+ export { resetCaches, interpBlock } from './cpu/interp.mjs?v=16';
+ export { doSyscall } from './os/syscalls.mjs?v=16';
+ export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
+-export { setM1Only, jitable } from './jit/ops.mjs?v=4';
+-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=18';
++export { setM1Only, jitable } from './jit/ops.mjs?v=5';
++export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=19';
+ 
+ // ---------------------------------------------------------------- driver
+ // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
+diff --git a/x86jit/jit/helpers.mjs b/x86jit/jit/helpers.mjs
+index d97c7c01..121cfccc 100644
+--- a/x86jit/jit/helpers.mjs
++++ b/x86jit/jit/helpers.mjs
+@@ -17,10 +17,12 @@ import {
+   TLB,
+   TLB_N,
+ } from '../cpu/consts.mjs?v=3';
++import { K_PCMP } from './ssex.mjs?v=2';
+ import { I32, I64, OP, sleb, uleb, vec } from './wasm.mjs?v=1';
+ 
+-// Generic lazy-flags function in wasm: flags(fk, a, b, r, fc) -> rflags status bits. Mirrors flagsOf().
+-export function flagsFuncBody() {
++// Generic lazy-flags function in wasm: flags(fk, a, b, r, fc) -> rflags status bits. Mirrors flagsOf(); pcmp: also
++// the JIT-only kind K_PCMP (jit/ssex.mjs), for regions that set it.
++export function flagsFuncBody(pcmp = false) {
+   const c = [];
+   const L = { fk: 0, a: 1, b: 2, r: 3, fc: 4, k: 5, res: 6, cf: 7, sh: 8, cnt: 9 };
+   const g = (l) => c.push(OP.lget, l),
+@@ -114,6 +116,41 @@ export function flagsFuncBody() {
+     bit63();
+     orRes(7);
+   };
++  if (pcmp) {
++    // X86-V2-FLAGS: jit/ssex.mjs K_PCMP (only in regions with pcmpXstrX): CF = a != 0, ZF = r != all, SF = b != all,
++    // OF = a bit 0, AF PF 0; all = 0xffff (width 1, bytes) or 0xff (width 2, words)
++    g(L.fk);
++    i32(4);
++    c.push(OP.i32shru);
++    i32(K_PCMP);
++    c.push(OP.i32eq, OP.if, 0x40);
++    i64(0xffff);
++    i64(0xff);
++    g(L.fk);
++    i32(15);
++    c.push(OP.i32and);
++    i32(1);
++    c.push(OP.i32eq, OP.select);
++    s(L.sh); // all
++    g(L.a);
++    c.push(OP.i64eqz, OP.i32eqz);
++    g(L.r);
++    g(L.sh);
++    c.push(OP.i64ne);
++    i32(6);
++    c.push(OP.i32shl, OP.i32or);
++    g(L.b);
++    g(L.sh);
++    c.push(OP.i64ne);
++    i32(7);
++    c.push(OP.i32shl, OP.i32or);
++    g(L.a);
++    c.push(OP.wrap);
++    i32(1);
++    c.push(OP.i32and);
++    i32(11);
++    c.push(OP.i32shl, OP.i32or, OP.ret, OP.end);
++  }
+   pfAfZfSf(); // early exits, then pf, af, zf, sf
+   const cfFlag = () => {
+     // cf
+diff --git a/x86jit/jit/ops.mjs b/x86jit/jit/ops.mjs
+index f377d232..31304ac9 100644
+--- a/x86jit/jit/ops.mjs
++++ b/x86jit/jit/ops.mjs
+@@ -52,6 +52,7 @@ const JOPS = new Set([
+   'bt',
+   'shld',
+   'shrd',
++  'leave',
+ ]);
+ // SSE2 ops the JIT emits with wasm SIMD: [opcode after 0xfd, swap operands]
+ export const SIMD = {
+@@ -140,5 +141,6 @@ export function jitable(I) {
+     if (I.w < 4) return false;
+   }
+   if ((I.op === 'push' || I.op === 'pop') && (I.s || I.d).k !== 'r') return false;
++  if (I.op === 'leave' && I.w === 2) return false; // X86-V2-FLAGS: 66 c9 (16-bit leave) stays in the interpreter
+   return plainOp(I.d) && plainOp(I.s);
+ }
+diff --git a/x86jit/jit/region.mjs b/x86jit/jit/region.mjs
+index 3e5e4a19..1a8bb6ec 100644
+--- a/x86jit/jit/region.mjs
++++ b/x86jit/jit/region.mjs
+@@ -31,9 +31,9 @@ import {
+ import { ENDS } from '../cpu/decode.mjs?v=9';
+ import { getIns } from '../cpu/interp.mjs?v=16';
+ import { lin } from '../cpu/machine.mjs?v=3';
+-import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
+-import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
+-import { ssexEmitter } from './ssex.mjs?v=1';
++import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=4';
++import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=5';
++import { K_PCMP, pcmpCond, ssexEmitter } from './ssex.mjs?v=2';
+ import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
+ 
+ // ---------------------------------------------------------------- JIT
+@@ -47,7 +47,21 @@ const LOOPS = !globalThis.process?.env?.NOLOOPS; // direct wasm loops for self-l
+ const BLOCKC = !!globalThis.process?.env?.BLOCKC,
+   BLOCKC_N = +(globalThis.process?.env?.BLOCKCN || 4); // block-local TLB page cache for bases used BLOCKC_N+ times
+ const ZX = !globalThis.process?.env?.NOZX;
+-const ZX_CLEAR = new Set(['push', 'pop', 'call', 'ret', 'callr', 'jmpr', 'syscall', 'shl', 'shr', 'sar', 'rol', 'ror']);
++const ZX_CLEAR = new Set([
++  'push',
++  'pop',
++  'leave',
++  'call',
++  'ret',
++  'callr',
++  'jmpr',
++  'syscall',
++  'shl',
++  'shr',
++  'sar',
++  'rol',
++  'ror',
++]);
+ const INLINE_MAX = +(globalThis.process?.env?.INLINE ?? 8); // max callee length for call inlining (0 = off)
+ const BUDGET = +(globalThis.process?.env?.BUDGET || 1 << 20);
+ const TLBINL = +(globalThis.process?.env?.TLBINL ?? 2); // 0: tlbf helper; 1: full inline check; 2: inline aligned hit + helper
+@@ -85,6 +99,8 @@ export const setCountJit = (v) => {
+ // end holds the one binary search over the block starts (§6). It was emitted again at every indirect jump: 67% of
+ // the wasm bytes of python3 start-up. Without indirect jumps no D, and the code is as before.
+ const hasIndirect = (L) => L.some((I) => I.op === 'ret' || I.op === 'callr' || I.op === 'jmpr');
++// X86-V2-FLAGS: a block with pcmpXstrX, which may leave the JIT-only lazy flag kind K_PCMP (jit/ssex.mjs)
++const hasPcmp = (L) => L.some((I) => I.op === 'ssex' && PCMPSTR.has(I.sop));
+ const slotOf = (o) => (o.base >= 0 && !o.seg ? o.base : 16); // TLB page-cache slot: fs/gs and absolute share 16
+ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
+   if (FALL) starts = [...starts].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)); // address order: a jump to the next block falls through
+@@ -552,6 +568,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
+   const condExpr = (cc, known) => {
+     const base = cc >> 1,
+       neg = cc & 1;
++    if (known && known.kind === K_PCMP) return pcmpCond({ c, g, i32, i64 }, base, neg, known.w); // X86-V2-FLAGS
+     if (known && known.w < 4 && known.kind === K_SUB && [1, 2, 3, 6, 7].includes(base)) {
+       // 8/16-bit: fa, fb are zero-extended
+       const tbl = { 1: ['ltu', 'geu'], 2: ['eq', 'ne'], 3: ['leu', 'gtu'], 6: ['lts', 'ges'], 7: ['les', 'gts'] }[base][
+@@ -607,11 +624,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
+       return;
+     }
+     const f = t32();
+-    if (known && known.direct) {
+-      // X86-V2-JIT: fr holds the flag bits (K_EXPL), as flags() would return them; set by pcmpXstrX only
+-      g(LF.fr);
+-      c.push(OP.wrap);
+-    } else flagsNow();
++    flagsNow();
+     s(f);
+     const bit = (n) => {
+       g(f);
+@@ -1071,6 +1084,19 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
+               s(RL(I.d.r));
+               break;
+             }
++            case 'leave': {
++              // X86-V2-FLAGS: mov rsp, rbp; pop rbp (64-bit; the load first, so nothing changes before it)
++              const v = t64();
++              memOp({ k: 'm', base: 5, idx: -1, sc: 1, disp: 0n }, 8, 'ld');
++              s(v);
++              g(RL(5));
++              i64(8);
++              c.push(OP.i64add);
++              s(RL(4));
++              g(v);
++              s(RL(5));
++              break;
++            }
+             case 'jcc':
+               condExpr(I.cc, known);
+               c.push(OP.if, 0x40);
+@@ -1722,7 +1748,8 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
+             }
+             case 'ssex': {
+               const e = { c, g, s, i32, i64, simd, vzero, vload, vstore, tv, t32, t64, write };
+-              if (ssexEmitter(e)(I, need[i])) known = { kind: K_EXPL, w: 8, direct: true };
++              const kf = ssexEmitter(e)(I, need[i]); // null: no flags written; X86-V2-FLAGS: false or K_PCMP
++              if (kf !== null) known = kf || null;
+               break;
+             }
+             default:
+@@ -1800,6 +1827,20 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
+     }
+     c.push(OP.end); // exit block
+     // epilogue: store regs, rip, flags; return reason
++    if (blocks.some(hasPcmp)) {
++      // X86-V2-FLAGS: K_PCMP stays inside the region (the interpreter and other regions do not know it): explicit bits
++      g(LF.fk);
++      i32(4);
++      c.push(OP.i32shru);
++      i32(K_PCMP);
++      c.push(OP.i32eq, OP.if, 0x40);
++      flagsNow();
++      c.push(OP.extu);
++      s(LF.fr);
++      i32(K_EXPL * 16 + 8);
++      s(LF.fk);
++      c.push(OP.end);
++    }
+     for (let r = 0; r < 16; r++) {
+       i32(0);
+       g(RL(r));
+@@ -1830,11 +1871,11 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
+     c.push(OP.unreachable, OP.end); // end func
+   };
+   emitExit(); // exit block, then store regs, rip, flags and return the reason
+-  return finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN);
++  return finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN, blocks.some(hasPcmp));
+ }
+ 
+ // Allocate the temps, then wrap the run body with the flags and TLB helpers into a wasm module and instantiate it.
+-function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN) {
++function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN, pcmp) {
+   // §12 allocate temps: i64 after 21, then i32
+   let li = 56;
+   for (const t of temps64) t.i = li++;
+@@ -1893,7 +1934,7 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
+   section(out, 7, vec([[...str('run'), 0, RUN]]));
+   // X86-JIT-SEG: the code section goes straight into the final Uint8Array; it was copied byte by byte through JS
+   // arrays four times (python3 start-up: 10 MB of code in 200 modules, ~0.6 s [Node]). Same bytes as before.
+-  const fb = flagsFuncBody(),
++  const fb = flagsFuncBody(pcmp),
+     tb = tlbFuncBody(),
+     lens = [fb.length, locals.length + c.length, tb.length].map((n) => {
+       const o = [];
+diff --git a/x86jit/jit/ssex.mjs b/x86jit/jit/ssex.mjs
+index eaa42dfa..2e403320 100644
+--- a/x86jit/jit/ssex.mjs
++++ b/x86jit/jit/ssex.mjs
+@@ -3,18 +3,60 @@
+ // Next: jit/region.mjs calls ssexOp for each such instruction; cpu/ssex.mjs is the interpreter with the same results.
+ // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
+ 
+-import { K_EXPL } from '../cpu/consts.mjs?v=3';
+-import { SSEX_SIMD } from './ops.mjs?v=4';
++import { SSEX_SIMD } from './ops.mjs?v=5';
+ import { OP } from './wasm.mjs?v=1';
+ 
+-const LF = { fk: 17, fr: 20 }; // jit/region.mjs: lazy flag kind and result locals
++const LF = { fk: 17, fa: 18, fb: 19, fr: 20 }; // jit/region.mjs: lazy flag kind and result locals
+ const RL = (r) => 1 + r; // register r's local
++// X86-V2-FLAGS: lazy flag kind of pcmpXstrX, used inside a JIT region only (cpu/consts.mjs K_* end at 12): width 1 =
++// bytes (16 elements), 2 = words (8); fa = IntRes2 bits, fb, fr = valid elements of a, b as bit masks
++export const K_PCMP = 13;
++const pcmpAll = (w) => (w === 1 ? 0xffff : 0xff);
++
++// X86-V2-FLAGS: condition cc (base = cc >> 1, neg = cc & 1) from the K_PCMP lazy state of width w, as i32, for
++// jit/region.mjs condExpr: CF = fa != 0, ZF = fr != all, SF = fb != all, OF = fa bit 0, PF = 0
++export function pcmpCond({ c, g, i32, i64 }, base, neg, w) {
++  const all = pcmpAll(w);
++  const ne = (l) => {
++    g(l);
++    i64(all);
++    c.push(OP.i64ne);
++  };
++  const of = () => {
++    g(LF.fa);
++    c.push(OP.wrap);
++    i32(1);
++    c.push(OP.i32and);
++  };
++  if (base === 0) of();
++  else if (base === 1) {
++    g(LF.fa);
++    c.push(OP.i64eqz, OP.i32eqz);
++  } else if (base === 2) ne(LF.fr);
++  else if (base === 3) {
++    g(LF.fa);
++    c.push(OP.i64eqz, OP.i32eqz);
++    ne(LF.fr);
++    c.push(OP.i32or);
++  } else if (base === 4) ne(LF.fb);
++  else if (base === 5) i32(0);
++  else {
++    ne(LF.fb);
++    of();
++    c.push(OP.i32xor);
++    if (base === 7) {
++      ne(LF.fr);
++      c.push(OP.i32or);
++    }
++  }
++  if (neg) c.push(OP.i32eqz);
++}
+ 
+ // e: the emit helpers of one compileRegion (code array, locals, SIMD loads and stores, register write)
+ export function ssexEmitter(e) {
+   const { c, g, s, i32, i64, simd, vzero, vload, vstore, tv, t32, t64, write } = e;
+-  // X86-V2-JIT: the ssex ops jit/ops.mjs lets through (SSEX_JIT); true when the flags were set (pcmpXstrX with flags read
+-  // later): the caller then knows they are explicit bits in fr
++  // X86-V2-JIT: the ssex ops jit/ops.mjs lets through (SSEX_JIT). Returns null for ops that leave the flags alone, else
++  // pcmpXstrX: { kind: K_PCMP, w } when it set the lazy flags (read later), false when no one reads them
+   const ssexOp = (I, flags) => {
+     if (I.sop === 'pshufb') {
+       // byte i = d[s[i] & 15], or 0 when s[i] bit 7 is set: swizzle gives 0 for indexes >= 16
+@@ -44,7 +86,7 @@ export function ssexEmitter(e) {
+       simd(SSEX_SIMD[I.sop]);
+       vstore(I.d);
+     } else return pcmpstr(I, flags);
+-    return false;
++    return null;
+   };
+   // X86-V2-JIT: pcmpestri/pcmpestrm/pcmpistri/pcmpistrm, specialized on imm8 at compile time; the same result as
+   // cpu/ssex.mjs pcmpstr. a = first operand (xmm), b = xmm/m128. The 16x16 (or 8x8) compare matrix is built one
+@@ -239,38 +281,27 @@ export function ssexEmitter(e) {
+   };
+   // flags, then ecx (i forms) or xmm0 (m forms)
+   const pcmpOut = (I, flags, p) => {
+-    const { imm, word, n, all, r, va, vb, x } = p;
++    const { imm, word, n, r, va, vb, x } = p;
+     const v128c = (bytes) => {
+       simd(0x0c);
+       c.push(...bytes);
+     };
+     if (flags) {
+-      // CF = r != 0, ZF = b short, SF = a short, OF = r bit 0; AF PF 0
+-      const f = t32();
+-      g(r);
+-      i32(0);
+-      c.push(OP.i32ne);
+-      g(vb);
+-      i32(all);
+-      c.push(OP.i32ne);
+-      i32(6);
+-      c.push(OP.i32shl, OP.i32or);
+-      g(va);
+-      i32(all);
+-      c.push(OP.i32ne);
+-      i32(7);
+-      c.push(OP.i32shl, OP.i32or);
+-      g(r);
+-      i32(1);
+-      c.push(OP.i32and);
+-      i32(11);
+-      c.push(OP.i32shl, OP.i32or);
+-      s(f);
+-      i32(K_EXPL * 16 + 8);
++      // X86-V2-FLAGS: lazy, as the other flag writers: kind K_PCMP, fa = r, fb = va, fr = vb; flags() works out CF = r != 0,
++      // ZF = b short, SF = a short, OF = r bit 0 (AF PF 0) only when something reads them, and a jcc/setcc/cmov in the
++      // same block reads the one or two it needs (jit/region.mjs condExpr). K_PCMP never leaves a region: its exit
++      // turns it into K_EXPL bits.
++      i32(K_PCMP * 16 + (word ? 2 : 1));
+       s(LF.fk);
+-      g(f);
+-      c.push(OP.extu);
+-      s(LF.fr);
++      for (const [l, v] of [
++        [LF.fa, r],
++        [LF.fb, va],
++        [LF.fr, vb],
++      ]) {
++        g(v);
++        c.push(OP.extu);
++        s(l);
++      }
+     }
+     if (I.sop.endsWith('i')) {
+       // ecx (zero-extended into rcx) = index of the lowest (or, imm bit 6, highest) set bit, n when none
+@@ -313,7 +344,7 @@ export function ssexEmitter(e) {
+       }
+       vstore({ k: 'x', r: 0 });
+     }
+-    return flags;
++    return flags && { kind: K_PCMP, w: word ? 2 : 1 };
+   };
+   return ssexOp;
+ }
+diff --git a/x86jit/page.html b/x86jit/page.html
+index 89abd9d8..abc010fc 100644
+--- a/x86jit/page.html
++++ b/x86jit/page.html
+@@ -7,7 +7,7 @@
+ <p><button id="go">Run</button> <label><input type="checkbox" id="big" checked> N=1e9 runs</label></p>
+ <pre id="log"></pre>
+ <script type="module">
+-import { bench } from './bench.mjs?v=28';
++import { bench } from './bench.mjs?v=29';
+ const out = document.getElementById('log');
+ const log = (s) => { out.textContent += s + '\n'; };
+ async function go() {
+diff --git a/x86jit/tests/gen-insn.mjs b/x86jit/tests/gen-insn.mjs
+index 99fa3647..a694a928 100644
+--- a/x86jit/tests/gen-insn.mjs
++++ b/x86jit/tests/gen-insn.mjs
+@@ -919,6 +919,69 @@ for (const s of ['xmm1, 1', 'xmm1, 15', 'xmm1, 17', 'xmm1, 31', 'xmm1, 32', 'xmm
+   add(`palignr xmm0, ${s}`, F_ALL, { pre: X, n: 2 });
+ for (const op of ['pminud', 'pmaxsd', 'pmulld', 'pminsb', 'pmaxuw'])
+   add(`${op} xmm0, xmmword ptr [r13]\n  ${op} xmm1, xmm0`, F_ALL, { pre: X, n: 2 });
++// X86-V2-FLAGS: pcmpXstrX lazy flags (K_PCMP in a JIT region): read after other instructions in the block, by a jcc
++// that ends the block (both edges, flags read again after it), by adc/sbb/inc (carry-in through flags()), rol and a
++// count-0 shift (old state kept), overwritten before a read, and in a loop like glibc's strcmp; the block exit right
++// after each case's op (pushfq) is the exit conversion. leave on stack frames, a scratch frame, a 32-bit rbp before
++// it, in an inlined leaf (leave; ret) and next to flag readers. Appended last.
++const PF = [
++  'lea rdx, [rdx + 16]\n  jbe 2f\n  setb bl\n2:\n  seto bh',
++  'lea rdx, [rdx + 16]\n  ja 2f\n  sets bl\n2:\n  setl bh',
++  'mov r9, rax\n  movdqa xmm2, xmm1\n  paddb xmm2, xmm2\n  setbe bl\n  setp bh\n  setge sil\n  setg dil',
++  'adc rbx, rcx\n  setz sil',
++  'sbb rbx, 0x11\n  seto dil',
++  'inc rbx\n  setb cl\n  setle dl',
++  'rol rbx, 1\n  sets cl\n  setz dl',
++  'mov cl, 0\n  shl rbx, cl\n  setb cl\n  sets dl',
++  'cmp rax, rbx\n  setb cl\n  sete dl',
++  'cmovbe rbx, rcx\n  cmovs rsi, rdx\n  cmovo rdi, rax',
++  'jno 2f\n  jmp 3f\n2:\n  setnz bl\n3:',
++];
++for (const [k, op] of ['pcmpistri', 'pcmpestri', 'pcmpistrm', 'pcmpestrm'].entries())
++  for (const [t, imm] of [0x1a, 0x3a, 0x0c, 0x44, 0x12, 0x72, 0x09, 0x18].entries())
++    for (const [j, tail] of PF.entries()) {
++      if ((t + j + k) % 2) continue;
++      const [a, b] = STR[(t * 5 + j + k) % STR.length];
++      add(`${op} xmm0, xmm1, ${hex(imm)}\n  ${tail}`, F_ALL, {
++        n: 1,
++        pre: SX(a, b, LENS[(t + j) % LENS.length], LENS[(t * 3 + k + j) % LENS.length]),
++      });
++    }
++// a loop: pcmpistri, lea, jbe out, count down (dec writes flags in between), as glibc's strcmp; then jae and setcc
++for (const [t, imm] of [0x1a, 0x18, 0x08, 0x3a].entries())
++  for (const st of [0, 2, 4, 9])
++    add(
++      [
++        'mov r9d, 3\n2:',
++        `pcmpistri xmm0, xmm1, ${hex(imm)}`,
++        'lea rdx, [rdx + 16]\n  jbe 3f\n  dec r9d\n  jnz 2b\n3:',
++        'jae 4f\n  setc bl\n  seto bh\n4:\n  sets sil',
++      ].join('\n  '),
++      F_ALL,
++      { n: 1, pre: SX(...STR[(st + t) % STR.length], 0, 0) },
++    );
++const LV = 'mov r15, rsp';
++for (const [pre, insn] of [
++  [LV + '\n  mov rbp, r13', 'leave\n  mov rsi, rsp\n  sub rsi, r13\n  mov rdi, rbp\n  mov rsp, r15'],
++  [LV + '\n  lea rbp, [r13 + 16]', 'leave\n  lea rsi, [rsp - 24]\n  sub rsi, r13\n  mov rdi, rbp\n  mov rsp, r15'],
++  [
++    LV + '\n  push rax\n  mov rbp, rsp\n  push rbx\n  push rcx',
++    'leave\n  mov rsi, rsp\n  sub rsi, r15\n  mov rdi, rbp\n  mov rsp, r15',
++  ],
++  [LV + '\n  mov ebp, r13d', 'leave\n  mov ecx, ebp\n  mov edx, esp\n  sub edx, r13d\n  mov rsp, r15'],
++  [LV + '\n  mov ebp, r13d', 'add ebp, 0\n  leave\n  add ebp, 0\n  mov rdi, rbp\n  mov rsp, r15'],
++  [LV, 'mov ebp, r13d\n  leave\n  shr ebp, 1\n  mov rdi, rbp\n  mov rsp, r15'],
++  [LV, 'mov ebp, r13d\n  leave\n  mov ecx, ebp\n  mov rsp, r15'],
++  [
++    LV + '\n  push rdx\n  mov rbp, rsp',
++    'cmp rax, rbx\n  leave\n  setb cl\n  setl dl\n  mov rsi, rsp\n  sub rsi, r15\n  mov rsp, r15',
++  ],
++  [
++    '',
++    'call 2f\n  jmp 3f\n2:\n  push rbp\n  mov rbp, rsp\n  sub rsp, 32\n  mov [rbp - 8], rax\n  add rax, [rbp - 8]\n  leave\n  ret\n3:\n  mov rsi, rbp',
++  ],
++])
++  add(insn, F_ALL, { pre, n: 3 });
+ let s = `# generated by gen-insn.mjs: ${cases.length} cases\n  .intel_syntax noprefix\n  .text\n  .globl _start\n_start:\n  lea r12, [rip + outbuf]\n`;
+ s += `  mov edi, 0x1002\n  lea rsi, [rip + scratch + 32]\n  mov eax, 158\n  syscall\n`; // arch_prctl(ARCH_SET_FS)
+ cases.forEach((t, i) => {
+diff --git a/x86jit/tests/remote-node.mjs b/x86jit/tests/remote-node.mjs
+index 305b8413..a8d609e1 100644
+--- a/x86jit/tests/remote-node.mjs
++++ b/x86jit/tests/remote-node.mjs
+@@ -3,7 +3,7 @@
+ // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
+ import fs from 'node:fs';
+ import cp from 'node:child_process';
+-import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=28';
++import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=29';
+ import { lin } from '../x86.mjs?v=25';
+ import { remoteBackend } from '../remote.mjs?v=24';
+ const dir = new URL('./bin/', import.meta.url).pathname,

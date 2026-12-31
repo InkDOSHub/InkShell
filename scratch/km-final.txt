@@ -1,0 +1,44 @@
+== page memhold
+before webkit: | 6/6 | 946 -> 4338 | 565 | 566 | 565 | 0 | 0 | 0 |
+after webkit: | 6/6 | 963 -> 1167 | 34 | 34 | 34 | 0 | 0 | 0 |
+before chromium: | 6/6 | 737 -> 920 | 31 | 31 | 30 | 0 | 0 | 1 |
+after chromium: | 6/6 | 739 -> 920 | 30 | 34 | 29 | 0 | -0 | 1 |
+== 7z worker paired
+webkit 1 before  350.6  "compiles":101 "rating":1630,"ms":21121 
+webkit 1 after  104.9  "compiles":101 "rating":1597,"ms":21592 
+webkit 2 before  345.9  "compiles":101 "rating":1640,"ms":20913 
+webkit 2 after  97.1  "compiles":101 "rating":1404,"ms":24732 
+webkit 3 before  350.6  "compiles":101 "rating":1612,"ms":21129 
+webkit 3 after  96.3  "compiles":101 "rating":1634,"ms":21195 
+webkit 4 before  348.3  "compiles":101 "rating":1690,"ms":20029 
+webkit 4 after  104.3  "compiles":101 "rating":1670,"ms":21075 
+chromium 1 before  51.5  "compiles":101 "rating":1654,"ms":20632 
+chromium 1 after  82.9  "compiles":101 "rating":1552,"ms":21877 
+chromium 2 before  52.4  "compiles":101 "rating":1631,"ms":20934 
+chromium 2 after  95.1  "compiles":101 "rating":1497,"ms":22267 
+chromium 3 before  51.7  "compiles":101 "rating":1534,"ms":22151 
+chromium 3 after  90.6  "compiles":101 "rating":1575,"ms":21471 
+chromium 4 before  52.1  "compiles":101 "rating":1807,"ms":19383 
+chromium 4 after  91.2  "compiles":101 "rating":1622,"ms":20944 
+== python3 node
+1 kmbase "ms":3121.5
+1 km "ms":3473.5
+2 kmbase "ms":3117.2
+2 km "ms":3025.9
+3 kmbase "ms":2931.5
+3 km "ms":3041.9
+4 kmbase "ms":2979.2
+4 km "ms":3006.4
+5 kmbase "ms":2943.4
+5 km "ms":3163.5
+6 kmbase "ms":3058
+6 km "ms":3204.2
+7 kmbase "ms":2830.7
+7 km "ms":3040.9
+8 kmbase "ms":3088.1
+8 km "ms":3186.2
+9 kmbase "ms":3046.4
+9 km "ms":3205.2
+10 kmbase "ms":3056.9
+10 km "ms":3119.8
+== done

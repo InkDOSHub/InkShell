@@ -1,0 +1,36 @@
+[52s] [container-WebKit] r1 W1: {"cfg":"W1","round":1,"load":0.51,"nproc":1,"memTotal":997,"memAvail":965,"up":{"jit":13,"anon":387,"file":258,"total":658,"threads":43,"web":440},"awk":{"jit":17,"anon":381,"file":270,"total":668,"threads":46,"web":457},"par":{"jit":23,"anon":411,"file":259,"total":693,"threads":45,"web":493},"idle":{"jit":23,"anon":405,"file":259,"total":687,"threads":38,"web":488}}
+[52s] gate: waiting (WPEWebProcess, load 0.57)
+[130s] [container-WebKit] r1 S1: {"cfg":"S1","round":1,"load":0.47,"nproc":1,"memTotal":994,"memAvail":959,"up":{"jit":20,"anon":598,"file":286,"total":904,"threads":51,"web":684},"awk":{"jit":26,"anon":599,"file":300,"total":925,"threads":50,"web":708},"par":{"jit":30,"anon":600,"file":286,"total":916,"threads":51,"web":715},"idle":{"jit":30,"anon":603,"file":286,"total":919,"threads":46,"web":718}}
+[130s] gate: waiting (WPEWebProcess, load 0.7)
+[266s] [container-WebKit] r1 W2: {"cfg":"W2","round":1,"load":0.98,"nproc":2,"memTotal":985,"memAvail":942,"up":{"jit":22,"anon":603,"file":286,"total":911,"threads":54,"web":691},"awk":{"jit":28,"anon":609,"file":290,"total":927,"threads":52,"web":721},"par":{"jit":34,"anon":612,"file":286,"total":932,"threads":53,"web":730},"idle":{"jit":35,"anon":614,"file":286,"total":935,"threads":47,"web":735}}
+[266s] gate: waiting (WPEWebProcess, load 0.69)
+[347s] [container-WebKit] r1 W4: {"cfg":"W4","round":1,"load":0.5,"nproc":4,"memTotal":967,"memAvail":916,"up":{"jit":21,"anon":643,"file":286,"total":950,"threads":56,"web":730},"awk":{"jit":27,"anon":662,"file":304,"total":993,"threads":54,"web":774},"par":{"jit":36,"anon":685,"file":286,"total":1007,"threads":55,"web":804},"idle":{"jit":36,"anon":686,"file":286,"total":1008,"threads":48,"web":807}}
+[347s] gate: waiting (WPEWebProcess, load 1.2)
+[465s] [container-WebKit] r2 S1: {"cfg":"S1","round":2,"load":0.96,"nproc":1,"memTotal":994,"memAvail":961,"up":{"jit":20,"anon":634,"file":285,"total":939,"threads":51,"web":719},"awk":{"jit":27,"anon":642,"file":296,"total":965,"threads":51,"web":750},"par":{"jit":30,"anon":589,"file":285,"total":904,"threads":52,"web":702},"idle":{"jit":30,"anon":588,"file":285,"total":903,"threads":44,"web":702}}
+[466s] gate: waiting (WPEWebProcess, load 0.83)
+[783s] [container-WebKit] r2 W2: {"cfg":"W2","round":2,"load":0.9,"nproc":2,"memTotal":985,"memAvail":943,"up":{"jit":20,"anon":622,"file":286,"total":928,"threads":53,"web":709},"awk":{"jit":28,"anon":631,"file":302,"total":961,"threads":53,"web":743},"par":{"jit":33,"anon":652,"file":286,"total":971,"threads":53,"web":768},"idle":{"jit":33,"anon":650,"file":286,"total":969,"threads":46,"web":767}}
+[783s] gate: waiting (WPEWebProcess, load 0.74)
+[861s] [container-WebKit] r2 W4: {"cfg":"W4","round":2,"load":0.53,"nproc":4,"memTotal":967,"memAvail":916,"up":{"jit":20,"anon":617,"file":286,"total":923,"threads":56,"web":704},"awk":{"jit":25,"anon":633,"file":299,"total":957,"threads":56,"web":743},"par":{"jit":35,"anon":674,"file":286,"total":995,"threads":54,"web":794},"idle":{"jit":36,"anon":651,"file":286,"total":973,"threads":49,"web":772}}
+[861s] gate: waiting (WPEWebProcess, load 1.11)
+[932s] [container-WebKit] r2 W1: {"cfg":"W1","round":2,"load":0.79,"nproc":1,"memTotal":997,"memAvail":966,"up":{"jit":19,"anon":581,"file":286,"total":886,"threads":51,"web":667},"awk":{"jit":22,"anon":535,"file":301,"total":858,"threads":53,"web":641},"par":{"jit":26,"anon":537,"file":286,"total":849,"threads":51,"web":646},"idle":{"jit":28,"anon":548,"file":286,"total":862,"threads":45,"web":662}}
+=== SUMMARY ===
+[container-WebKit] browser PSS in MB (smaller = better), medians of 2 rounds; jit = anonymous executable, anon = other anonymous, file = file-backed
+| machine | guest MemTotal / MemAvailable | point | total | jit | anon | file | web process threads |
+|---|---|---|---|---|---|---|---|
+| W1 | 997 / 965 | up | 658 | 13 | 387 | 258 | 43 |
+| W1 | 997 / 965 | awk | 668 | 17 | 381 | 270 | 46 |
+| W1 | 997 / 965 | par | 693 | 23 | 411 | 259 | 45 |
+| W1 | 997 / 965 | idle | 687 | 23 | 405 | 259 | 38 |
+| S1 | 994 / 959 | up | 904 | 20 | 598 | 285 | 51 |
+| S1 | 994 / 959 | awk | 925 | 26 | 599 | 296 | 50 |
+| S1 | 994 / 959 | par | 904 | 30 | 589 | 285 | 51 |
+| S1 | 994 / 959 | idle | 903 | 30 | 588 | 285 | 44 |
+| W2 | 985 / 942 | up | 911 | 20 | 603 | 286 | 53 |
+| W2 | 985 / 942 | awk | 927 | 28 | 609 | 290 | 52 |
+| W2 | 985 / 942 | par | 932 | 33 | 612 | 286 | 53 |
+| W2 | 985 / 942 | idle | 935 | 33 | 614 | 286 | 46 |
+| W4 | 967 / 916 | up | 923 | 20 | 617 | 286 | 56 |
+| W4 | 967 / 916 | awk | 957 | 25 | 633 | 299 | 54 |
+| W4 | 967 / 916 | par | 995 | 35 | 674 | 286 | 54 |
+| W4 | 967 / 916 | idle | 973 | 36 | 651 | 286 | 48 |
+[container-WebKit] RESULT OK

@@ -1,0 +1,1 @@
+import json,re,hashlib,sqlite3,zlib; c=sqlite3.connect(":memory:"); print(json.dumps({"re":re.findall(r"\d+","a1b22"),"sha":hashlib.sha256(b"abc").hexdigest()[:16],"sql":c.execute("select 6*7").fetchone()[0],"z":zlib.crc32(b"x"),"f":round(2.675,2)}))

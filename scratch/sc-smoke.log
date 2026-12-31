@@ -1,0 +1,16 @@
+[77s] [container-WebKit] r1 W1: {"cfg":"W1","round":1,"nproc":1,"online":"0","awk":4609,"gzip":2629,"shloop":3570,"busyAwk":1.066045066045066,"awkCpu":0,"irqAwkPerS":102.22963749431214,"idleCpu":0.08248762685597189,"irqIdlePerS":8.43003074481801,"irqIdle":"0:4579=4579 ALL=4980","kwmove":"","load":0.06}
+[77s] gate: waiting (WPEWebProcess, load 0.67)
+[190s] [container-WebKit] r1 S1: {"cfg":"S1","round":1,"nproc":1,"online":"0","awk":9250,"gzip":3409,"shloop":4859,"busyAwk":1.050440987018136,"awkCpu":0,"irqAwkPerS":102.04878048780488,"idleCpu":0.07199280071992718,"irqIdlePerS":8.528784648187633,"irqIdle":"0:6476=6476 ALL=6883","kwmove":"released 2473 resumed 2473 moved 0 restarted 0 dropped 0 lost 0 hinted 0 followed 0","load":0.48}
+[190s] gate: waiting (WPEWebProcess, load 0.91)
+[292s] [container-WebKit] r1 W4: {"cfg":"W4","round":1,"nproc":4,"online":"0-3","awk":6859,"gzip":4430,"shloop":4700,"busyAwk":1.145750066613377,"awkCpu":3,"irqAwkPerS":119.73392461197339,"idleCpu":0.0969903009699029,"irqIdlePerS":24.045612295488347,"irqIdle":"0:1856=8618 ALL=9132","pin0":9,"pinL":0,"kwmove":"released 1627 resumed 802 moved 825 restarted 27 dropped 852 lost 0 hinted 1039 followed 823","load":0.74}
+=== SUMMARY ===
+[container-WebKit] medians of 1 rotating rounds (REPS 1 per boot); times ms, smaller = better; 7zz Tot rating, bigger = better
+| machine | boots | awk | gzip -6 | sh loop | 7zz -mmt1 | host CPU during 1 awk | host CPU idle | guest irq/s idle | guest irq/s awk | awk pinned CPU0 / last |
+|---|---|---|---|---|---|---|---|---|---|---|
+| W1 | 1 | 4609 | 2629 | 3570 | - | 1.07 | 0.082 | 8 | 102 | - / - |
+| S1 | 1 | 9250 | 3409 | 4859 | - | 1.05 | 0.072 | 9 | 102 | - / - |
+| W4 | 1 | 6859 | 4430 | 4700 | - | 1.15 | 0.097 | 24 | 120 | 9 / 0 |
+[container-WebKit] S1 vs W1: awk +100.7%, gzip +29.7%, sh loop +36.1%, 7zz ? (time-like)
+[container-WebKit] W4 vs W1: awk +48.8%, gzip +68.5%, sh loop +31.7%, 7zz ? (time-like)
+[container-WebKit] A/A (W1b vs W1) largest gap -%; failed boots 0
+[container-WebKit] RESULT OK

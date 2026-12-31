@@ -1,0 +1,29 @@
+cancelled: S3 big swap on WebKit
+cancelled: NET-AFTER2 relay session
+cancelled: CATUP-PAGE
+cancelled: OFFLINE-GREP
+cancelled: PAGE-SMALL Small page checks in WebKit
+cancelled: INK-UPDATE-OSC inkupdate and sw.js UPD_MIN update the page
+cancelled: boot4g
+cancelled: EMPTY-ARG
+cancelled: DEV-CHECK inkcheck reliability score on the real page
+cancelled: WASI-FREEZE
+cancelled: APP-PARTS the page's own parts (find bar, failed starts, trace of a dead start, roomtest)
+cancelled: S1 swap on unkernel
+cancelled: START-PARTS the engine's start
+cancelled: DISP-WL Wayland windows (vkcube)
+cancelled: RELAY-LOCAL Network through a local relay (WebKit, Chromium)
+cancelled: WORKER-START the programs' Workers start in every browser
+cancelled: XEOS-MEM2
+cancelled: ST1 memory self-test button
+cancelled: SW-SWITCH the first start after an update that brings a new service worker
+cancelled: VK-ON guest Vulkan on WebGPU
+cancelled: BF1 upgrade (saved disk 0.2.0 -> 0.3.0)
+cancelled: DATA-OPFS ~ on OPFS, 1 GB + move
+cancelled: S4 swap give-back on WebKit
+cancelled: DISK-SAFE a start never deletes a saved disk it cannot read
+cancelled: HOST-TOOLS InkShell tools on the runner (no browser)
+cancelled: JITTAIL-IOS tail calls on iPhone/iPad and the way back after a crash
+cancelled: offline1
+=== SUMMARY ===
+OK   CI-ONLY a0c782307b2f35314dd5d4f05924545484d6563f: kept LOST-MODES permissions, owner and dates of files through the WebAssembly programs, X86-MATRIX real x86-64 programs on x86jit (report-only), WASM-MANY hundreds of short programs, TIDY, Linux test

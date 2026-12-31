@@ -1,0 +1,8 @@
+// What: control flow in JIT code: jumps between the blocks of a region (static, indirect, loop chains), and the
+// region's entry, dispatch loop and exit.
+// Next: jit/region.mjs emitBlocks lays the blocks out; core.mjs run() reads the exit reason and NRIP.
+// MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
+
+import { BUDGET, FALL, LF, LOOPS, PG, RL } from './emit.mjs?v=1';
+import { OP, uleb } from './wasm.mjs?v=1';
+

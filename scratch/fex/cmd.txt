@@ -1,0 +1,1 @@
+cd /opt/fexl; WINEDEBUG=err+all,warn+module,+loaddll,+process wine hello32.exe 2>&1 | grep -v XDG | tail -40; echo rc=$?; cd ~

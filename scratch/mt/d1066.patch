@@ -1,0 +1,894 @@
+diff --git a/.github/workflows/x86-m3.yml b/.github/workflows/x86-m3.yml
+index ceb587f5..130ffcbd 100644
+--- a/.github/workflows/x86-m3.yml
++++ b/.github/workflows/x86-m3.yml
+@@ -53,6 +53,7 @@ jobs:
+         timeout-minutes: 25
+         # the X86-WINE-PAGE harness, x86run column only; the socket and signal rows are gates, the rest are findings; plus
+         # busybox syslogd + logger over /dev/log and busybox sh trap / timeout against the guest's own busybox, and the round-trip cost
++        # (X86RUN-EXEC: the signal rows are gates when GATE is set, timeout and kill on the pid of x86run itself included)
+         env:
+           BROWSER: "${{ matrix.browser }}"
+           ONLY: x86run
+diff --git a/SERVED.sha256 b/SERVED.sha256
+index dc914d7a..373d3298 100644
+--- a/SERVED.sha256
++++ b/SERVED.sha256
+@@ -1,6 +1,6 @@
+ # SEC-INVENTORY: SHA-256 of every served file (check: sha256sum -c SERVED.sha256). Rewrite: node tools/check-versions.mjs --write-served
+ # relay/worker.js is deployed to Cloudflare, not GitHub Pages: compare its line with the deployed script
+-ecb7928ced846f83a7dcd6dd441cb04054e3ade3ecbc4952b576033ebe0605e0  app.js
++306158c7fb222c4224cd3def0fd04da623beb9fce41345d7c41bc9969b4a2cd3  app.js
+ bda9aad03526d1bca57401529fb62e6bcd231b372b49153f641b0017dee98040  app/erase.js
+ 92f00fdecc149ab1f6a815662b220de157a94787e98ca2ed8ce27551c7c2b440  app/file-transfer.js
+ 20b5310d2a44494969d16fe98e0a10eb22d626e8c0c420420c4ecdc98dade4ca  app/files.css
+@@ -112,7 +112,7 @@ c6257ba6eb10da037bebc19223d4ac4ca7fa62a82848b8979773af4e55a4fb32  hub/barra.css
+ c9ddba415f9c6b1cae589ad7a9473bd622dd8df231e4e345d4a34ad0e6521007  hub/icones.js
+ a13d73fd2516e28c2e838c7c7433deda150ffa9a984a822888456cfca3d6e0dd  hub/inkos-bridge.js
+ fba5c64e42bf6fd9fbfb8a6656693a64e2e7f3d885f667d1a22f11eb7cbd45f3  hub/tema.js
+-612d9dc9246c91dfb9e513728126dc0df258ccec8d01aaed5f4ebcda26294672  index.html
++f0048b5e8e69c823389c8aafa5e7297c616878233c3632c3be0784589644bd41  index.html
+ 41f02241c32303300eafda6b7baffe9312cc5bc0b6f3589d7d7c5297ba8dd3bb  inktools/index.html
+ ff71406dca030dd308fce5368f4eeba94ffb7e302a900bc46328a8f99c189c7f  inktools/inktools-core.js
+ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inktools-worker.js
+@@ -143,7 +143,7 @@ e6ba2d80f897467db4c93ebf277ae30ccb4a1420b08c844fd886178b37bb6a12  lab.js
+ 7e0562cb6fee1b27630145b8a521fe5dbe7cf46404ddc5584122920330ed98ad  mnt-overlay.js
+ c2cd35fbf5a1197073f5f163822b1e81acd03e59520ed926d419197ddec8672d  mnt-store.js
+ b8599ee8e55aa8e0450e6b29e81ccfe9281a5cb08576122e9c3df2fdfa58576f  monitor.js
+-80a0fc1ba0cd686a53073583a176b388bb8ed2d15a5177972d7f4d0385ad1b23  overlay.tar
++9848d506365517f9a09944d4cb6fe30d3cac20c616e14ff7ddb303d365b59a85  overlay.tar
+ 9d8268acf777cd62bd0bc7af4bfdee37597c4adab94a305e169809fa55c2309c  probe-worker.js
+ 7deaaaeccd910815803d50c0061c534fabf784b8d1cbcafef2c8596218254808  relay/worker.js
+ 567341ba57a104bdaf8bef511f53483f023129e0c539ccfa9c0211981711c852  relaymux.js
+@@ -156,11 +156,11 @@ fb1e5da18467769a35c04965f8f74dd259339889b1ae16c4ae5133fde10d7a4f  uk-files.js
+ 02718c113b190b9fdf98799f6c2a76cc50466cc4a82dbded04497ba5622943c7  uk-graphics.js
+ 9ef0d34c538bf3e80c91c1345c29c4a03f4b8bdbb0b9efec94dd2699af5e0f3d  uk-kernel.js
+ 487af597608eb9389c2cd4e3f19362631e53217c601bfb70dd3924d49ef621d5  uk-measure.js
+-0bc30e793d4cfeee475be624f22b3758c7b2cc8cfd43e51a6ce04266317ec8e3  uk-programs.js
++4b9c5999aba313bb94632af1268b55afce1db40baf488736b8eb71979455d818  uk-programs.js
+ d6b4ad168d1f155d9a947dc4d864b93468d46df5fe751dc214cec3902512589d  uk-relay.js
+ b179cebac61e556cb93b22dcbf7f342dc6da76fba7382bb6218af0e4bd49ce6c  uk-session.js
+ e28fd987085dba1c46d9a29fc1f3c806ec0672f3c3f65d85a1c52a03bcde3e4d  uk-worker-text.js
+-18f7ee08f356b7775239a6e1d3193d60ffc2f54ec9243fcea70b6e2694a57905  unkernel.js
++1164cceee2ded64aecf84524015107e5706543281a8655135319e82babae463d  unkernel.js
+ e5aec0527a04120a5354d38928c1e5af8b307a61c0043cf07c61cf639f646d74  vendor/kwvk-icd/libvulkan_kw.so.gz
+ ea3213a4d66b81b3d601ab153b430623655d2e841880f04fcbeda9439727e633  vendor/unkernel-jit2/unkernel.wasm
+ cbe78d9093b1c720a83c14fd35d6424c135a33c26566e4730d991689f108b689  vendor/unkernel/_chunks/client.mjs
+diff --git a/app.js b/app.js
+index 19ff5b9f..88e9400a 100644
+--- a/app.js
++++ b/app.js
+@@ -51,7 +51,7 @@ function ukEngine() {
+     },
+     { once: true },
+   );
+-  import('./unkernel.js?v=410').then(
++  import('./unkernel.js?v=411').then(
+     async (mod) => {
+       ss((s) => s.removeItem('uk-import-retry'));
+       const t = dead ? null : await tails.start();
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 7779e54e..e4d737bc 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -156,7 +156,7 @@ Measured consequences:
+ 
+ An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qemu`): x86 -> aarch64 -> the kernel's JIT -> WebAssembly. Opt-in since X86-M3: `x86run PROG [ARGS]` runs a static x86-64 ELF on **x86jit** (`x86jit/`, own clean-room x86-64 -> WebAssembly JIT, MIT, `docs/X86-JIT-SPEC.md`), with no ARM step:
+ 
+-- `x86run` (overlay script) execs the bridge's guest stub `/usr/lib/inksoc/inkwasi` on the file, exactly as binfmt_misc does for `.wasm`. No new guest C code.
++- `x86run` is the bridge's guest stub `/usr/lib/inksoc/inkwasi` itself (`/usr/local/bin/x86run` is a link to it; X86RUN-EXEC): run under that name it finds PROG (usage, `$PATH`, status 127 when missing) and serves it as binfmt_misc's run does for `.wasm`. So the pid a shell sees is the one that serves the x86 program, and `timeout` or `kill` on it reaches the program, as after an `exec` on Linux (until X86RUN-EXEC it was a script, whose `exec` the WebAssembly `sh` runs as spawn + wait: the signal ended only the script).
+ - `inkwasi-module.js` sees ELF bytes instead of a WebAssembly module; `inkwasi-run.js` starts `x86-worker.js` (a Worker of its own, never reused) instead of `inkwasi-worker.js`.
+ - In the Worker, x86jit runs the program in its own memory window (flat mode). `x86jit/remote.mjs` sends the file, pipe, terminal and cwd calls to the stub over the same SharedArrayBuffer channel and wire format as WebAssembly programs (x86-64 numbers; pointers copied through the stub's buffer). So the program's files and terminal are the guest Linux's. Memory, brk/mmap, FS base, clocks and exit stay inside x86jit.
+ - Dynamic ELFs (X86-M4a): the PT_INTERP interpreter (e.g. musl's `ld-musl-x86_64.so.1`) is read through the stub from the user's x86-64 sysroot, `$X86_ROOT` (default `/usr/x86_64-alpine`, then `/`), and `LD_LIBRARY_PATH` points at its `lib` and `usr/lib`. `x86setup [PKG...]` (overlay script, X86-ROOT-SETUP) makes that sysroot in one command: Alpine's x86-64 `musl`, `libgcc`, `libstdc++` and `gcompat` (glibc-built programs) plus any PKG, via `apk --root --arch x86_64 --initdb --no-scripts`, with this Linux's repositories and the `alpine-keys` x86_64 keys; a second run reads apk's installed list and writes nothing; offline it says so and removes a sysroot it started. glibc-built programs (X86-GLIBC): their interpreter `/lib64/ld-linux-x86-64.so.2` is gcompat's loader, a small program that execve's the absolute `/lib/ld-musl-x86_64.so.1`, which from x86run is the guest's aarch64 `/lib`; so `x86-worker.js` does what it does inside the sysroot: `ld-musl-x86_64.so.1` is the interpreter and `lib/libgcompat.so.0` is preloaded (`libc.so.6` and friends link to it), with `/usr/lib/inksoc/x86/libinkglibc.so` (overlay, InkShell's own, source `x86jit/shim/inkglibc.c`, 5 KB, no libc) for what gcompat lacks (`pthread_attr_setaffinity_np`, which 7zz calls); as with the loader's `--preload`, its children get the shell's `LD_PRELOAD` back (`remote.mjs` `envSwap`), so `system()`'s aarch64 `/bin/sh` loads no x86-64 library. The general option (run a missing absolute execve path from the sysroot) is not enough: the loader's `--preload /lib/libgcompat.so.0` and every other absolute open would still name the guest's `/lib`. `x86run` passes the program's real path and `x86-worker.js` makes any relative one absolute, so `readlink /proc/self/exe` is absolute as on Linux (glibc's `$ORIGIN` asserts it; D547 X86-RELPATH); argv[0] and AT_EXECFN stay as typed. Test: `x86jit/x86-setup.mjs` (7zz `i`, also as `./7zz`, and an `a`/`x` round trip are gates). File `mmap` is a private copy (zeroed pages filled by pread through the stub); a shared writable file mapping gets `ENODEV`, because it cannot stay in step with the file from here.
+diff --git a/docs/briefs/X86-BRIDGE-SIG.md b/docs/briefs/X86-BRIDGE-SIG.md
+index d1de4f56..c8f5265b 100644
+--- a/docs/briefs/X86-BRIDGE-SIG.md
++++ b/docs/briefs/X86-BRIDGE-SIG.md
+@@ -45,21 +45,21 @@ Nothing here ran on an iPhone or iPad.
+ Rows under x86run (`ONLY=x86run`, 32 rows since this item: 24 of #1059 + 8 new). Native reference 32/32 in every run.
+ "Before" = #1059 head f560c72 with this item's test binary and harness.
+ 
+-| row | before [container-Chromium] | before [container-WebKit] | after [container-Chromium] | after [container-WebKit] |
+-| --- | --- | --- | --- | --- |
+-| kill_handler | FAIL (handler got 0) | FAIL | OK | OK |
+-| sigchld | FAIL (handler got 0) | FAIL | OK | OK |
+-| kill_child | OK | OK | OK | OK |
+-| tgkill_thread | FAIL (pthread_kill = ENOSYS) | FAIL | OK | OK |
+-| pid_real | FAIL (getpid 1000) | FAIL | OK | OK |
+-| default_action | FAIL (no signal status) | FAIL | OK | OK |
+-| sigmask_pending | FAIL | FAIL | OK | OK |
+-| async_compute | hang | not run | OK (1.09 s for alarm 1 s) | OK |
+-| eintr_read | hang | not run | OK | OK |
+-| sa_restart_read | hang | not run | OK | OK |
+-| sigchld_siginfo | hang | not run | OK | OK |
+-| sigtimedwait | hang | not run | OK | OK |
+-| all rows | 11/32 (the 11 of #1059) | (7 signal rows run: 1 OK) | **22/32** | **22/32** |
++| row             | before [container-Chromium]  | before [container-WebKit] | after [container-Chromium] | after [container-WebKit] |
++| --------------- | ---------------------------- | ------------------------- | -------------------------- | ------------------------ |
++| kill_handler    | FAIL (handler got 0)         | FAIL                      | OK                         | OK                       |
++| sigchld         | FAIL (handler got 0)         | FAIL                      | OK                         | OK                       |
++| kill_child      | OK                           | OK                        | OK                         | OK                       |
++| tgkill_thread   | FAIL (pthread_kill = ENOSYS) | FAIL                      | OK                         | OK                       |
++| pid_real        | FAIL (getpid 1000)           | FAIL                      | OK                         | OK                       |
++| default_action  | FAIL (no signal status)      | FAIL                      | OK                         | OK                       |
++| sigmask_pending | FAIL                         | FAIL                      | OK                         | OK                       |
++| async_compute   | hang                         | not run                   | OK (1.09 s for alarm 1 s)  | OK                       |
++| eintr_read      | hang                         | not run                   | OK                         | OK                       |
++| sa_restart_read | hang                         | not run                   | OK                         | OK                       |
++| sigchld_siginfo | hang                         | not run                   | OK                         | OK                       |
++| sigtimedwait    | hang                         | not run                   | OK                         | OK                       |
++| all rows        | 11/32 (the 11 of #1059)      | (7 signal rows run: 1 OK) | **22/32**                  | **22/32**                |
+ 
+ The 11 rows that passed on #1059 (fork, threads, the 8 socket rows, kill_child) pass after, in both browsers. The other
+ 10 FAIL as before: the execve trio (exit 126: no qemu-x86_64 in the test guest, #1055), sigsegv_handler (see below),
+@@ -69,18 +69,18 @@ run for that reason.
+ 
+ Real programs, busybox 1.35.0 static x86-64 (the matrix's pinned file) against the guest's own busybox:
+ 
+-| command | native | x86run before | x86run after [container-Chromium] | after [container-WebKit] |
+-| --- | --- | --- | --- | --- |
+-| `sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'` | GOT-USR1 / after | `sh: can't kill pid 1000` / after | same as native | same as native |
+-| `sh -c 'trap "...; exit 3" TERM; (sleep 1; kill -TERM $$) & while :; do sleep 0.2; done'` | GOT-TERM / rc=3 | hang (60 s) | same as native (1.7 s) | same as native (1.6 s) |
+-| `timeout 1 sleep 5` (x86 child run by the stub) | Terminated / rc=143 (1.0 s) | hang (60 s) | rc=143 (1.2 s) | rc=143 (1.1 s) [CI-WebKit] |
+-| `timeout 1 x86run sleep 5` (through the script) | Terminated / rc=143 (1.0 s) | hang (60 s) | rc=143 but 5.3 s | rc=143, 5.2 s [CI-WebKit] |
++| command                                                                                   | native                      | x86run before                     | x86run after [container-Chromium] | after [container-WebKit]   |
++| ----------------------------------------------------------------------------------------- | --------------------------- | --------------------------------- | --------------------------------- | -------------------------- |
++| `sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'`                            | GOT-USR1 / after            | `sh: can't kill pid 1000` / after | same as native                    | same as native             |
++| `sh -c 'trap "...; exit 3" TERM; (sleep 1; kill -TERM $$) & while :; do sleep 0.2; done'` | GOT-TERM / rc=3             | hang (60 s)                       | same as native (1.7 s)            | same as native (1.6 s)     |
++| `timeout 1 sleep 5` (x86 child run by the stub)                                           | Terminated / rc=143 (1.0 s) | hang (60 s)                       | rc=143 (1.2 s)                    | rc=143 (1.1 s) [CI-WebKit] |
++| `timeout 1 x86run sleep 5` (through the script)                                           | Terminated / rc=143 (1.0 s) | hang (60 s)                       | rc=143 but 5.3 s                  | rc=143, 5.2 s [CI-WebKit]  |
+ 
+ `timeout`: same exit status and time, but the shell's "Terminated" line does not follow the x86 `timeout` (found, not
+ explained yet; the row gates rc and time, and prints both outputs). Before the vfork `getppid` fix it took 6.2 s and
+ signalled the shell instead of the program.
+ 
+-Known gap, not gated (found by this item's CI, older than it): `x86run` is a shell script, and the WebAssembly `sh` runs
++Known gap (found by this item's CI, older than it; closed by X86RUN-EXEC below): `x86run` is a shell script, and the WebAssembly `sh` runs
+ its last `exec` as spawn + wait, so the x86 program is a child of the script's process, not that process. A signal sent to
+ the pid of `x86run` (here by `timeout`, or `kill $!` after `x86run prog &`) ends the script; the x86 program goes on as an
+ orphan until it ends by itself (5 s above; the pipe stays open until then). Same on #1059 (`ps`: the stub is a child of the
+@@ -88,15 +88,54 @@ script). Ctrl-C reaches both (same process group). Fix later: x86run as a native
+ real execve for a native program in the WebAssembly sh. The gated `timeout` row runs the x86 child through the stub itself,
+ which is what x86run ends in.
+ 
++### X86RUN-EXEC: the gap closed (x86run is the stub itself)
++
++`/usr/local/bin/x86run` is now a link to the stub `/usr/lib/inksoc/inkwasi` (made by `inksoc-uk-setup`; the overlay keeps a
++relative link). Run under the name `x86run`, the stub does the script's steps itself (usage on stderr with status 2,
++`-h`/`--help` on stdout, a name without a slash looked up in `$PATH` as dash's `command -v` does for files, `not found` /
++`no such file` with status 127, the real path as the file, argv[0] as typed) and then serves the program as before. The pid
++the shell sees is the one that serves the x86 program, as after `exec` on Linux. Environment variables (`X86_ROOT`,
++`X86_HOT`, `X86_CPUID`, `X86_MEM`, `X86_BRIDGE`, `X86_SYSLOG`, ...) pass as before: the script never touched them. Not
++taken: a script that forwards signals (`trap ... kill`) cannot be exact, since SIGKILL (and SIGSTOP) cannot be trapped,
++and a real execve in the WebAssembly sh is outside our code. One difference left: a name that is a dash builtin (`echo`,
++`printf`, `test`...) was looked up by the script as the builtin (then "no such file" unless a file of that name was in the
++current folder); the stub looks only at `$PATH`. Those names are aarch64 programs, not x86-64 ones.
++
++`x86jit/tests/procipc-page.mjs`, x86run column, the same test file run on #1063's head efd5562 (before) and on this
++item (after), busybox 1.35.0 static x86-64 against the guest's busybox; time in ms. All rows are gates now (CI x86-m3.yml):
++
++| row                                                                         | native             | before [container-Chromium]                                     | before [container-WebKit] | after [container-Chromium] | after [container-WebKit] |
++| --------------------------------------------------------------------------- | ------------------ | --------------------------------------------------------------- | ------------------------- | -------------------------- | ------------------------ |
++| `timeout 1 x86run sleep 5`                                                  | rc=143 (1018-1035) | rc=143, 5265                                                    | rc=143, 5386              | rc=143, 1281               | rc=143, 1145             |
++| `timeout -s INT 1 x86run sleep 5`                                           | rc=130 (1018-1047) | rc=130, 5075                                                    | rc=130, 5091              | rc=130, 1029               | rc=130, 1020             |
++| `x86run sleep 5 & kill -TERM $!`                                            | rc=143, GONE       | rc=143, LEFT, 5121                                              | rc=143, LEFT, 5218        | rc=143, GONE, 1054         | rc=143, GONE, 1047       |
++| `kill -HUP $!`                                                              | rc=129, GONE       | rc=129, LEFT, 5135                                              | rc=129, LEFT, 5170        | rc=129, GONE, 1035         | rc=129, GONE, 1037       |
++| `kill -KILL $!`                                                             | rc=137, GONE       | rc=137, LEFT, 5121                                              | rc=137, LEFT, 5184        | rc=137, GONE, 1033         | rc=137, GONE, 1059       |
++| `x86run sh -c 'trap ... USR1; while :; do sleep 0.2; done' & kill -USR1 $!` | GOT-USR1, rc=4     | none (60 s: the script died, the x86 sh looped on as an orphan) | none (60 s)               | GOT-USR1, rc=4, 1239       | GOT-USR1, rc=4, 1126     |
++| signal rows matching native                                                 |                    | 3/9                                                             | 3/9                       | **9/9**                    | **9/9**                  |
++| procipc rows (x86run)                                                       | 32/32              | 22/32, gate 20/20                                               | 22/32, gate 20/20         | 22/32, gate 20/20          | 22/32, gate 20/20        |
++
++LEFT = a process with "sleep 5" in its name was still there after `wait` (the orphan stub). No INT row with `&`: a
++background job of a shell without job control starts with SIGINT ignored, natively too (`timeout -s INT` sends it instead).
++x86run's answers (usage, `""`, `-h`, `--help`, `$PATH` lookup, a relative path with argv[0] and exit code 5, not found, no
++such file, a folder) are the same lines and exit codes before and after [container-WebKit before, container-Chromium and
++container-WebKit after].
++
++x86run's start, `x86run /tmp/busybox true` 20 times in a row in the guest, ms per run (lower = better), runs alternated on
++the same container: [container-Chromium] before 92 88, 121 100; after 62 65, 83 86 (mean 100 -> 74, -26 %).
++[container-WebKit] before 118 114; after 88 76 (116 -> 82, -29 %): no dash process and no `realpath` run any more.
++CI, m3-inkshell "static hello" start (best of 3 minus `true`, different runners): [CI-Chromium] 60 -> 32, [CI-WebKit]
++43 -> 35 (#1063 run 52243564681, this item run 52297807715).
++
+ Cost of the safe-point check, paired on the same CI runner (the main measure). Scratch branch
+ `claude/x86-bridge-sig-ab-1798440000` (not for merge), run 52293710513: one job per browser (AMD EPYC 9V45, 4 cores)
+ checks out #1059 head f560c72 (A) next to this PR's head 88e7a5d (B, code as f063370), boots the page from each in turn
+ (A B B A A B B A) and runs `x86run /tmp/7zzs b 1 -mmt1 -md18` twice per boot. Tot rating, higher = better:
+ 
+-| browser | A = #1059 (8 runs) | B = this PR (8 runs) | B / A mean | B / A per pair (boot means) |
+-| --- | --- | --- | --- | --- |
+-| [CI-Chromium] | mean 2200, median 2181, sd 63 (2173 2196 2135 2188 2140 2173 2282 2309) | mean 2194, median 2178, sd 47 (2238 2176 2131 2179 2150 2177 2231 2267) | 0.997 | 1.010 0.997 1.003 0.980 |
+-| [CI-WebKit] | mean 1935, median 1941, sd 26 (1917 1955 1957 1888 1935 1919 1946 1966) | mean 1943, median 1944, sd 57 (1933 2033 1943 1921 1945 1835 1948 1988) | 1.004 | 1.024 1.005 0.981 1.006 |
++| browser       | A = #1059 (8 runs)                                                      | B = this PR (8 runs)                                                    | B / A mean | B / A per pair (boot means) |
++| ------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------- | ---------- | --------------------------- |
++| [CI-Chromium] | mean 2200, median 2181, sd 63 (2173 2196 2135 2188 2140 2173 2282 2309) | mean 2194, median 2178, sd 47 (2238 2176 2131 2179 2150 2177 2231 2267) | 0.997      | 1.010 0.997 1.003 0.980     |
++| [CI-WebKit]   | mean 1935, median 1941, sd 26 (1917 1955 1957 1888 1935 1919 1946 1966) | mean 1943, median 1944, sd 57 (1933 2033 1943 1921 1945 1835 1948 1988) | 1.004      | 1.024 1.005 0.981 1.006     |
+ 
+ No cost beyond the paired noise: -0.3 % [CI-Chromium] and +0.4 % [CI-WebKit], with pairs spread ±2 %. The -6 % / -3 %
+ below came from different runners. Nothing was changed after this measure.
+@@ -104,20 +143,20 @@ below came from different runners. Nothing was changed after this measure.
+ Cost of the safe-point check (7zzs 25.01 `b 1 -mmt1 -md18` Tot rating, higher = better). [node] paired runs on the same
+ container, before (#1059 head) and after alternating, 5 pairs per set, single shared host:
+ 
+-| set | before mean | after mean | after / before |
+-| --- | --- | --- | --- |
+-| 1 (before first) | 1820 (1864 1825 1727 1814 1870) | 1790 (1866 1796 1726 1768 1795) | 0.98 |
+-| 2 (after first) | 1861 (1888 1842 1862 1840 1875) | 1811 (1848 1835 1713 1840 1817) | 0.97 |
+-| 3 (flags read from a local, final code) | 1817 (1855 1866 1806 1786 1773) | 1820 (1833 1827 1838 1811 1789) | 1.00 |
++| set                                     | before mean                     | after mean                      | after / before |
++| --------------------------------------- | ------------------------------- | ------------------------------- | -------------- |
++| 1 (before first)                        | 1820 (1864 1825 1727 1814 1870) | 1790 (1866 1796 1726 1768 1795) | 0.98           |
++| 2 (after first)                         | 1861 (1888 1842 1862 1840 1875) | 1811 (1848 1835 1713 1840 1817) | 0.97           |
++| 3 (flags read from a local, final code) | 1817 (1855 1866 1806 1786 1773) | 1820 (1833 1827 1838 1811 1789) | 1.00           |
+ 
+ Set 3 is the code in this PR (the check reads `m.sigF` once per run instead of at every exit): no cost seen beyond the
+-noise (spread within a set ~5 %). 
++noise (spread within a set ~5 %).
+ CI single runs (different runners, so x86run is also given over qemu on the same runner; higher = better):
+ 
+-| | #1059 head f560c72, run 52231122236 | this PR f063370, run 52243564681 |
+-| --- | --- | --- |
+-| [CI-Chromium] 7zzs b rating x86run / qemu | 1729 / 278 = 6.2x | 1199 / 206 = 5.8x |
+-| [CI-WebKit] 7zzs b rating x86run / qemu | 1154 / 220 = 5.2x | 979 / 193 = 5.1x |
++|                                           | #1059 head f560c72, run 52231122236 | this PR f063370, run 52243564681 |
++| ----------------------------------------- | ----------------------------------- | -------------------------------- |
++| [CI-Chromium] 7zzs b rating x86run / qemu | 1729 / 278 = 6.2x                   | 1199 / 206 = 5.8x                |
++| [CI-WebKit] 7zzs b rating x86run / qemu   | 1154 / 220 = 5.2x                   | 979 / 193 = 5.1x                 |
+ 
+ The runners of this PR's run were slower (qemu -26 % / -12 %); over qemu x86run is -6 % [CI-Chromium] and -3 % [CI-WebKit],
+ one run each, within what one runner to the next gives.
+@@ -125,11 +164,11 @@ one run each, within what one runner to the next gives.
+ [container-Chromium] 3 pairs of the CI test itself (`x86jit/m3-7zip.mjs`, same 7zzs, same container, one after the other;
+ x86run rating, qemu rating):
+ 
+-| pair | order | before (#1059 head) | after (this PR) | after / before |
+-| --- | --- | --- | --- | --- |
+-| 1 | before first | 1775 (qemu 237) | 1407 (qemu 256) | 0.79 |
+-| 2 | before first | 1550 (qemu 265) | 1529 (qemu 238) | 0.99 |
+-| 3 | after first | 1267 (qemu 208) | 1236 (qemu 185) | 0.98 |
++| pair | order        | before (#1059 head) | after (this PR) | after / before |
++| ---- | ------------ | ------------------- | --------------- | -------------- |
++| 1    | before first | 1775 (qemu 237)     | 1407 (qemu 256) | 0.79           |
++| 2    | before first | 1550 (qemu 265)     | 1529 (qemu 238) | 0.99           |
++| 3    | after first  | 1267 (qemu 208)     | 1236 (qemu 185) | 0.98           |
+ 
+ Pairs 2 and 3 agree with [node] (about -1 % to -2 %); pair 1 is -21 % with qemu itself moving 12 % between the two runs of
+ pair 2 and 3. The shared container is too noisy to prove a cost below a few percent; no cost of the size of pair 1 shows in
+@@ -138,7 +177,6 @@ pair 2 and 3. The shared container is too noisy to prove a cost below a few perc
+ `callcost` (ns per call, lower = better): getpid answered by x86jit 8500 [container-Chromium] / 11500 [container-WebKit];
+ fcntl through the stub ~102000-118500 (single runs, shared host).
+ 
+-
+ ## Left for later
+ 
+ - SIGSEGV/SIGBUS on PROT_NONE and guard pages: x86jit's window has no page protection (`mprotect` changes nothing),
+diff --git a/index.html b/index.html
+index 6c210cf1..d2849ed7 100644
+--- a/index.html
++++ b/index.html
+@@ -435,7 +435,7 @@
+ <script src="app/store.js?v=2"></script>
+ <script src="app/mounts.js?v=3"></script>
+ <script src="app/mount-changes.js?v=3"></script>
+-<script src="app.js?v=583"></script>
++<script src="app.js?v=584"></script>
+ <script src="monitor.js?v=17"></script>
+ </body>
+ </html>
+diff --git a/overlay.tar b/overlay.tar
+index ccdce309ff8a991f68a302695e52ffcd4901c9d8..936c8ccc7188427aa6a470b61021498558bb3f4b 100644
+GIT binary patch
+delta 8472
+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
+
+delta 7406
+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
+Y1&Vp1W?s|9YNEy?cm&J86yCS|KMK=mcmMzZ
+
+diff --git a/overlay/usr/lib/inksoc/inkwasi b/overlay/usr/lib/inksoc/inkwasi
+index 2284b35f0a27794af00532fecad7fe96b50e3f22..47f482c191be2793f68e2e95dd696e24afff94bc 100755
+GIT binary patch
+delta 5263
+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
+C2Qj+<
+
+delta 3100
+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
+XJ~p#<1vOW)!gcHD&Puj>UEY5HV%;?L
+
+diff --git a/overlay/usr/local/bin/x86run b/overlay/usr/local/bin/x86run
+deleted file mode 100755
+index 402fd69c..00000000
+--- a/overlay/usr/local/bin/x86run
++++ /dev/null
+@@ -1,18 +0,0 @@
+-#!/bin/sh
+-# x86run PROG [ARGS...]: run a static x86-64 Linux program on x86jit (InkShell's own x86-64 -> WebAssembly JIT, item
+-# X86-M3) instead of qemu-x86_64, which stays the default for x86 files. Early: static ELFs, no fork/threads/signals.
+-# How: the bridge's guest stub (/usr/lib/inksoc/inkwasi) sends the file to the page, which sees an ELF and runs it in
+-# x86-worker.js; the program's file, pipe and terminal calls are made by the stub, so they are this Linux's.
+-case $1 in
+-  '') echo "usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64)" >&2; exit 2 ;;
+-  -h|--help) echo "usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64)"; exit 0 ;;
+-esac
+-p=$1
+-case $p in */*) ;; *) p=$(command -v -- "$p") || { echo "x86run: $1: not found" >&2; exit 127; } ;; esac
+-[ -f "$p" ] || { echo "x86run: $1: no such file" >&2; exit 127; }
+-# D547 X86-RELPATH: the program's absolute path, as the kernel gives /proc/self/exe (glibc's $ORIGIN asserts it starts with /);
+-# argv[0] (and AT_EXECFN) stay as typed
+-# (the guest's realpath takes no --: a path starting with - gets ./ first)
+-case $p in -*) p=./$p ;; esac
+-p=$(realpath "$p") || exit 127
+-exec /usr/lib/inksoc/inkwasi "$p" "$@"
+diff --git a/overlay/usr/local/bin/x86run b/overlay/usr/local/bin/x86run
+new file mode 120000
+index 00000000..45c79a92
+--- /dev/null
++++ b/overlay/usr/local/bin/x86run
+@@ -0,0 +1 @@
++../../lib/inksoc/inkwasi
+\ No newline at end of file
+diff --git a/overlay/usr/local/sbin/inksoc-uk-setup b/overlay/usr/local/sbin/inksoc-uk-setup
+index 7748d725..7015d2eb 100755
+--- a/overlay/usr/local/sbin/inksoc-uk-setup
++++ b/overlay/usr/local/sbin/inksoc-uk-setup
+@@ -19,13 +19,14 @@ if [ -n "$D" ]; then
+     cmp -s "$D/etc/profile.d/$f" "/etc/profile.d/$f" || { cp "$D/etc/profile.d/$f" "/etc/profile.d/$f" && : > /run/inksoc-profile-new; }
+   done
+   # one list: each command is copied and made executable (a name missing here is not installed in the guest)
+-  for f in zink apk pip pip3 x86run x86setup steamsetup steamcmd inkupdate openssl inkvideo bench xbench realbench inkmenu memtest roomtest inkcheck dl js wget inksh open get pbcopy pbpaste say caffeinate md5 shasum sw_vers ditto brew softwareupdate mdfind sips textutil afplay networkQuality defaults plutil xattr pmset ping diskutil networksetup qlmanage osascript screencapture man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
++  for f in zink apk pip pip3 x86setup steamsetup steamcmd inkupdate openssl inkvideo bench xbench realbench inkmenu memtest roomtest inkcheck dl js wget inksh open get pbcopy pbpaste say caffeinate md5 shasum sw_vers ditto brew softwareupdate mdfind sips textutil afplay networkQuality defaults plutil xattr pmset ping diskutil networksetup qlmanage osascript screencapture man inksoc-help; do cp "$D/usr/local/bin/$f" /usr/local/bin/ && chmod 755 "/usr/local/bin/$f"; done
+   cp "$D/usr/local/libexec/clang-driver" "$D/usr/local/libexec/inksoc-tls" "$D/usr/local/libexec/inkvideo-webcodecs" "$D/usr/local/libexec/inksoc-curl-first" "$D/usr/local/libexec/inksoc-first-use" /usr/local/libexec/
+   cp "$D/usr/local/libexec/inksoc-net" /usr/local/libexec/; cp "$D/usr/local/sbin/inksoc-net" /usr/local/sbin/
+   cp "$D/usr/local/sbin/python3" "$D/usr/local/sbin/python" "$D/usr/local/sbin/inksoc-preinstall" "$D/usr/local/sbin/inksoc-tool-links" "$D/usr/local/sbin/ffmpeg" /usr/local/sbin/ # PY-AUTO, PREINSTALL, TOOLS-DEFAULT, WEBCODECS-VIDEO
+   chmod 755 /usr/local/libexec/inksoc-net /usr/local/sbin/inksoc-net /usr/local/sbin/python3 /usr/local/sbin/python /usr/local/sbin/inksoc-preinstall /usr/local/sbin/inksoc-tool-links /usr/local/sbin/ffmpeg
+   cp "$D/usr/local/sbin/inksoc-uk-setup" /usr/local/sbin/
+   cp "$D/usr/lib/inksoc/inkwasi" /usr/lib/inksoc/inkwasi
++  ln -sfn /usr/lib/inksoc/inkwasi /usr/local/bin/x86run # X86RUN-EXEC: the stub is x86run (a signal to its pid reaches the x86 program)
+   cp "$D/usr/lib/inksoc/inkfast" /usr/lib/inksoc/inkfast && chmod 755 /usr/lib/inksoc/inkfast # FAST-DISPATCH
+   cp "$D/usr/lib/inksoc/dash.wasm" /usr/lib/inksoc/dash.wasm # item SH-DEFAULT: dash, shipped here so /bin/sh needs no network
+   cmp -s "$D/usr/lib/inksoc/libkwfast.so" /usr/lib/inksoc/libkwfast.so || cp "$D/usr/lib/inksoc/libkwfast.so" /usr/lib/inksoc/libkwfast.so # VK-MEMCMP (profile LD_PRELOAD)
+diff --git a/tools/inkwasi/inkwasi.c b/tools/inkwasi/inkwasi.c
+index bb24b229..e2d0f452 100644
+--- a/tools/inkwasi/inkwasi.c
++++ b/tools/inkwasi/inkwasi.c
+@@ -505,13 +505,78 @@ static __attribute__((noreturn)) void serve(void)
+   }
+ }
+ 
++/* X86RUN-EXEC: /usr/local/bin/x86run is a link to this program, so the pid a shell sees for `x86run PROG` is the one that serves
++ * the x86 program and a signal sent to it (timeout, kill $!) reaches that program, as after a real exec on Linux. Until then
++ * x86run was a shell script whose last `exec` the WebAssembly sh runs as spawn + wait: the signal ended only the script.
++ * Same steps as that script: usage, PROG found through $PATH when it has no slash (first regular file, as dash's command -v;
++ * the shell's builtins are not looked at), "not found" / "no such file" with status 127, the program's real path (as the
++ * kernel gives /proc/self/exe, D547 X86-RELPATH) as the file and argv[0] as typed. Returns the path; 0 = no PROG to run. */
++static const char x86_usage[] = "usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64)\n";
++static int isreg(const char *p)
++{
++  u8 st[128]; u32 mode;
++  if (S4(A_FSTATAT, -100, p, st, 0) < 0) return 0;
++  mcpy(&mode, st + 16, 4);
++  return (mode & 0170000) == 0100000;
++}
++static void say3(const char *a, const char *b, const char *c) { say(a); say(b); say(c); }
++static const char *x86run_path(int argc, char **argv, char **envp)
++{
++  static char found[4096 + 256], real[4096];
++  if (argc < 2 || !argv[1][0]) { say(x86_usage); die(2); }
++  const char *n = argv[1], *p = n;
++  if ((n[0] == '-' && n[1] == 'h' && !n[2]) || (n[0] == '-' && n[1] == '-' && n[2] == 'h' && n[3] == 'e' && n[4] == 'l' && n[5] == 'p' && !n[6])) {
++    S3(A_WRITE, 1, x86_usage, sizeof x86_usage - 1); die(0);
++  }
++  int slash = 0; for (const char *q = n; *q; q++) if (*q == '/') slash = 1;
++  if (!slash) {
++    const char *path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"; /* dash's when PATH is unset */
++    for (char **e = envp; *e; e++) if ((*e)[0] == 'P' && (*e)[1] == 'A' && (*e)[2] == 'T' && (*e)[3] == 'H' && (*e)[4] == '=') { path = *e + 5; break; }
++    p = 0;
++    for (const char *d = path;;) {
++      const char *end = d; while (*end && *end != ':') end++;
++      u64 dl = (u64)(end - d), nl = slen(n);
++      if (dl + nl + 2 <= sizeof found) {
++        mcpy(found, d, dl); u64 k = dl;
++        if (dl) found[k++] = '/'; /* an empty entry is the current folder, as in dash */
++        mcpy(found + k, n, nl + 1);
++        if (isreg(found)) { p = found; break; }
++      }
++      if (!*end) break;
++      d = end + 1;
++    }
++    if (!p) { say3("x86run: ", n, ": not found\n"); die(127); }
++  }
++  if (!isreg(p)) { say3("x86run: ", n, ": no such file\n"); die(127); }
++  /* the real path: the kernel's name of the opened file (realpath(3) without libc) */
++  i64 fd = S4(A_OPENAT, -100, p, 0x200000 | 0x80000 /* O_PATH | O_CLOEXEC */, 0), r = -1;
++  if (fd >= 0) {
++    char lk[32] = "/proc/self/fd/"; int i = 14; char dg[12]; int nd = 0; i64 v = fd;
++    do dg[nd++] = (char)('0' + v % 10); while ((v /= 10));
++    while (nd) lk[i++] = dg[--nd];
++    lk[i] = 0;
++    r = S4(A_READLINKAT, -100, lk, real, sizeof real - 1);
++    S1(A_CLOSE, fd);
++  }
++  if (r <= 0 || real[0] != '/') { say3("x86run: ", n, ": cannot get its real path\n"); die(127); }
++  real[r] = 0;
++  return real;
++}
++
+ __attribute__((used)) void cmain(i64 *sp)
+ {
+   int argc = (int)sp[0];
+   char **argv = (char **)(sp + 1), **envp = argv + argc + 1;
+-  /* flag P: [this, file, the caller's argv[0], argv[1]...] */
+-  if (argc < 3) { say("inkwasi: run by binfmt_misc (flag P) only\n"); die(126); }
+-  const char *file = argv[1], *a0 = argv[2];
++  const char *file, *a0, *base = argv[0];
++  for (const char *q = argv[0]; *q; q++) if (*q == '/') base = q + 1;
++  int first; /* argv index of the program's argv[1] */
++  if (base[0] == 'x' && base[1] == '8' && base[2] == '6' && base[3] == 'r' && base[4] == 'u' && base[5] == 'n' && !base[6]) {
++    file = x86run_path(argc, argv, envp); a0 = argv[1]; first = 2;
++  } else {
++    /* flag P: [this, file, the caller's argv[0], argv[1]...] */
++    if (argc < 3) { say("inkwasi: run by binfmt_misc (flag P) only\n"); die(126); }
++    file = argv[1]; a0 = argv[2]; first = 3;
++  }
+   int slash = 0; for (const char *p = a0; *p; p++) if (*p == '/') slash = 1;
+   if (!slash) a0 = file; /* found through $PATH: the path exec ran (a link's own name), as kwwasi does */
+   i64 fd = S4(A_OPENAT, -100, file, 0x80000, 0);
+@@ -546,7 +611,7 @@ __attribute__((used)) void cmain(i64 *sp)
+ #define ADD(s) do { u64 l_ = slen(s) + 1; if (n + l_ + 1 > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); } mcpy(buf + n, s, l_); n += l_; } while (0)
+   ADD(file); ADD(a0);
+   u64 empty = 0;
+-  for (int i = 3; i < argc; i++) { ADD(argv[i]); if (!argv[i][0]) empty++; }
++  for (int i = first; i < argc; i++) { ADD(argv[i]); if (!argv[i][0]) empty++; }
+   buf[n++] = 0;
+   for (char **e = envp; *e; e++) {
+     if (!**e) continue; /* not a variable; it would look like an empty argument's \0 at the end */
+diff --git a/uk-programs.js b/uk-programs.js
+index 4761885d..37d13bcd 100644
+--- a/uk-programs.js
++++ b/uk-programs.js
+@@ -2,7 +2,7 @@
+    their modules on this site, and runs the Store. */
+ import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=9';
+ 
+-const OVERLAY = new URL('overlay.tar?v=218', location.href).href;
++const OVERLAY = new URL('overlay.tar?v=219', location.href).href;
+ const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
+ 
+ /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
+diff --git a/unkernel.js b/unkernel.js
+index f60fa939..fa243319 100644
+--- a/unkernel.js
++++ b/unkernel.js
+@@ -34,7 +34,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=12';
+ import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=17';
+ import { findDistro, bootKernel } from './uk-kernel.js?v=18';
+ import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=10';
+-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=61';
++import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=62';
+ import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
+ import { dropOldSession } from './uk-session.js?v=11';
+ 
+diff --git a/x86jit/tests/procipc-page.mjs b/x86jit/tests/procipc-page.mjs
+index 87ad0cf1..7b51c756 100644
+--- a/x86jit/tests/procipc-page.mjs
++++ b/x86jit/tests/procipc-page.mjs
+@@ -222,11 +222,60 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run'))
+ // (its child ended by SIGTERM: the status the parent's wait4 sees). Output lines are compared; for `timeout` only its exit
+ // status (rc=143) and that it ends within 3 s: the shell's "Terminated" line does not come after the x86 timeout (a known
+ // difference, docs/briefs/X86-BRIDGE-SIG.md), and it is printed, not hidden. `timeout` runs its x86 child through the stub
+-// itself (what x86run ends in); the row "timeout via x86run" (the script) is printed but not gated: x86run is a script run by
+-// the WebAssembly sh, whose `exec` is a spawn + wait, so a signal to that pid ends the script and the x86 program goes on as
+-// an orphan (5 s here, the pipe open until then). Known gap, not of this item (docs/briefs/X86-BRIDGE-SIG.md).
+-const sigReal = [];
++// itself; the x86run rows send the signal to the pid of x86run (timeout, kill $!). X86RUN-EXEC: x86run is the stub itself
++// (it was a script whose `exec` the WebAssembly sh ran as spawn + wait, so the signal ended the script and the x86 program
++// went on as an orphan); every row is gated, the kill rows with "LEFT" when a process of the program is still there.
++const sigReal = [],
++  startMs = [];
++let feOut = '',
++  feOk = true;
+ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run')) {
++  // X86RUN-EXEC: x86run's start, measured in the guest before the signal rows (a program they leave
++  // behind cannot slow it; no terminal round trip; /proc/uptime, busybox date has no %N):
++  // 20 x `x86run busybox true` in a row
++  for (let i = 0; i < 2; i++) {
++    const o = await sh(
++      'cd /tmp && a=$(cut -d" " -f1 /proc/uptime); for i in $(seq 20); do x86run /tmp/busybox true; done; ' +
++        'echo START=$(awk -v a=$a \'{ printf "%d", ($1 - a) * 1000 / 20 }\' /proc/uptime)',
++      120000,
++    );
++    startMs.push(+(o?.match(/START=(\d+)/)?.[1] ?? NaN));
++  }
++  console.log(`x86run start (x86run /tmp/busybox true, mean of 20, two sets): ${startMs.join(' ')} ms`);
++  // X86RUN-EXEC: x86run's own answers, as the script gave them (usage, --help, a name found through $PATH, a relative path,
++  // not found, no such file): output lines and exit codes
++  {
++    const o = await sh(
++      '(cd /tmp && x86run; echo rc=$?; x86run ""; echo rc=$?; x86run -h; echo rc=$?; x86run --help | wc -l; ' +
++        'PATH=/tmp:$PATH x86run busybox echo found; echo rc=$?; x86run ./busybox sh -c \'echo "$0"; exit 5\'; echo rc=$?; ' +
++        'x86run no-such-x86; echo rc=$?; x86run ./no-such-x86; echo rc=$?; x86run /tmp; echo rc=$?) 2>&1 | sed "s/^/FE /"',
++      120000,
++    );
++    feOut = [...(o || '').matchAll(/^FE (.*)$/gm)].map((x) => x[1].trim()).join(' / ');
++    const u = 'usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64)';
++    feOk =
++      feOut ===
++      [
++        u,
++        'rc=2',
++        u,
++        'rc=2',
++        u,
++        'rc=0',
++        '1',
++        'found',
++        'rc=0',
++        'sh',
++        'rc=5',
++        'x86run: no-such-x86: not found',
++        'rc=127',
++        'x86run: ./no-such-x86: no such file',
++        'rc=127',
++        'x86run: /tmp: no such file',
++        'rc=127',
++      ].join(' / ');
++    console.log(`x86run answers: ${feOk ? 'OK' : 'FAIL'} ${feOut}`);
++  }
+   const cmds = [
+     ['trap self', (B) => `${B} sh -c 'trap "echo GOT-USR1" USR1; kill -USR1 $$; echo after'`],
+     [
+@@ -240,6 +289,24 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run'))
+       (o) => o.replace(/^Terminated \/ /, ''),
+     ],
+     ['timeout via x86run', (B) => `${B} timeout 1 ${B} sleep 5; echo rc=$?`, (o) => o.replace(/^Terminated \/ /, '')],
++    // X86RUN-EXEC: a signal sent to the pid of x86run itself (the guest's own timeout and kill, as a user types them), and
++    // whether the program is still there after it ("sleep 5" in a process name: the orphan of the old x86run script)
++    ['timeout -s INT via x86run', (B) => `timeout -s INT 1 ${B} sleep 5; echo rc=$?`],
++    // (no INT row with `&`: a background job of a shell without job control starts with SIGINT ignored, natively too; the
++    // timeout -s INT row sends it instead)
++    ...['TERM', 'HUP', 'KILL'].map((s) => [
++      `kill -${s} $! (x86run &)`,
++      (B) =>
++        `${B} sleep 5 & p=$!; sleep 1; kill -${s} $p; wait $p; echo rc=$?; ` +
++        'pgrep -f "sleep 5" > /dev/null && echo LEFT || echo GONE',
++      (o) => o.replace(/^(Terminated|Hangup|Killed)[^/]* \/ /, ''),
++    ]),
++    [
++      'kill -USR1 $! caught (x86run &)',
++      (B) =>
++        `${B} sh -c 'trap "echo GOT-USR1; exit 4" USR1; while :; do sleep 0.2; done' & p=$!; sleep 1; kill -USR1 $p; ` +
++        'wait $p; echo rc=$?',
++    ],
+   ];
+   for (const [name, c, key = (o) => o] of cmds) {
+     const row = [name];
+@@ -249,12 +316,12 @@ if (process.env.X86_BB && (!process.env.ONLY || process.env.ONLY === 'x86run'))
+       const lines = [...(o || '').matchAll(/^SIG (.*)$/gm)].map((x) => x[1].trim()).filter((l) => !/END/.test(l));
+       row.push(lines.join(' / ') || 'none', Date.now() - t0);
+     }
+-    row.push(key(row[1]) === key(row[3]) && row[1] !== 'none' && (!/timeout/.test(name) || row[4] < 3000));
++    row.push(key(row[1]) === key(row[3]) && row[1] !== 'none' && (!/timeout|kill/.test(name) || row[4] < 3000));
+     sigReal.push(row);
+     console.log(`signals ${name.padEnd(20)} native: ${row[1]} (${row[2]} ms) | x86run: ${row[3]} (${row[4]} ms)`);
+   }
+ }
+-const sigRealOk = sigReal.every((r) => r[5] || r[0] === 'timeout via x86run');
++const sigRealOk = sigReal.every((r) => r[5]) && feOk;
+ const realOk = real.length > 0 && real.every(([, l]) => l === real[0][1]) && /second-line/.test(real[0]?.[1] || '');
+ // 4 GB wasm32 memories in Workers next to the booted guest: how many, and their RSS before/after touching 55 MB each
+ const mem = [];
+@@ -337,9 +404,10 @@ if (real.length)
+ if (sigReal.length)
+   console.log(
+     `real program (busybox sh trap, timeout): ${sigRealOk ? 'OK' : 'FAIL'} ${sigReal.filter((r) => r[5]).length}/` +
+-      `${sigReal.length} rows match native (output identical: ${sigReal.filter((r) => r[1] === r[3]).length}; ` +
+-      `"timeout via x86run" not gated: known gap of the x86run script)`,
++      `${sigReal.length} rows match native (output identical: ${sigReal.filter((r) => r[1] === r[3]).length})`,
+   );
++if (startMs.length) console.log(`x86run start ms (mean of 20, lower = better): ${startMs.join(' ')}`);
++if (feOut) console.log(`x86run answers (usage, $PATH, 127s): ${feOk ? 'OK' : 'FAIL'}`);
+ if (cost.x86run) console.log(`x86run round trip ns: pipe ${cost.x86run[0]}, socketpair ${cost.x86run[1]}`);
+ const gateBad = gate.filter((t) => !res[t]?.x86run?.ok);
+ if (gate.length)

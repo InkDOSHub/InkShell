@@ -1,0 +1,4 @@
+X86-V2-FLAGS: merge main (a2b6b4d3); only lazy pcmpXstrX flags and compiled leave remain
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Sq8Xj1CvRBMBL7WMU6g3zE

@@ -1,0 +1,139 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m2""-END
+native fork                   OK 6 ms  child exit 42
+x86run fork                   OK 305 ms  child exit 42
+native execve                 OK 7 ms  fork+execve self, exit 7
+x86run execve                 FAIL 281 ms  fork+execve self, exit 126
+native posix_spawn            OK 8 ms  exit 7
+x86run posix_spawn            FAIL 211 ms  exit 126
+native vfork                  OK 9 ms  vfork+execve, exit 7
+x86run vfork                  FAIL 260 ms  vfork+execve, exit 126
+native threads                OK 21 ms  8 threads x 10000 = 80000
+x86run threads                OK 1449 ms  8 threads x 10000 = 80000
+native socketpair_stream      OK 17 ms  4+5 bytes
+x86run socketpair_stream      OK 152 ms  4+5 bytes
+native socketpair_dgram       OK 10 ms  4+5 bytes
+x86run socketpair_dgram       OK 159 ms  4+5 bytes
+native socketpair_seqpacket   OK 8 ms  4+5 bytes
+x86run socketpair_seqpacket   OK 224 ms  4+5 bytes
+native unix_bind_connect      OK 5 ms  server read 5 from forked client (exit 0)
+x86run unix_bind_connect      OK 238 ms  server read 5 from forked client (exit 0)
+native unix_abstract          OK 9 ms  recv 3
+x86run unix_abstract          OK 89 ms  recv 3
+native scm_rights             OK 10 ms  pipe fd passed to a forked child: read 7, child exit 0
+x86run scm_rights             OK 242 ms  pipe fd passed to a forked child: read 7, child exit 0
+native unix_thread_wait       OK 111 ms  thread accept+recv got 4
+x86run unix_thread_wait       OK 213 ms  thread accept+recv got 4
+native unix_names_opts        OK 6 ms  getsockname 1, recvfrom sender 1, SO_TYPE 2, SO_SNDBUF 131072
+x86run unix_names_opts        OK 182 ms  getsockname 1, recvfrom sender 1, SO_TYPE 2, SO_SNDBUF 131072
+native kill_handler           OK 5 ms  handler got 10
+x86run kill_handler           OK 157 ms  handler got 10
+native sigchld                OK 9 ms  handler got 17
+x86run sigchld                OK 270 ms  handler got 17
+native kill_child             OK 106 ms  child ended by signal 15
+x86run kill_child             OK 204 ms  child ended by signal 15
+native tgkill_thread          OK 17 ms  pthread_kill=0 handler ran in target thread: yes
+x86run tgkill_thread          OK 132 ms  pthread_kill=0 handler ran in target thread: yes
+native pid_real               OK 4 ms  getpid 26215 /proc/self 26215; child: getppid 26215, getpid = /proc/self yes
+x86run pid_real               OK 215 ms  getpid 711 /proc/self 711; child: getppid 711, getpid = /proc/self yes
+native default_action         OK 7 ms  kill self: signal 10, raise: signal 12
+x86run default_action         OK 234 ms  kill self: signal 10, raise: signal 12
+native sigmask_pending        OK 7 ms  held while blocked yes, sigpending 1, ran at unblock yes
+x86run sigmask_pending        OK 125 ms  held while blocked yes, sigpending 1, ran at unblock yes
+native async_compute          OK 1007 ms  SIGALRM (alarm 1 s) ran its handler inside a loop without system calls: yes
+x86run async_compute          OK 1121 ms  SIGALRM (alarm 1 s) ran its handler inside a loop without system calls: yes
+native eintr_read             OK 1006 ms  read = -1 errno 4 (EINTR 4), handler ran
+x86run eintr_read             OK 1152 ms  read = -1 errno 4 (EINTR 4), handler ran
+native sa_restart_read        OK 2024 ms  read = 1 'x', handler ran
+x86run sa_restart_read        OK 2213 ms  read = 1 'x', handler ran
+native sigchld_siginfo        OK 7 ms  si_pid = child, si_code 1, si_status 5
+x86run sigchld_siginfo        OK 176 ms  si_pid = child, si_code 1, si_status 5
+native sigtimedwait           OK 206 ms  empty: -1 errno 11; after kill: 12, si_pid = self
+x86run sigtimedwait           OK 314 ms  empty: -1 errno 11; after kill: 12, si_pid = self
+native sigsegv_handler        OK 6 ms  fault caught as signal 11
+x86run sigsegv_handler        FAIL 156 ms  write to PROT_NONE did not fault
+native mapshared_anon_fork    OK 6 ms  parent sees 1234 after child wrote 1234
+x86run mapshared_anon_fork    FAIL 203 ms  parent sees 1 after child wrote 1234
+native memfd_two_maps         OK 5 ms  second map sees 77, pread sees 77
+x86run memfd_two_maps         FAIL 159 ms  memfd_create: Function not implemented
+native memfd_scm_shared       OK 6 ms  parent map sees 4321 (child exit 0)
+x86run memfd_scm_shared       FAIL 157 ms  memfd_create: Function not implemented
+native shm_open               OK 6 ms  parent sees 555
+x86run shm_open               FAIL 136 ms  mmap: No such device
+native eventfd_epoll          OK 6 ms  empty 0, ready 1, value 3
+x86run eventfd_epoll          FAIL 168 ms  eventfd: Function not implemented
+native fixed_maps             OK 6 ms  0x7ffe0000 -> 0x7ffe0000, 1 GB reserve at 4 GB -> 0x100000000
+x86run fixed_maps             FAIL 154 ms  0x7ffe0000 -> 0xffffffffffffffff, 1 GB reserve at 4 GB -> 0xffffffffffffffff
+
+| test | native | x86run |
+|---|---|---|
+| fork | OK (6 ms)  | OK (305 ms)  |
+| execve | OK (7 ms)  | FAIL (281 ms) fork+execve self, exit 126 |
+| posix_spawn | OK (8 ms)  | FAIL (211 ms) exit 126 |
+| vfork | OK (9 ms)  | FAIL (260 ms) vfork+execve, exit 126 |
+| threads | OK (21 ms)  | OK (1449 ms)  |
+| socketpair_stream | OK (17 ms)  | OK (152 ms)  |
+| socketpair_dgram | OK (10 ms)  | OK (159 ms)  |
+| socketpair_seqpacket | OK (8 ms)  | OK (224 ms)  |
+| unix_bind_connect | OK (5 ms)  | OK (238 ms)  |
+| unix_abstract | OK (9 ms)  | OK (89 ms)  |
+| scm_rights | OK (10 ms)  | OK (242 ms)  |
+| unix_thread_wait | OK (111 ms)  | OK (213 ms)  |
+| unix_names_opts | OK (6 ms)  | OK (182 ms)  |
+| kill_handler | OK (5 ms)  | OK (157 ms)  |
+| sigchld | OK (9 ms)  | OK (270 ms)  |
+| kill_child | OK (106 ms)  | OK (204 ms)  |
+| tgkill_thread | OK (17 ms)  | OK (132 ms)  |
+| pid_real | OK (4 ms)  | OK (215 ms)  |
+| default_action | OK (7 ms)  | OK (234 ms)  |
+| sigmask_pending | OK (7 ms)  | OK (125 ms)  |
+| async_compute | OK (1007 ms)  | OK (1121 ms)  |
+| eintr_read | OK (1006 ms)  | OK (1152 ms)  |
+| sa_restart_read | OK (2024 ms)  | OK (2213 ms)  |
+| sigchld_siginfo | OK (7 ms)  | OK (176 ms)  |
+| sigtimedwait | OK (206 ms)  | OK (314 ms)  |
+| sigsegv_handler | OK (6 ms)  | FAIL (156 ms) write to PROT_NONE did not fault |
+| mapshared_anon_fork | OK (6 ms)  | FAIL (203 ms) parent sees 1 after child wrote 1234 |
+| memfd_two_maps | OK (5 ms)  | FAIL (159 ms) memfd_create: Function not implemented |
+| memfd_scm_shared | OK (6 ms)  | FAIL (157 ms) memfd_create: Function not implemented |
+| shm_open | OK (6 ms)  | FAIL (136 ms) mmap: No such device |
+| eventfd_epoll | OK (6 ms)  | FAIL (168 ms) eventfd: Function not implemented |
+| fixed_maps | OK (6 ms)  | FAIL (154 ms) 0x7ffe0000 -> 0xffffffffffffffff, 1 GB reserve at 4 GB -> 0xffffffffffffffff |
+
+ns per call, mean of N calls (lower = better)
+| path | N | getpid | fcntl(F_GETFD) |
+|---|---|---|---|
+| native | 200000 | 82 | 88 |
+| x86run | 2000 | 22500 | 214999 |
+
+ns per round trip, mean of N (lower = better)
+| path | N | pipe | socketpair |
+|---|---|---|---|
+| native | 200000 | 256 | 407 |
+| x86run | 1000 | 507999 | 432000 |
+
+/dev/log before:  /tmp ⇒ ls -l /dev/log 2>&1; pidof syslogd; echo PRE; echo m38""-END ls: /dev/log: No such file or directory PRE m38-END /tmp ⇒ 
+native syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + x86run logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+native syslogd + x86run logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+signals trap self            native: GOT-USR1 / after (39 ms) | x86run: GOT-USR1 / after (261 ms)
+signals trap while sleeping  native: GOT-TERM / rc=3 (1052 ms) | x86run: GOT-TERM / rc=3 (1715 ms)
+signals timeout              native: Terminated / rc=143 (1048 ms) | x86run: Terminated / rc=143 (1129 ms)
+signals timeout via x86run   native: Terminated / rc=143 (1027 ms) | x86run: Terminated / rc=143 (1145 ms)
+signals timeout -s INT via x86run native: rc=130 (1020 ms) | x86run: rc=130 (1020 ms)
+signals kill -TERM $! (x86run &) native: Terminated / rc=143 / GONE (1037 ms) | x86run: rc=143 / GONE (1047 ms)
+signals kill -HUP $! (x86run &) native: Hangup / rc=129 / GONE (1026 ms) | x86run: Hangup / rc=129 / GONE (1037 ms)
+signals kill -KILL $! (x86run &) native: Killed / rc=137 / GONE (1025 ms) | x86run: rc=137 / GONE (1059 ms)
+signals kill -USR1 $! caught (x86run &) native: GOT-USR1 / rc=4 (1055 ms) | x86run: GOT-USR1 / rc=4 (1126 ms)
+x86run start (x86run /tmp/busybox true, mean of 20, two sets): 82 81 ms
+
+=== SUMMARY ===
+native: 32/32 OK
+x86run: 22/32 OK
+browser: webkit 26.6
+real program (busybox syslogd + logger over /dev/log): OK user.notice inktest: hello-unix / local3.err inktest: second-line
+real program (busybox sh trap, timeout): OK 9/9 rows match native (output identical: 7)
+x86run start ms (mean of 20, lower = better): 82 81
+x86run round trip ns: pipe 507999, socketpair 432000
+gate (x86run): 20/20 OK
+RESULT OK (OK = the native reference passed every test, every GATE row passed under x86run and the real program matched)

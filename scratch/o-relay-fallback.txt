@@ -1,0 +1,99 @@
+OK   12 at once, anura refuses its first WebSocket: 12 of 12 answered, 3 WebSockets opened (anura 2, mercurywork 1; 12 and at most 3 wanted: mercurywork 1, anura 1 + at most 1 retry)
+OK   12 more: 12 of 12 answered, 1 new WebSocket (1 wanted: anura again), 0 new connect() (0 wanted)
+OK   once anura is open, the next stream takes it (https://anura.pro/)
+OK   session closed: the WebSocket to the public relay is closed too
+OK   one public relay refuses always: the other one answers (server hello)
+OK   both refuse always: one CLOSE 0x42 after 10.5 s, 10 WebSockets tried (at most 16)
+OK   a host that nobody reaches: CLOSE 0x42 after 409 ms (under 1500 wanted)
+OK   closed before the first byte: sent again in order (one,two,one,two), answered
+OK   one public relay says "too many" (0x49): 5 of 5 answered by the other
+OK   mercurywork says "too many" for 9 s and anura refuses: 5 of 5 answered after 10.7 s
+OK   closed after the first byte: never sent again (server got it 1 time), CLOSE 0x3
+OK   plain HTTP POST closed without an answer: reached the server 1 time (1 wanted)
+OK   plain HTTP GET closed without an answer: sent again, answered
+OK   public relay goes away: the stream with an answer closes (0x3), the one without starts again (server quiet)
+OK   upload of 200 packets, 4 allowed at a time: in order true, 0 sent too early (0 wanted)
+OK   client closes one stream: the public relay is told, the other stream stays
+OK   locks come first: port 25, port 8080, 127.0.0.1 and localhost get 0x48, nothing is forwarded
+OK   a host the Worker can reach never goes through a public relay
+OK   anura opens in 5 s, mercurywork at once: the stream waits for anura (anura.pro, 5013 ms)
+OK   anura refused once, mercurywork open: the next stream still waits for anura (wisp.mercurywork.shop, anura.pro)
+OK   anura refuses: 10 of 10 answered by mercurywork, anura tried 10 (2-16 wanted); 2.5 s after it answers again: anura.pro
+OK   ?legs=1: one leg packet per stream (Cloudflare host 2: 2 = anura; own reach 1: 1 = direct)
+OK   SEC-DNS 127.0.0.1.nip.io:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS 10.0.0.1.sslip.io:443 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS localtest.me:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS nx.example:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS localhost.:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS [::ffff:127.0.0.1]:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS ::ffff:7f00:1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 2130706433:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 0x7f000001:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 0177.0.0.1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 0x7f.1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 8.8.8.8:8080 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 127。0。0。1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS １２７.０.０.１:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS ⓛocalhost:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS evil.com@127.0.0.1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS mixed.example:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS cname.example:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS a public name still connects (own.example: own hello)
+OK   SEC-DNS rebinding rebind.example stream 1: Cloudflare connect got 93.184.216.35 (93.184.216.35 wanted, never the name)
+OK   SEC-DNS rebinding rebind.example stream 2: Cloudflare connect got 93.184.216.35 (93.184.216.35 wanted, never the name)
+OK   SEC-DNS rebinding rebind-cf.example stream 1: public relay got 104.16.0.2 (104.16.0.2 wanted, never the name)
+OK   SEC-DNS rebinding rebind-cf.example stream 2: public relay got 104.16.0.2 (104.16.0.2 wanted, never the name)
+OK   token preflight: inkterminal.github.io 204 (204 wanted), evil.example 403 (403 wanted)
+OK   public relays are opened with Origin https://inkterminal.github.io (inkterminal.github.io wanted)
+OK   without ?legs=1 no leg packet (old pages and the engine see only Wisp): 0 sent
+=== SUMMARY ===
+RELAY-FALLBACK: 48 of 48 checks OK (more is better)
+OK   12 at once, anura refuses its first WebSocket: 12 of 12 answered, 3 WebSockets opened (anura 2, mercurywork 1; 12 and at most 3 wanted: mercurywork 1, anura 1 + at most 1 retry)
+OK   12 more: 12 of 12 answered, 1 new WebSocket (1 wanted: anura again), 0 new connect() (0 wanted)
+OK   once anura is open, the next stream takes it (https://anura.pro/)
+OK   session closed: the WebSocket to the public relay is closed too
+OK   one public relay refuses always: the other one answers (server hello)
+OK   both refuse always: one CLOSE 0x42 after 10.5 s, 10 WebSockets tried (at most 16)
+OK   a host that nobody reaches: CLOSE 0x42 after 409 ms (under 1500 wanted)
+OK   closed before the first byte: sent again in order (one,two,one,two), answered
+OK   one public relay says "too many" (0x49): 5 of 5 answered by the other
+OK   mercurywork says "too many" for 9 s and anura refuses: 5 of 5 answered after 10.7 s
+OK   closed after the first byte: never sent again (server got it 1 time), CLOSE 0x3
+OK   plain HTTP POST closed without an answer: reached the server 1 time (1 wanted)
+OK   plain HTTP GET closed without an answer: sent again, answered
+OK   public relay goes away: the stream with an answer closes (0x3), the one without starts again (server quiet)
+OK   upload of 200 packets, 4 allowed at a time: in order true, 0 sent too early (0 wanted)
+OK   client closes one stream: the public relay is told, the other stream stays
+OK   locks come first: port 25, port 8080, 127.0.0.1 and localhost get 0x48, nothing is forwarded
+OK   a host the Worker can reach never goes through a public relay
+OK   anura opens in 5 s, mercurywork at once: the stream waits for anura (anura.pro, 5013 ms)
+OK   anura refused once, mercurywork open: the next stream still waits for anura (wisp.mercurywork.shop, anura.pro)
+OK   anura refuses: 10 of 10 answered by mercurywork, anura tried 10 (2-16 wanted); 2.5 s after it answers again: anura.pro
+OK   ?legs=1: one leg packet per stream (Cloudflare host 2: 2 = anura; own reach 1: 1 = direct)
+OK   SEC-DNS 127.0.0.1.nip.io:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS 10.0.0.1.sslip.io:443 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS localtest.me:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS nx.example:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS localhost.:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS [::ffff:127.0.0.1]:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS ::ffff:7f00:1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 2130706433:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 0x7f000001:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 0177.0.0.1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 0x7f.1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 8.8.8.8:8080 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS 127。0。0。1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS １２７.０.０.１:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS ⓛocalhost:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS evil.com@127.0.0.1:80 refused before any connection: CLOSE 0x48, layer: blockedHost or port lock (the text)
+OK   SEC-DNS mixed.example:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS cname.example:80 refused before any connection: CLOSE 0x48, layer: DoH check (private or no answer)
+OK   SEC-DNS a public name still connects (own.example: own hello)
+OK   SEC-DNS rebinding rebind.example stream 1: Cloudflare connect got 93.184.216.35 (93.184.216.35 wanted, never the name)
+OK   SEC-DNS rebinding rebind.example stream 2: Cloudflare connect got 93.184.216.35 (93.184.216.35 wanted, never the name)
+OK   SEC-DNS rebinding rebind-cf.example stream 1: public relay got 104.16.0.2 (104.16.0.2 wanted, never the name)
+OK   SEC-DNS rebinding rebind-cf.example stream 2: public relay got 104.16.0.2 (104.16.0.2 wanted, never the name)
+OK   token preflight: inkterminal.github.io 204 (204 wanted), evil.example 403 (403 wanted)
+OK   public relays are opened with Origin https://inkterminal.github.io (inkterminal.github.io wanted)
+OK   without ?legs=1 no leg packet (old pages and the engine see only Wisp): 0 sent
+RESULT OK

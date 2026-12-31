@@ -1,0 +1,1208 @@
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 581f1ae5..23ea17ca 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -162,7 +162,8 @@ An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qem
+ - In the Worker, x86jit runs the program in its own memory window (flat mode). `x86jit/remote.mjs` sends the file, pipe, terminal and cwd calls to the stub over the same SharedArrayBuffer channel and wire format as WebAssembly programs (x86-64 numbers; pointers copied through the stub's buffer). So the program's files and terminal are the guest Linux's. Memory, brk/mmap, FS base, clocks and exit stay inside x86jit.
+ - Dynamic ELFs (X86-M4a): the PT_INTERP interpreter (e.g. musl's `ld-musl-x86_64.so.1`) is read through the stub from the user's x86-64 sysroot, `$X86_ROOT` (default `/usr/x86_64-alpine`, then `/`), and `LD_LIBRARY_PATH` points at its `lib` and `usr/lib`. `x86setup [PKG...]` (overlay script, X86-ROOT-SETUP) makes that sysroot in one command: Alpine's x86-64 `musl`, `libgcc`, `libstdc++` and `gcompat` (glibc-built programs) plus any PKG, via `apk --root --arch x86_64 --initdb --no-scripts`, with this Linux's repositories and the `alpine-keys` x86_64 keys; a second run reads apk's installed list and writes nothing; offline it says so and removes a sysroot it started. glibc-built programs (X86-GLIBC): their interpreter `/lib64/ld-linux-x86-64.so.2` is gcompat's loader, a small program that execve's the absolute `/lib/ld-musl-x86_64.so.1`, which from x86run is the guest's aarch64 `/lib`; so `x86-worker.js` does what it does inside the sysroot: `ld-musl-x86_64.so.1` is the interpreter and `lib/libgcompat.so.0` is preloaded (`libc.so.6` and friends link to it), with `/usr/lib/inksoc/x86/libinkglibc.so` (overlay, InkShell's own, source `x86jit/shim/inkglibc.c`, 5 KB, no libc) for what gcompat lacks (`pthread_attr_setaffinity_np`, which 7zz calls); as with the loader's `--preload`, its children get the shell's `LD_PRELOAD` back (`remote.mjs` `envSwap`), so `system()`'s aarch64 `/bin/sh` loads no x86-64 library. The general option (run a missing absolute execve path from the sysroot) is not enough: the loader's `--preload /lib/libgcompat.so.0` and every other absolute open would still name the guest's `/lib`. `x86run` passes the program's real path and `x86-worker.js` makes any relative one absolute, so `readlink /proc/self/exe` is absolute as on Linux (glibc's `$ORIGIN` asserts it; D547 X86-RELPATH); argv[0] and AT_EXECFN stay as typed. Test: `x86jit/x86-setup.mjs` (7zz `i`, also as `./7zz`, and an `a`/`x` round trip are gates). File `mmap` is a private copy (zeroed pages filled by pread through the stub); a shared writable file mapping gets `ENODEV`, because it cannot stay in step with the file from here.
+ - Spawn and exec (X86-M4b): `clone(CLONE_VM|CLONE_VFORK)`/`vfork`, as musl's `posix_spawn` and `system()` use them, run the child in place: its registers are saved, its dup2 (onto 0-2), close and chdir are recorded, and its `execve` becomes one SPAWN-FAST call (nr 1001) in the stub; then the parent goes on with the pid. A plain `execve` replaces the stub with the new program. A real `fork` (X86-M5) copies the memory. `x86jit` (`forkSnapshot`) takes only the used parts of the window plus the 64 KB CPU state. `remote.mjs` forks the stub (nr 57), and the child stub connects again (CHILD). `x86-worker.js` posts the snapshot (transferred) to the page. There `inkwasi-run.js` (`runKid`) starts another x86 Worker from it (`restoreFork`, rax = 0); that Worker's calls go to the child's pid. One program and its forks share a count of live forks, at most 8: past that, `fork` gives `EAGAIN` after waiting up to 200 ms for a place. The page counts a fork out once, at its exit_group or at any other end (its stub killed, or its Worker failed). Each fork is a Worker with its own window: there is no copy-on-write, no signals between machines, and no threads. X86-FORK-POOL: the page keeps one spare x86 Worker with x86jit loaded (`inkwasi-run.js` `x86Worker`/`parkX86`); a fork that ends by itself gives its Worker back as the spare (its decoded code dropped, `resetCaches`), so fork + exit + wait loops start no Worker. A spare holds no window (each run makes its own machine), goes after 30 s unused and on low memory (trim). `window.__uk.inkwasi.fork` sums where the forks' time went.
+-- Needs SharedArrayBuffer (cross-origin isolated page, the default). Not yet: fork, signals, threads, shared writable file mappings. Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
++- Wine memory mode (X86-WINE-PAGE step 4, opt-in, off by default): `X86_MEM=wine x86run PROG` makes `x86-worker.js` build the machine on x86jit's two-area layout (`x86jit/cpu/mem2.mjs`: area L = guest 0x10000-2 GB identity, for Wine's low reserve and KUSER_SHARED_DATA at 0x7ffe0000; area H = guest 8 GB + up to 2 GB for the program, its libraries, `mmap(NULL)` and the stack; a PROT_NONE reserve writes nothing). The wasm memory is 2 GB + H; `X86_WINE_H=MB` (16-2047, default 2047) sizes H. fork copies only the accessible parts of both areas (`os/fork.mjs`), and in this mode an `execve`/`posix_spawn`/`vfork` of an x86-64 ELF stays on x86jit in the same mode (`remote.mjs` turns it into an execve of the stub on that file, as `x86run` does) instead of going to binfmt_misc/qemu. Without `X86_MEM` nothing changes. Test: `x86jit/m3-inkshell.mjs` (WINE-PAGE rows), `x86jit/tests/wine-page.mjs` (Wine itself, local). Brief: `docs/briefs/X86-WINE.md` step 4.
++- Needs SharedArrayBuffer (cross-origin isolated page, the default). Not yet: signals between processes or to other threads, shared writable file mappings, AF_UNIX sockets. (fork and threads work, above.) Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
+ - arm64 glibc programs (STEAMSETUP): Valve's arm64 `steamcmd` runs natively (aarch64), with Ubuntu's arm64 glibc beside musl. `steamsetup` (overlay script) downloads `libc6` 2.39 (pinned sha256), unpacks only `usr/lib/aarch64-linux-gnu` (the `.deb` is read as an ar archive with `tail`/`head`, its `data.tar.zst` through `zstd`) into `/usr/lib/aarch64-linux-gnu` next to Mesa's `dri/`, lists each added file in `.inkshell-libc6` (sha256 first) and links `/lib/ld-linux-aarch64.so.1`; musl never reads these paths. Valve's bootstrapper (pinned sha256) goes into `~/.local/share/steamcmd` (the user's, because steamcmd updates itself there). The `steamcmd` wrapper sets `CPU_MHZ` and `LD_LIBRARY_PATH` and reruns on exit 42 (self-update); it never prints or keeps its arguments. Alpine's `gcompat` cannot run it (`pthread_rwlockattr_setkind_np` missing). Test: `tests/steamsetup.mjs` (page, CI relay, anonymous app 1007); native reference: `tests/steamcmd-arm64/run.sh`.
+ 
+ ### 3.3 The older x86 JIT (InkSoC), frozen
+diff --git a/x86-worker.js b/x86-worker.js
+index 8ba76ba7..011bc775 100644
+--- a/x86-worker.js
++++ b/x86-worker.js
+@@ -7,7 +7,7 @@
+ // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
+ // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
+ // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
+-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=26';
++import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=26';
+ import { remoteBackend } from './x86jit/remote.mjs?v=24';
+ 
+ const node =
+@@ -62,6 +62,16 @@ function info(bytes) {
+   return { path: parts[0], args: parts.slice(1, sep), envs: parts.slice(sep + 1).filter((s) => s) };
+ }
+ 
++// X86-WINE-PAGE: in Wine mode only, one console line per x86 process at its end: the memory it made accessible (its two
++// areas minus what was never made accessible; an upper bound of what it touched), for the step 4 memory numbers
++function wineMem(mach, name) {
++  const w = mach.mem2;
++  if (!w) return;
++  const clean = w.clean.reduce((n, [a, b]) => n + (b - a), 0n);
++  const mb = Number(w.lSize + w.hSize - clean) / 1048576;
++  console.log(`x86run wine-mode: ${name} made ${mb.toFixed(1)} MB accessible`);
++}
++
+ const epoch = () => performance.timeOrigin + performance.now(),
+   loaded = epoch(); // X86-FORK-POOL: this Worker's start + module load = loaded - performance.timeOrigin
+ post('up');
+@@ -133,10 +143,12 @@ onMsg((m) => {
+       fp.restored = epoch();
+       fp.mem = mach.u8.buffer.byteLength;
+       const remote = remoteBackend(sys, m.base, m.size, host);
++      remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
+       mach.remote = remote;
+       mach.mmapFile = remote.mmapFile;
+       fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+       code = mach.exited ?? 134;
++      wineMem(mach, mach.exe + ' (fork)');
+     } catch (e) {
+       say('x86run: ' + ((e && e.message) || e));
+     }
+@@ -150,8 +162,15 @@ onMsg((m) => {
+   }
+   try {
+     const { path, args, envs } = info(m.info);
+-    const mach = makeMachine({});
++    // X86-WINE-PAGE step 4: X86_MEM=wine in the program's environment picks x86jit's Wine memory layout (cpu/mem2.mjs:
++    // two areas in one 4 GB memory, reserve is not commit). Off by default: without it, nothing below changes.
++    // X86_WINE_H=MB (16 .. 2047, default 2047) sizes area H: the memory is 2 GB + H, which the browser counts against its budget.
++    const xm = envs.find((e) => e.startsWith('X86_MEM=')),
++      xh = envs.find((e) => e.startsWith('X86_WINE_H='));
++    if (xm && xm !== 'X86_MEM=wine') throw new Error('X86_MEM: only "wine" is known');
++    const mach = makeMachine({}, xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined) : null);
+     const remote = remoteBackend(sys, m.base, m.size, host);
++    remote.wine = !!xm;
+     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
+     mach.exe = absPath(path, () => remote.cwd());
+     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
+@@ -190,6 +209,7 @@ onMsg((m) => {
+     mach.mmapFile = remote.mmapFile;
+     run(mach, { mode: 'jit', tlb: false });
+     code = mach.exited ?? 134;
++    wineMem(mach, mach.exe);
+   } catch (e) {
+     say('x86run: ' + ((e && e.message) || e));
+     code = 134;
+diff --git a/x86jit/core.mjs b/x86jit/core.mjs
+index 1d976872..ac4f6561 100644
+--- a/x86jit/core.mjs
++++ b/x86jit/core.mjs
+@@ -14,6 +14,7 @@ export { exportFiles } from './os/files.mjs?v=4';
+ export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=5';
+ export { BASE } from './cpu/consts.mjs?v=2';
+ export { makeMachine } from './cpu/machine.mjs?v=3';
++export { wineLayout } from './cpu/mem2.mjs?v=1'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
+ export { loadElf, elfInterp } from './cpu/elf.mjs?v=16';
+ export { decode } from './cpu/decode.mjs?v=7';
+ export { resetCaches, interpBlock } from './cpu/interp.mjs?v=16';
+diff --git a/x86jit/cpu/mem2.mjs b/x86jit/cpu/mem2.mjs
+index faa4ad4f..45b2693a 100644
+--- a/x86jit/cpu/mem2.mjs
++++ b/x86jit/cpu/mem2.mjs
+@@ -9,7 +9,7 @@
+ //   linear 0..64K           CPU state (as the flat layout)
+ //   area L: guest 0x10000 .. 0x80000000      -> linear 0x10000 .. 0x80000000 (identity, as the flat window)
+ //           Wine's low reserve and KUSER_SHARED_DATA (0x7ffe0000) live here
+-//   area H: guest 0x7f0000000000 .. +H_SIZE   -> linear 0x80000000 .. 0xffff0000
++//   area H: guest 0x200000000 .. +hSize       -> linear 0x80000000 .. (default hSize: up to 0xffff0000)
+ //           a PIE program, its interpreter, mmap(NULL) and the stack live here (as Linux puts them high)
+ // Any other guest address faults (mmap answers ENOMEM), so Wine's probe for the top of the address space gives it a
+ // 4 GB limit, as before. The software TLB (MEM=tlb) and the JIT profile counters have no room: X86_MEM=wine runs the
+@@ -19,28 +19,38 @@ import { BASE, STACK_SIZE, WIN } from './consts.mjs?v=2';
+ const L_END = 0x80000000n,
+   H_BASE = 0x200000000n,
+   H_LIN = 0x80000000,
+-  H_SIZE = 0x100000000n - 0x80000000n - 0x10000n;
++  H_MAX = 0x100000000n - 0x80000000n - 0x10000n;
+ 
+-export const WINE = {
+-  name: 'wine',
+-  pages: 65536,
+-  lEnd: L_END,
+-  lSize: L_END - BASE, // area L size (guest BASE = linear WIN)
+-  hBase: H_BASE,
+-  hSize: H_SIZE,
+-  hDelta: H_LIN - WIN, // area H: linear = guest - hBase + H_LIN = (guest - hBase) + hDelta + WIN
+-  end: H_BASE + H_SIZE,
+-  stackTop: H_BASE + H_SIZE - 4096n,
+-  pie: H_BASE + 0x400000n, // ET_DYN bias (the flat layout uses PIE_BIAS = 0x400000)
+-  state: () => wineState(),
+-  lin(a) {
+-    let t = a - BASE;
+-    if (t >= 0n && t < L_END - BASE - 16n) return Number(t) + WIN;
+-    t = a - H_BASE;
+-    if (t >= 0n && t < H_SIZE - 16n) return Number(t) + H_LIN;
+-    throw new Error('fault at 0x' + a.toString(16));
+-  },
+-};
++/**
++ * The layout with an area H of hSize bytes (a multiple of 64 KB, at most 2 GB - 64 KB, the default). X86-WINE-PAGE
++ * step 4: the wasm memory is L (2 GB) + H, so a smaller H makes a smaller memory per process (x86-worker.js reads
++ * X86_WINE_H=MB); the browser counts each memory's size against its budget (container WebKit: ~44 GB per page).
++ */
++export function wineLayout(hSize = H_MAX) {
++  if (hSize > H_MAX || hSize < 0x1000000n || hSize & 0xffffn) throw new Error('X86_WINE_H: 16 .. 2047 MB');
++  const lay = {
++    name: 'wine',
++    pages: Number((BigInt(H_LIN) + hSize) >> 16n) + 1,
++    lEnd: L_END,
++    lSize: L_END - BASE, // area L size (guest BASE = linear WIN)
++    hBase: H_BASE,
++    hSize,
++    hDelta: H_LIN - WIN, // area H: linear = guest - hBase + H_LIN = (guest - hBase) + hDelta + WIN
++    end: H_BASE + hSize,
++    stackTop: H_BASE + hSize - 4096n,
++    pie: H_BASE + 0x400000n, // ET_DYN bias (the flat layout uses PIE_BIAS = 0x400000)
++    state: () => wineState(lay),
++    lin(a) {
++      let t = a - BASE;
++      if (t >= 0n && t < L_END - BASE - 16n) return Number(t) + WIN;
++      t = a - H_BASE;
++      if (t >= 0n && t < hSize - 16n) return Number(t) + H_LIN;
++      throw new Error('fault at 0x' + a.toString(16));
++    },
++  };
++  return lay;
++}
++export const WINE = wineLayout();
+ 
+ // ---------------------------------------------------------------- ranges: sorted, disjoint [lo, hi) BigInt pairs
+ function rsub(list, lo, hi) {
+@@ -80,25 +90,24 @@ function rnot(list, lo, hi) {
+ 
+ // Per-machine state. clean: ranges never made accessible since the machine was made (still zero, so a new map there
+ // needs no fill and touches no page). lazy: PROT_NONE maps whose zeroing waits until they become accessible.
+-export function wineState() {
++export function wineState(lay = WINE) {
+   return {
+-    ...WINE,
++    ...lay,
+     clean: [
+       [BASE, L_END],
+-      [H_BASE, H_BASE + H_SIZE],
++      [H_BASE, H_BASE + lay.hSize],
+     ],
+     lazy: [],
+   };
+ }
+ const fill = (m, list) => {
+   for (const [a, b] of list) {
+-    const l = WINE.lin(a);
++    const l = m.mem2.lin(a);
+     m.u8.fill(0, l, l + Number(b - a));
+   }
+ };
+-const inArea = (lo, hi) => (lo >= BASE && hi <= L_END) || (lo >= H_BASE && hi <= H_BASE + H_SIZE);
+ /** mmap's range check: [lo, hi) inside one area (an address between or past the areas = ENOMEM). */
+-export const wineFits = (lo, hi) => inArea(lo, hi);
++export const wineFits = (m, lo, hi) => (lo >= BASE && hi <= L_END) || (lo >= H_BASE && hi <= m.mem2.end);
+ /** [lo, hi) becomes accessible and must read as zero (an mmap with PROT_READ/WRITE/EXEC, brk, the loader). */
+ export function wineZero(m, lo, hi) {
+   const s = m.mem2;
+@@ -119,6 +128,22 @@ export function wineProtect(m, lo, hi, prot) {
+   s.lazy = rsub(s.lazy, lo, hi);
+   s.clean = rsub(s.clean, lo, hi);
+ }
++/**
++ * X86-WINE-PAGE step 4 (fork): the parts of the given ranges that can hold data (not clean, not a lazy reserve), each
++ * inside one area, sorted and merged. os/fork.mjs copies only these.
++ */
++export function wineCopy(m, ranges) {
++  const s = m.mem2;
++  let all = [];
++  for (const [lo, hi] of ranges) if (hi > lo) all = radd(all, lo, hi);
++  let out = [];
++  for (const [lo, hi] of all) for (const [a, b] of rnot(s.lazy, lo, hi)) for (const r of rnot(s.clean, a, b)) out.push(r);
++  out = out.flatMap(([a, b]) => [
++    ...rand([[BASE, L_END]], a, b),
++    ...rand([[H_BASE, s.end]], a, b),
++  ]);
++  return out;
++}
+ /**
+  * mmap without an address: the highest free gap of area H below the stack (a munmapped range is used again, as
+  * Linux's top-down allocator does), above the heap when the program is in area H. Returns the address or null.
+diff --git a/x86jit/m3-inkshell.mjs b/x86jit/m3-inkshell.mjs
+index b093d4f2..94e596e4 100644
+--- a/x86jit/m3-inkshell.mjs
++++ b/x86jit/m3-inkshell.mjs
+@@ -207,6 +207,7 @@ else {
+     ['/tmp/fork-x86', 'x86jit/tests/bin/fork-x86'],
+     ['/tmp/threads-x86', 'x86jit/tests/bin/threads-x86'],
+     ['/tmp/wait-x86', 'x86jit/tests/bin/wait-x86'],
++    ['/tmp/winepage-x86', 'x86jit/tests/bin/winepage-x86'], // X86-WINE-PAGE step 4
+     ...(process.env.X86_BB ? [['/tmp/busybox', process.env.X86_BB]] : []), // X86-SIGCHLD: busybox 1.35.0 static musl (x86-m3.yml)
+   ];
+   if (!process.env.X86_BB) fails.push('X86_BB is not set: the static x86-64 busybox for the `wait` rows');
+@@ -323,6 +324,26 @@ else {
+     /kill: 8\/8 killed, then 3\/3 forks\s*\nC=0/,
+   );
+   dynStart.push(['fork-x86 (34 forks)', await startMs('x86run /tmp/fork-x86')]);
++  // X86-WINE-PAGE step 4: X86_MEM=wine picks x86jit's Wine layout in x86-worker.js (off by default). With it: Wine-like
++  // maps, fork with them, and an execve/posix_spawn/vfork of an x86 ELF stays on x86jit in Wine mode. Without it, an
++  // exec'd x86 ELF still goes to the kernel (binfmt_misc), as before.
++  const wo = await sh('cd /tmp && x86run /tmp/winepage-x86 10; echo C=$?', 300000);
++  check('WINE-PAGE off: flat layout, Wine maps refused', wo, /probe: x86jit=1 wine=0\s*\nmaps: kuser FAIL/);
++  check(
++    'WINE-PAGE off: exec of an x86 ELF goes to the kernel',
++    wo,
++    /^(?![\s\S]*probe: x86jit=1[\s\S]*probe: x86jit=1)[\s\S]*vfork \+ execve: exit \d+/,
++  );
++  const wn = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10; echo C=$?', 300000);
++  check('WINE-PAGE wine: Wine layout + KUSER, low reserve, view', wn, /probe: x86jit=1 wine=1\s*\nmaps: kuser ok, reserve ok, view ok, commit ok/);
++  check('WINE-PAGE wine: fork copies the maps', wn, /fork: child sees the maps yes, parent keeps its own yes/);
++  check(
++    'WINE-PAGE wine: execve / posix_spawn / vfork of an x86 ELF stay on x86jit in Wine mode',
++    wn,
++    /probe: x86jit=1 wine=1\s*\nfork \+ execve: exit 0\s*\nprobe: x86jit=1 wine=1\s*\nposix_spawn: err 0 exit 0\s*\nprobe: x86jit=1 wine=1\s*\nvfork \+ execve: exit 0/,
++  );
++  const wf = wn && wn.match(/forkwait: 10\/10, (\d+) us/);
++  check('WINE-PAGE wine: 10 forks + exit + wait', wn, /forkwait: 10\/10.*\nC=0/, wf ? `${wf[1]} us per fork` : '');
+ }
+ // start time: page wall time, best of 3, minus the best of 3 for `true` (busybox date has no %N)
+ async function wallMs(cmd) {
+diff --git a/x86jit/os/fork.mjs b/x86jit/os/fork.mjs
+index 197a7d68..46b37153 100644
+--- a/x86jit/os/fork.mjs
++++ b/x86jit/os/fork.mjs
+@@ -4,6 +4,7 @@
+ 
+ import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=2';
+ import { lin, makeMachine } from '../cpu/machine.mjs?v=3';
++import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=1';
+ 
+ // X86-M5: fork. The CPU state (bytes 0..WIN) and only the used parts of the window, as plain buffers that a
+ // postMessage can transfer: [lo, brk) (the ELF images and the heap), [mmapTop, stack low) (mmaps) and the stack from
+@@ -11,6 +12,7 @@ import { lin, makeMachine } from '../cpu/machine.mjs?v=3';
+ // lo is the lowest mapped page (loadElf, or a MAP_FIXED below it), not BASE: since BASE = 0x10000 a program at 0x400000
+ // would otherwise copy 4 MB of empty window per fork. The child's machine starts zeroed, so nothing is lost.
+ export function forkSnapshot(m) {
++  if (m.mem2) return wineSnap(m);
+   const end = BASE + BigInt(WIN_SIZE),
+     stackLo = STACK_TOP - STACK_SIZE,
+     rsp = m.q[4],
+@@ -40,11 +42,41 @@ export function forkSnapshot(m) {
+     sigact,
+   };
+ }
++// X86-WINE-PAGE step 4: the Wine layout (cpu/mem2.mjs). Its maps are spread over two areas and Wine reserves ~2 GB
++// PROT_NONE, so only what can hold data is copied: the program's maps, heap and stack (from below rsp) minus the parts
++// never made accessible (mem2 clean) and the reserves not yet committed (mem2 lazy). The child gets the same lists, so
++// what was not copied is zero there and is zeroed again when it is made accessible.
++function wineSnap(m) {
++  const w = m.mem2,
++    stackLo = w.stackTop - STACK_SIZE,
++    rsp = m.q[4],
++    spLo = rsp > stackLo && rsp <= w.end ? (rsp - 4096n) & ~4095n : stackLo;
++  const want = [...(m.maps || []), [m.brk0 ?? m.lo, (m.brk + 4095n) & ~4095n], [spLo, w.end]];
++  const parts = [];
++  for (const [lo, hi] of wineCopy(m, want)) {
++    const o = w.lin(lo);
++    parts.push({ at: o, bytes: m.u8.slice(o, o + Number(hi - lo)) });
++  }
++  return {
++    cpu: m.u8.slice(0, WIN),
++    parts,
++    lo: m.lo,
++    brk: m.brk,
++    brk0: m.brk0,
++    mmapTop: m.mmapTop,
++    maps: m.maps,
++    umask: m.umask,
++    exe: m.exe,
++    sigact: m.sigact,
++    mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize },
++  };
++}
+ export function forkBytes(s) {
+   return s.cpu.length + s.parts.reduce((n, p) => n + p.bytes.length, 0);
+ }
+ export function restoreFork(s, host = {}) {
+-  const m = makeMachine(host);
++  const m = makeMachine(host, s.mem2 ? wineLayout(s.mem2.hSize) : null);
++  if (s.mem2) Object.assign(m.mem2, { clean: s.mem2.clean, lazy: s.mem2.lazy });
+   m.u8.set(s.cpu, 0);
+   for (const p of s.parts) m.u8.set(p.bytes, p.at);
+   Object.assign(m, {
+diff --git a/x86jit/os/syscalls.mjs b/x86jit/os/syscalls.mjs
+index a01147c6..79ccf079 100644
+--- a/x86jit/os/syscalls.mjs
++++ b/x86jit/os/syscalls.mjs
+@@ -417,7 +417,7 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
+       if (a0 === 0n || a0 < m.brk0) return ret(m.brk);
+       if (a0 >= m.mmapTop) return ret(m.brk);
+       for (const r of m.maps || []) if (page(m.brk) < r[1] && page(a0) > r[0]) return ret(m.brk); // a map in the way
+-      if (m.mem2 && !wineFits(m.brk0, page(a0))) return ret(m.brk); // X86-WINE-MEM2: past the end of its area
++      if (m.mem2 && !wineFits(m, m.brk0, page(a0))) return ret(m.brk); // X86-WINE-MEM2: past the end of its area
+       const old = m.brk;
+       m.brk = a0;
+       if (page(a0) > page(old) && m.mem2) wineZero(m, page(old), page(a0));
+@@ -446,7 +446,7 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
+         } catch {
+           return ret(-E.ENOMEM);
+         }
+-        if (m.mem2 && !wineFits(at, at + page(len))) return ret(-E.ENOMEM); // from one area into the other
++        if (m.mem2 && !wineFits(m, at, at + page(len))) return ret(-E.ENOMEM); // from one area into the other
+         if (!(flags & 0x10) && mapHit(m, at, at + page(len))) return ret(-17); // EEXIST
+         mapAdd(m, at, at + page(len));
+         if (m.lo !== undefined && at < m.lo) m.lo = at; // a fixed map below the program: fork must copy it too
+diff --git a/x86jit/remote.mjs b/x86jit/remote.mjs
+index c84538eb..e40babe2 100644
+--- a/x86jit/remote.mjs
++++ b/x86jit/remote.mjs
+@@ -136,6 +136,32 @@ export function remoteBackend(sys, base, size, host = {}) {
+       return o == null ? [] : [enc.encode(o + '\0')];
+     });
+   };
++  // X86-WINE-PAGE step 4: in Wine mode (x86-worker.js X86_MEM=wine) an execve of an x86-64 ELF stays on x86jit, in the
++  // same mode: it becomes an execve of the guest stub on that file, as `x86run` does (`inkwasi FILE ARGV0 ARGS...`), with
++  // X86_MEM=wine kept in the environment. Otherwise the kernel's binfmt_misc would give it to qemu-x86_64. Any other file
++  // (a script, an aarch64 program) and every execve outside Wine mode go to the kernel unchanged.
++  const STUB = enc.encode('/usr/lib/inksoc/inkwasi\0'),
++    WINE_ENV = enc.encode('X86_MEM=wine\0');
++  const isX86Elf = (path) => {
++    const { d, at } = pack(64, path),
++      fd = call(257, [AT_FDCWD, at[0], 0x80000, 0], d).r; // O_RDONLY|O_CLOEXEC
++    if (fd < 0) return false;
++    const rep = call(17, [fd, base, 64, 0], null, 64);
++    plain(3, [fd]);
++    const h = rep.r >= 20 && rep.out;
++    // \x7fELF, 64-bit, little-endian, e_machine 62 (x86-64)
++    return !!h && h[0] === 0x7f && h[1] === 0x45 && h[2] === 0x4c && h[3] === 0x46 && h[4] === 2 && h[18] === 62;
++  };
++  const wineExec = (path, av, ev, cwd) => {
++    if (!remote.wine) return null;
++    let p = new TextDecoder().decode(path.subarray(0, -1));
++    if (!p.startsWith('/')) p = `${cwd || remote.cwd() || ''}/${p}`;
++    const abs = enc.encode(p + '\0');
++    if (!isX86Elf(abs)) return null;
++    const dec = new TextDecoder(),
++      env = ev.filter((b) => !dec.decode(b).startsWith('X86_MEM='));
++    return [STUB, [STUB, abs, ...(av.length ? av : [path])], [...env, WINE_ENV]];
++  };
+   const inChild = (m, nr, A) => {
+     const v = m.vfork,
+       a = A.map(sx);
+@@ -157,10 +183,12 @@ export function remoteBackend(sys, base, size, host = {}) {
+         return 0; // fchdir: not carried over
+       case 59: {
+         // execve: the whole spawn in the stub
+-        const path = cstr(m, A[0]),
++        let path = cstr(m, A[0]),
+           av = strs(m, A[1]),
+           ev = envOf(m, A[2]);
+         if (!av.length) av.push(path);
++        const wx = wineExec(path, av, ev, v.cwd && new TextDecoder().decode(v.cwd.subarray(0, -1)));
++        if (wx) [path, av, ev] = wx;
+         const head = new Uint8Array(12),
+           hv = new DataView(head.buffer);
+         for (let i = 0; i < 3; i++) hv.setInt32(i * 4, v.fd[i], true);
+@@ -255,9 +283,11 @@ export function remoteBackend(sys, base, size, host = {}) {
+       }
+       case 59: {
+         // execve of the whole program: the stub becomes the new program; x86jit ends here
+-        const path = cstr(m, A[0]),
++        let path = cstr(m, A[0]),
+           av = strs(m, A[1]),
+           ev = envOf(m, A[2]);
++        const wx = wineExec(path, av, ev);
++        if (wx) [path, av, ev] = wx;
+         const { d, at } = pack(0, path, ...av, ...ev),
+           ptr = new Uint8Array((av.length + ev.length + 2) * 8),
+           pv = new DataView(ptr.buffer);
+diff --git a/x86jit/tests/bin/winepage-x86 b/x86jit/tests/bin/winepage-x86
+new file mode 100755
+index 0000000000000000000000000000000000000000..9dd2cddf8bf125e33f4d1f0d786be5ab831b1bfc
+GIT binary patch
+literal 42888
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/x86jit/tests/build.sh b/x86jit/tests/build.sh
+index 01fe900a..14b161b4 100755
+--- a/x86jit/tests/build.sh
++++ b/x86jit/tests/build.sh
+@@ -27,3 +27,4 @@ gcc -O2 -s -o bin/sys-glibc sys-glibc.c # X86-GLIBC: glibc-built dynamic program
+ # X86-THREADS: pthreads (green threads); the same source as musl static and glibc dynamic (glibc tries clone3 first)
+ command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/threads-x86 threads-x86.c
+ gcc -O2 -s -o bin/threads-glibc threads-x86.c -lpthread
++command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/winepage-x86 winepage-x86.c # X86-WINE-PAGE step 4 (m3-inkshell.mjs, tests/wine-page.mjs)
+diff --git a/x86jit/tests/wine-page.mjs b/x86jit/tests/wine-page.mjs
+new file mode 100644
+index 00000000..df139f63
+--- /dev/null
++++ b/x86jit/tests/wine-page.mjs
+@@ -0,0 +1,275 @@
++// X86-WINE-PAGE step 4: x86jit's Wine memory mode (X86_MEM=wine) on the page path, in the InkShell page.
++// Part 1 (always): tests/bin/winepage-x86 (source winepage-x86.c) under x86run with and without X86_MEM=wine: Wine-like
++// maps, fork with them, and fork+execve / posix_spawn / vfork+execve of an x86 ELF (in Wine mode it must stay on
++// x86jit, in Wine mode). Part 2 (WINE_TAR=file.tar.gz, a trimmed Alpine x86_64 Wine sysroot made by the caller, never in
++// the repository): `wine cmd /c echo` under x86run in Wine mode, with the time, the browser's RSS, the x86 processes and
++// the last lines of Wine's output (how far it gets). Container/local only (Wine is LGPL and ~265 MB; it is not in CI).
++// Ends with === SUMMARY ===.
++//   usage (repository root): [BROWSER=chromium|webkit] [MEM=3072] [WINE_TAR=/abs/wine.tar.gz] node x86jit/tests/wine-page.mjs
++import http from 'node:http';
++import fs from 'node:fs';
++import path from 'node:path';
++import { createRequire } from 'node:module';
++import { execFileSync } from 'node:child_process';
++const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
++const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
++const root = process.cwd(),
++  PORT = 8199,
++  MEM = process.env.MEM || '3072',
++  TAR = process.env.WINE_TAR || '',
++  WINE_CMD = process.env.WINE_CMD || 'cmd /c echo hello-page',
++  WINE_S = +(process.env.WINE_S || 900),
++  HS = process.env.WINE_H || '256'; // area H, MB, for the second Wine run (X86_WINE_H)
++const T = {
++  '.html': 'text/html',
++  '.js': 'text/javascript',
++  '.mjs': 'text/javascript',
++  '.css': 'text/css',
++  '.wasm': 'application/wasm',
++};
++const srv = http
++  .createServer((q, r) => {
++    const u = decodeURIComponent(new URL(q.url, 'http://x').pathname);
++    // the Wine sysroot tarball (the caller's file) at /__wine.tar.gz
++    const p = u === '/__wine.tar.gz' && TAR ? TAR : path.join(root, u);
++    if ((p !== TAR && !p.startsWith(root)) || !fs.existsSync(p) || !fs.statSync(p).isFile()) {
++      r.writeHead(404);
++      r.end();
++      return;
++    }
++    r.writeHead(200, {
++      'content-type': T[path.extname(p)] || 'application/octet-stream',
++      'cache-control': 'no-store',
++      'cross-origin-opener-policy': 'same-origin',
++      'cross-origin-embedder-policy': 'require-corp',
++      'cross-origin-resource-policy': 'same-origin',
++    });
++    fs.createReadStream(p).pipe(r);
++  })
++  .listen(PORT);
++const b = await engine.launch();
++const p = await b.newPage();
++let crashed = false;
++p.on('crash', () => {
++  crashed = true;
++  console.log('[page crashed]');
++});
++p.on('pageerror', (e) => console.log('[page error]', String(e).slice(0, 160)));
++const wineMem = []; // x86-worker.js, Wine mode: one line per x86 process at its end
++p.on('console', (m) => {
++  const s = m.text();
++  if (s.startsWith('x86run wine-mode: ')) wineMem.push(s.slice(18));
++  if (/x86|error/i.test(s)) console.log('[console]', s.slice(0, 200));
++});
++await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
++await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
++const text = () =>
++  p.evaluate(() => {
++    const bb = term.buffer.active;
++    let s = '';
++    for (let i = 0; i < bb.length; i++) {
++      const l = bb.getLine(i);
++      if (l) s += (l.isWrapped ? '' : '\n') + l.translateToString(true);
++    }
++    return s;
++  });
++const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
++const t00 = Date.now();
++for (; Date.now() - t00 < 300000; await sleep(1000))
++  if (/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(await text())) break;
++await sleep(3000);
++let k = 0;
++const sh = async (cmd, ms = 300000) => {
++  const id = 'm' + ++k;
++  if (crashed) return null;
++  await p.evaluate(() => term.clear());
++  // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
++  await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
++  for (const e = Date.now(); Date.now() - e < ms; await sleep(50)) {
++    const s = await text();
++    if (s.includes(id + '-END')) return s;
++  }
++  return null;
++};
++// browser RSS, MB: every process below this Node process (Playwright starts the browser as its child), minus Node
++// itself, so other browsers on a shared host are not counted
++const bpid = process.pid;
++const rss = () => {
++  const kids = new Map(),
++    kb = new Map();
++  for (const line of execFileSync('ps', ['-eo', 'pid=,ppid=,rss='], { encoding: 'utf8' }).split('\n')) {
++    const m = line.trim().match(/^(\d+)\s+(\d+)\s+(\d+)$/);
++    if (!m) continue;
++    kb.set(+m[1], +m[3]);
++    if (!kids.has(+m[2])) kids.set(+m[2], []);
++    kids.get(+m[2]).push(+m[1]);
++  }
++  let sum = 0;
++  for (const todo = bpid ? [bpid] : []; todo.length; ) {
++    const q = todo.pop();
++    if (q !== bpid) sum += kb.get(q) || 0;
++    todo.push(...(kids.get(q) || []));
++  }
++  return Math.round(sum / 1024);
++};
++const rows = [],
++  fails = [];
++const check = (name, s, re, note = '') => {
++  const ok = !!(s && re.test(s));
++  rows.push(`| ${name} | ${ok ? 'OK' : 'FAIL'} | ${note} |`);
++  if (!ok) fails.push(`${name}: ${(s || 'hang').slice(-300).replace(/\n/g, ' / ')}`);
++  return ok;
++};
++const info = (name, v) => rows.push(`| ${name} | INFO | ${String(v).replace(/\|/g, '/')} |`);
++const put = async (name, file) => {
++  const bytes = fs.readFileSync(file);
++  await p.evaluate(
++    ([name, b64]) => {
++      // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
++      w.postMessage({ type: 'put', name, file: new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x') });
++    },
++    [name, bytes.toString('base64')],
++  );
++  await sh(`while [ "$(wc -c < ${name} 2>/dev/null)" != ${bytes.length} ]; do sleep 1; done; chmod +x ${name}`, 60000);
++};
++info('page booted', `${((Date.now() - t00) / 1000).toFixed(0)} s, ${rss()} MB`);
++// ---------------------------------------------------------------- part 1
++await put('/tmp/winepage-x86', 'x86jit/tests/bin/winepage-x86');
++const off = await sh('cd /tmp && x86run /tmp/winepage-x86 10 2>&1; echo C=$?', 300000);
++check('off: probe = x86jit, flat layout', off, /^probe: x86jit=1 wine=0/m);
++check('off: maps (0x7ffe0000 is outside the flat window)', off, /maps: kuser FAIL/);
++// off: an exec'd x86 ELF goes to the kernel's binfmt_misc (qemu-x86_64, absent with net=0: exit 126), never to x86jit
++check(
++  'off: exec of an x86 ELF goes to the kernel (binfmt), as before',
++  off,
++  /^(?![\s\S]*probe: x86jit=1[\s\S]*probe: x86jit=1)[\s\S]*fork \+ execve: exit \d+[\s\S]*vfork \+ execve: exit \d+/,
++);
++const on = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?', 300000);
++check('wine: probe = x86jit, Wine layout', on, /^probe: x86jit=1 wine=1/m);
++check('wine: KUSER 0x7ffe0000, 1 GB low reserve, view, commit', on, /maps: kuser ok, reserve ok, view ok, commit ok/);
++check('wine: fork copies the maps, parent keeps its own', on, /fork: child sees the maps yes, parent keeps its own yes/);
++check('wine: fork + execve of an x86 ELF stays on x86jit in Wine mode', on, /probe: x86jit=1 wine=1\s*\nfork \+ execve: exit 0/);
++check('wine: posix_spawn of an x86 ELF, same', on, /probe: x86jit=1 wine=1\s*\nposix_spawn: err 0 exit 0/);
++check('wine: vfork + execve of an x86 ELF, same', on, /probe: x86jit=1 wine=1\s*\nvfork \+ execve: exit 0/);
++const fw = on && on.match(/forkwait: (\d+)\/(\d+), (\d+) us per fork/);
++check('wine: 10 forks + exit + wait', on, /forkwait: 10\/10/, fw ? `${fw[3]} us per fork` : '');
++const fo = off && off.match(/forkwait: (\d+)\/(\d+), (\d+) us per fork/);
++info('off: 10 forks + exit + wait', fo ? `${fo[1]}/${fo[2]}, ${fo[3]} us per fork` : 'none');
++console.log('--- off\n' + (off || 'hang').split(/C=\d+/)[0].slice(-900));
++console.log('--- wine\n' + (on || 'hang').split(/C=\d+/)[0].slice(-900));
++// ---------------------------------------------------------------- part 2: Wine
++if (TAR && !crashed) {
++  const R = '/tmp/wr';
++  const t1 = Date.now();
++  await p.evaluate(async () => {
++    const f = await (await fetch('/__wine.tar.gz')).blob();
++    // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
++    w.postMessage({ type: 'put', name: '/tmp/w.tgz', file: new File([f], 'w.tgz') });
++  });
++  const size = fs.statSync(TAR).size;
++  const un = await sh(
++    `while [ "$(wc -c < /tmp/w.tgz 2>/dev/null)" != ${size} ]; do sleep 1; done; mkdir -p ${R} && ` +
++      `tar -xzf /tmp/w.tgz -C ${R}; echo X=$?; rm -f /tmp/w.tgz; du -sm ${R} | cut -f1 | sed 's/^/MB=/'; free -m | sed -n 2p`,
++    900000,
++  );
++  check('Wine sysroot in the guest', un, /X=0/, `${((Date.now() - t1) / 1000).toFixed(0)} s, ${un?.match(/MB=(\d+)/)?.[1]} MB`);
++  // Wine checks that its prefix and server directories belong to getuid(); x86jit answers 1000 and the console is root,
++  // so the run is made as uid 1000 (the files it makes are then its own, as on Linux)
++  const wineRun = async (way, pre, mode) => {
++    await sh(`rm -rf /tmp/pfx /tmp/.wine-${U} /tmp/w.end; mkdir -p /tmp/pfx && chown ${U} /tmp/pfx`, 60000);
++    const env = `-u LD_PRELOAD ${mode} X86_ROOT=${R} WINEPREFIX=/tmp/pfx WINEDEBUG=${process.env.WINEDEBUG || 'err'} WINELOADERNOEXEC=1 HOME=/tmp PATH=${R}/usr/bin:/usr/local/bin:/usr/bin:/bin`;
++    const run = `env ${env} timeout ${WINE_S} ${pre} ${R}/usr/bin/wine ${WINE_CMD}`;
++    await sleep(3000);
++    const base = rss();
++    info(`${way}: browser RSS before, MB`, base);
++    const t2 = Date.now();
++    await p.evaluate(() => term.clear());
++    // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
++    await p.evaluate(
++      (c) => send(c),
++      `cd /tmp; (su -s /bin/sh $(awk -F: '$3==${U}{print $1;exit}' /etc/passwd) -c '${run} > /tmp/w.log 2>&1; echo C=$? > /tmp/w.end') & ` +
++        `while [ ! -e /tmp/w.end ]; do echo PS $(ps -o args | grep -c '^[^ ]*[i]nkwasi /tmp/wr\\|^[^ ]*[q]emu-x86_64\\|^/tmp/wr'); sleep 2; done; cat /tmp/w.end; free -m | sed -n 2p; echo WINE""-END\r`,
++    );
++    let peak = base,
++      maxP = 0,
++      out = '';
++    for (; Date.now() - t2 < (WINE_S + 120) * 1000; await sleep(2000)) {
++      peak = Math.max(peak, rss());
++      out = await text();
++      for (const m of out.matchAll(/PS (\d+)/g)) maxP = Math.max(maxP, +m[1]);
++      if (out.includes('WINE-END')) break;
++    }
++    const secs = ((Date.now() - t2) / 1000).toFixed(0);
++    const fr = out.match(/Mem:.*/)?.[0]?.replace(/\s+/g, ' ') || '?';
++    const log = await sh('echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20', 60000);
++    const ok = /HELLO=[1-9]/.test(log || '');
++    rows.push(`| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/C=\d+/)?.[0] || 'no end'} |`);
++    if (!ok) {
++      const stop = (log || '').split('\n').filter((l) => /^(wine|wineserver|sock_init|x86run)[:\w ]*:|err:/.test(l.trim()));
++      info(`${way}: Wine's last lines`, stop.slice(-3).join(' // ') || 'none');
++    }
++    info(`${way}: browser RSS peak, MB (lower = better)`, `${peak} (+${peak - base})`);
++    info(`${way}: most x86 processes at once (ps every 2 s)`, maxP);
++    info(`${way}: guest free -m at the end`, fr);
++    console.log(`--- ${way} log\n` + (log || 'hang'));
++    await sh(`pkill -f 'inkwasi /tmp/wr'; pkill -f wineserver; pkill -f qemu-x86_64; sleep 2`, 120000);
++  };
++  const U = process.env.WINE_USER || '1000';
++  info('accessible memory, part 1 processes (Wine mode)', wineMem.splice(0).join(' ; ') || 'none seen');
++  await wineRun('x86run, X86_MEM=wine', 'x86run', 'X86_MEM=wine');
++  info('Wine processes that ended (x86-worker.js)', wineMem.length);
++  for (const l of wineMem.splice(0)) info('accessible memory', l);
++  await wineRun(`x86run, X86_MEM=wine X86_WINE_H=${HS}`, 'x86run', `X86_MEM=wine X86_WINE_H=${HS}`);
++  for (const l of wineMem.splice(0)) info('accessible memory', l);
++  // the page's default x86 path, for comparison: qemu-x86_64 in the guest (QEMU_BIN: Alpine's static aarch64 build;
++  // kw-qemu's sysroot pointed at the Wine sysroot so the programs Wine execs find their libraries, as PROTON-P1 did)
++  if (process.env.QEMU_BIN) {
++    await put('/tmp/qemu-x86_64', process.env.QEMU_BIN);
++    await sh(
++      `cp /tmp/qemu-x86_64 /usr/bin/; rm -rf /usr/gnemul/qemu-x86_64; mkdir -p /usr/gnemul; ln -s ${R} /usr/gnemul/qemu-x86_64; touch ${R}/.kw-ready`,
++      60000,
++    );
++    await wineRun('qemu-x86_64', `qemu-x86_64 -L ${R}`, '');
++  }
++  await sh(`pkill -f 'inkwasi /tmp/wr'; sleep 2; rm -rf ${R} /tmp/pfx /tmp/.wine-*`, 120000);
++}
++// ---------------------------------------------------------------- part 3: how many Wine-mode processes fit
++// Wine-sized live processes (KUSER + 20 MB touched) started one at a time (each must say "hold: ready" before the
++// next), until HOLD_N or until one fails or the page dies. Area H at HOLD_H MB (memory 2 GB + H) or at its default
++// (HOLD_H=0: 2047 MB, memory 4 GB). Container WebKit counts each wasm memory's size against a per-page budget and
++// kills the whole page past it, so this part runs last.
++const HH = process.env.HOLD_H ?? HS,
++  N = +(process.env.HOLD_N || 24);
++if (N > 0 && !crashed) {
++  const tag = HH !== '0' ? `X86_WINE_H=${HH}` : 'H default (2047 MB)';
++  await sh('pkill -f "inkwasi /tmp/wr"; rm -rf /tmp/wr; rm -f /tmp/h*.txt; echo ok', 60000);
++  await sleep(4000);
++  const before = rss();
++  let ready = 0,
++    fail = '';
++  for (let i = 1; i <= N && !crashed; i++) {
++    const o = await sh(
++      `(X86_MEM=wine ${HH !== '0' ? `X86_WINE_H=${HH} ` : ''}x86run /tmp/winepage-x86 hold 600 > /tmp/h${i}.txt 2>&1 &); ` +
++        `n=0; while [ $n -lt 60 ] && ! grep -q . /tmp/h${i}.txt 2>/dev/null; do sleep 0.5; n=$((n+1)); done; echo GOT=$(cat /tmp/h${i}.txt)`,
++      60000,
++    );
++    const got = [...(o || '').matchAll(/GOT=(.*)/g)].pop()?.[1] || '';
++    if (/hold: ready/.test(got)) ready = i;
++    else {
++      fail = crashed ? 'the page crashed' : got.trim().slice(0, 160) || 'no answer in 30 s';
++      break;
++    }
++  }
++  const after = crashed ? null : rss();
++  info(
++    `${tag}: Wine-mode processes alive at once (KUSER + 20 MB each), started one by one`,
++    `${ready} ready${fail ? `, #${ready + 1}: ${fail}` : ` (all ${N})`}; RSS ${before} -> ${after ?? '?'} MB`,
++  );
++  if (!crashed) await sh('pkill -f "winepage-x86 hold"; sleep 3; echo done', 60000);
++}
++console.log(`\n=== SUMMARY ===\n${engine.name()} ${b.version()}: X86-WINE-PAGE step 4\n| check | result | note |\n|---|---|---|`);
++console.log(rows.join('\n'));
++console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
++await b.close();
++srv.close();
++process.exit(fails.length ? 1 : 0);
+diff --git a/x86jit/tests/winepage-x86.c b/x86jit/tests/winepage-x86.c
+new file mode 100644
+index 00000000..13f1522b
+--- /dev/null
++++ b/x86jit/tests/winepage-x86.c
+@@ -0,0 +1,110 @@
++/* X86-WINE-PAGE step 4 test (MIT): x86jit's Wine memory mode (X86_MEM=wine) on the page path (x86run). Static x86-64
++ * musl. One line per check; m3-inkshell.mjs runs it in the shell with and without X86_MEM=wine.
++ *   hold S : a live Wine-sized process for S seconds (memory budget: how many fit in one page)
++ *   probe  : "probe: x86jit=1 wine=1" when this process runs on x86jit (its getpid is x86jit's 1000, not the guest's)
++ *            in the Wine layout (an mmap(NULL) lands in area H, 8 GB .. 10 GB)
++ *   (none) : Wine-like maps (KUSER_SHARED_DATA at 0x7ffe0000, a 1 GB PROT_NONE low reserve with a committed part, an
++ *            mmap(NULL) block), then fork: the child must see them and its writes must not reach the parent; then
++ *            fork + execve, posix_spawn and vfork + execve of this program's probe (an x86 ELF: in Wine mode it must
++ *            stay on x86jit, in Wine mode); then N forks + exit + wait timed. */
++#define _GNU_SOURCE
++#include <errno.h>
++#include <spawn.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/wait.h>
++#include <time.h>
++#include <unistd.h>
++#ifndef MAP_FIXED_NOREPLACE
++#define MAP_FIXED_NOREPLACE 0x100000
++#endif
++extern char **environ;
++static char *self;
++static int probe(void) {
++  char *p = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++  uintptr_t a = (uintptr_t)p;
++  printf("probe: x86jit=%d wine=%d\n", getpid() == 1000, p != MAP_FAILED && a >= 0x200000000UL && a < 0x300000000UL);
++  return 0;
++}
++static int status(pid_t p) {
++  int st;
++  if (p <= 0 || waitpid(p, &st, 0) != p) return -1;
++  return WIFEXITED(st) ? WEXITSTATUS(st) : 128 + WTERMSIG(st);
++}
++int main(int argc, char **argv) {
++  self = argv[0];
++  if (argc > 1 && !strcmp(argv[1], "probe")) return probe();
++  if (argc > 2 && !strcmp(argv[1], "hold")) {
++    /* hold S: a Wine-sized live process (KUSER at 0x7ffe0000, 20 MB touched in an mmap(NULL) view) for S seconds */
++    char *ku = mmap((void *)0x7ffe0000UL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
++    char *v = mmap(0, 20 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    if (ku == MAP_FAILED || v == MAP_FAILED) return printf("hold: map failed\n"), 1;
++    memset(v, 1, 20 << 20);
++    ku[0] = 1;
++    printf("hold: ready\n");
++    fflush(stdout);
++    sleep(atoi(argv[2]));
++    return 0;
++  }
++  int n = argc > 1 ? atoi(argv[1]) : 10;
++  setvbuf(stdout, 0, _IONBF, 0);
++  probe();
++  /* Wine-like maps: KUSER_SHARED_DATA (fixed, area L), a low PROT_NONE reserve with a committed part, a view (area H) */
++  char *kuser = mmap((void *)0x7ffe0000UL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
++  char *res = mmap((void *)0x20000000UL, 1UL << 30, PROT_NONE,
++                   MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE | MAP_NORESERVE, -1, 0);
++  char *view = mmap(0, 1 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++  pid_t p;
++  int maps = kuser == (void *)0x7ffe0000UL && res == (void *)0x20000000UL && view != MAP_FAILED;
++  char *com = res + (256UL << 20);
++  int prot = maps && !mprotect(com, 65536, PROT_READ | PROT_WRITE);
++  printf("maps: kuser %s, reserve %s, view %s, commit %s\n", kuser == (void *)0x7ffe0000UL ? "ok" : "FAIL",
++         res == (void *)0x20000000UL ? "ok" : "FAIL", view != MAP_FAILED ? "ok" : "FAIL", prot ? "ok" : "FAIL");
++  if (!maps || !prot) goto exec; /* the flat window (mode off) has no room for them */
++  memset(kuser, 'K', 4096);
++  memset(view, 'V', 1 << 20);
++  memset(com, 'C', 65536);
++  char *heap = malloc(100000);
++  memset(heap, 'M', 100000);
++  p = fork();
++  if (p == 0) {
++    int ok = kuser[0] == 'K' && kuser[4095] == 'K' && view[0] == 'V' && view[(1 << 20) - 1] == 'V' && com[0] == 'C' &&
++             com[65535] == 'C' && heap[0] == 'M' && heap[99999] == 'M';
++    kuser[0] = view[0] = com[0] = heap[0] = 'x';
++    _exit(ok ? 21 : 22);
++  }
++  int c = status(p);
++  printf("fork: child sees the maps %s, parent keeps its own %s\n", c == 21 ? "yes" : c == 22 ? "NO" : "?",
++         kuser[0] == 'K' && view[0] == 'V' && com[0] == 'C' && heap[0] == 'M' ? "yes" : "NO");
++exec:;
++  /* the exec'd program: the same file with "probe" */
++  char *av[] = {self, "probe", 0};
++  p = fork();
++  if (p == 0) {
++    execve(self, av, environ);
++    _exit(127);
++  }
++  printf("fork + execve: exit %d\n", status(p));
++  pid_t sp;
++  int e = posix_spawn(&sp, self, 0, 0, av, environ);
++  printf("posix_spawn: err %d exit %d\n", e, e ? -1 : status(sp));
++  p = vfork();
++  if (p == 0) {
++    execve(self, av, environ);
++    _exit(127);
++  }
++  printf("vfork + execve: exit %d\n", status(p));
++  /* N forks + exit + wait, timed */
++  struct timespec a, b;
++  clock_gettime(CLOCK_MONOTONIC, &a);
++  int ok = 0;
++  for (int i = 0; i < n; i++)
++    if (status(fork() ?: (_exit(0), 0)) == 0) ok++;
++  clock_gettime(CLOCK_MONOTONIC, &b);
++  long us = (b.tv_sec - a.tv_sec) * 1000000L + (b.tv_nsec - a.tv_nsec) / 1000;
++  printf("forkwait: %d/%d, %ld us per fork\n", ok, n, ok ? us / ok : 0);
++  return 0;
++}

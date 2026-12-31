@@ -1,0 +1,89 @@
+--- off
+
+~ ⇒ cd /tmp && x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m2""-END
+probe: x86jit=1 wine=0
+maps: kuser FAIL, reserve FAIL, view ok, commit FAIL
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+fork + execve: exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+posix_spawn: err 0 exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+vfork + execve: exit 126
+forkwait: 10/10, 7700 us per fork
+
+--- wine
+
+/tmp ⇒ cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m3""-END
+probe: x86jit=1 wine=1
+maps: kuser ok, reserve ok, view ok, commit ok
+fork: child sees the maps yes, parent keeps its own yes
+probe: x86jit=1 wine=1
+fork + execve: exit 0
+probe: x86jit=1 wine=1
+posix_spawn: err 0 exit 0
+probe: x86jit=1 wine=1
+vfork + execve: exit 0
+forkwait: 10/10, 11000 us per fork
+
+--- wine log
+
+/tmp ⇒ cat /tmp/w.log | tail -25; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20; echo m6""-END
+sock_init: ERROR in sock_check_pollhup()
+wineserver: socket: Function not implemented
+/tmp/.wine-1000:
+total 0
+drwx------    3 user     user            60 Dec 28 02:03 .
+drwxrwxrwt    5 root     root           160 Dec 28 02:03 ..
+drwx------    2 user     user            60 Dec 28 02:03 server-19-3c3
+
+/tmp/pfx:
+total 0
+drwxr-xr-x    4 user     root            80 Dec 28 02:03 .
+drwxrwxrwt    5 root     root           160 Dec 28 02:03 ..
+drwxr-xr-x    2 user     user            40 Dec 28 02:03 dosdevices
+drwxr-xr-x    2 user     user            40 Dec 28 02:03 drive_c
+m6-END
+/tmp ⇒ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== SUMMARY ===
+chromium 159.0.8154.112: X86-WINE-PAGE step 4
+| check | result | note |
+|---|---|---|
+| page booted | INFO | 9 s, 1526 MB |
+| off: probe = x86jit, flat layout | OK |  |
+| off: maps (0x7ffe0000 is outside the flat window) | OK |  |
+| off: exec of an x86 ELF goes to the kernel (binfmt), as before | OK |  |
+| wine: probe = x86jit, Wine layout | OK |  |
+| wine: KUSER 0x7ffe0000, 1 GB low reserve, view, commit | OK |  |
+| wine: fork copies the maps, parent keeps its own | OK |  |
+| wine: fork + execve of an x86 ELF stays on x86jit in Wine mode | OK |  |
+| wine: posix_spawn of an x86 ELF, same | OK |  |
+| wine: vfork + execve of an x86 ELF, same | OK |  |
+| wine: 10 forks + exit + wait | OK | 11000 us per fork |
+| off: 10 forks + exit + wait | INFO | 10/10, 7700 us per fork |
+| Wine sysroot in the guest | OK | 8 s, 262 MB |
+| browser RSS before Wine, MB | INFO | 2213 |
+| Wine `cmd /c echo hello-page` under x86run, X86_MEM=wine | STOP | 6 s, C=1 |
+| browser RSS peak during Wine, MB (lower = better) | INFO | 2297 (+84) |
+| most x86 Wine processes at once (ps every 2 s) | INFO | 2 |
+OK

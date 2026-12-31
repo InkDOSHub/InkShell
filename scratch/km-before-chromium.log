@@ -1,0 +1,18 @@
+[console] [kernel] [    0.000000] Early memory node ranges
+[console] [kernel] [    0.034275] Memory: 3083076K/3145664K available (0K kernel code, 681K rwdata, 892K rodata, 24K init, 9540K bss, 61904K reserved, 0K cma-reserved)
+[console] [kernel] [    0.073875] Freeing initrd memory: 1572K
+[console] [kernel] [    0.093075] Freeing unused kernel image (initmem) memory: 24K
+[console] [kernel] [    0.093235] This architecture does not have kernel memory protection.
+before: all 739/489, browser 130/74, other 85/23, gpu 72/33, web 380/331, network 73/28
+process 1: all 777/527, browser 131/75, other 85/23, gpu 72/33, web 416/367, network 73/28
+process 2: all 809/559, browser 132/76, other 85/23, gpu 72/33, web 447/399, network 73/28
+process 3: all 844/593, browser 133/77, other 85/23, gpu 72/33, web 481/432, network 73/28
+process 4: all 879/628, browser 134/78, other 85/23, gpu 72/33, web 515/466, network 73/28
+process 5: all 915/664, browser 135/79, other 85/23, gpu 72/33, web 550/501, network 73/28
+process 6: all 927/676, browser 136/80, other 85/23, gpu 72/33, web 561/512, network 73/29
+
+=== SUMMARY ===
+[container-Chromium 159.0.8154.112] x86run memhold-x86 20 600
+| live processes | RSS all before -> after, MB | MB RSS per process (lower = better) | PSS per process | web | network | gpu | browser |
+| 6/6 | 739 -> 927 | 31 | 31 | 30 | 0 | 0 | 1 |
+OK

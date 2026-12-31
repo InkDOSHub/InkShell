@@ -1,0 +1,94 @@
+gate passed 15:03:12 load 0.81
+OK   find: hidden at the start
+OK   find: Cmd+F opens it
+OK   find: Enter goes to the next match, big or small letters: [["pear","alpine:~# one pear"],["PEAR","three PEAR"]]
+OK   find: Shift+Enter goes back: ["pear","alpine:~# one pear"]
+OK   find: the two arrows do the same
+OK   find: a word that is not there: "not found"
+OK   find: typing on clears "not found"
+OK   find: Esc closes it, the terminal has the keyboard: xterm-helper-textarea
+OK   fail: 4 cores did not start, so 1 core: [4,1]
+OK   fail: 1 core is kept for the next time
+OK   fail: says that it tries again in 5 s
+OK   fail: the second time in 10 s
+OK   fail: the third time it says what to do
+OK   fail: 3 starts, the waits are real (ms): [5053,10052]
+OK   fail: Settings opens
+OK   fail: Settings shows Start
+OK   fail: Start works again after that
+OK   trace: saved while Linux starts, with the last lines: 
+kernel line before the end
+
+OK   trace: this start is marked as not finished
+OK   trace: a reload during the start changes nothing: {"at":160.80000000004657,"cpus":2,"mem":1024}
+OK   trace: the next start says how far it got
+OK   trace: and what was on the screen
+OK   trace: and that it uses the safe defaults
+OK   trace: 1 core, less memory, the old choice is dropped: [{"at":2308.960000000079,"cpus":1,"mem":384},{"cpus":1}]
+OK   trace: a good start keeps neither
+OK   trace: the start after that says nothing
+OK   cores: the default is the cores of this device up to 4, nothing saved: [4,4,4]
+OK   cores: a saved 1 core is kept: 1
+OK   cores: the start mark says how many cores it used: {"inkshell-boot":{"at":1798729419099,"cpus":4}}
+OK   cores: after one dead start with the default, 1 core this time only: [1,{"cpusDied":1}]
+OK   cores: the start after that has the default again: 4
+OK   cores: a second dead start with the default saves 1 core: [1,{"cpusDied":2,"cpus":1}]
+OK   room: asks first, nothing runs yet: roomtest: take memory until the browser says no (the tab may close; nothing is lost)Start×
+OK   room: every step is saved while it runs: {"at":1798729421377,"mb":128,"running":true}
+OK   room: says how much room there was
+OK   room: the result is kept: {"at":1798729424076,"mb":384,"running":false}
+OK   room: --trim says what it does
+OK   room: --trim asks the engine to let go
+OK   room: the next roomtest reports a closed tab
+OK   room: and reports it once
+OK   room: --report without results says so
+OK   room: --auto needs no tap
+OK   room: --auto reloads the page after a step
+OK   room: --report shows the step: [["with python",384,"the browser refused more"]]
+OK   room: a new --auto starts with an empty list
+OK   put: saved
+OK   put: could not be saved
+OK   put: unpacked
+OK   put: 1 file was already there
+OK   put: 2 files were already there
+OK   put: not unpacked
+OK   put: the paths are typed after the last file: ["'/root/x' '/root/it'\\''s'"]
+OK   put: names the file that failed
+OK   put: get prints the paths
+OK   put: and types nothing
+OK   put: every file is counted
+OK   folder: new folder and files: [["one.txt","sub/","sub/two.txt"],"one"]
+OK   folder: a file of 5 MB arrives whole, in pieces: 5242880
+OK   folder: the worker writes the ranges of a file kept in the browser: 7
+OK   folder: only the ranges change, and the size: [0,0,2,3,4,0,0,0,8,9,0,0]
+OK   folder: move and delete: ["sub/","sub/moved.txt","sub/two.txt"]
+OK   folder: the list follows: ["/mnt/t/sub/moved.txt","/mnt/t/sub/two.txt"]
+OK   folder: nothing is written to a read-only one
+OK   folder: and the page says so
+OK   folder: Save changes lists them: new      /mnt/o/a.txt  (3 bytes)
+changed  /mnt/o/b.txt  (4 bytes)
+deleted  /mnt/o/c.txt
+(deleted files cannot be sent: delete them in the Files app by hand)
+OK   folder: as a .tar: ["o/a.txt","/a.txt"]
+OK   folder: and says what it did: Downloaded mounted-changes.tar.
+OK   memory: the question: Test memory on this device until it gives up: about 2 minutes. It types commands into the terminal (let any running program finish first), downloads 16 MB from the Alpine mirror through the relay, runs programs of 64 MB to 384 MB in Linux (zram and the swap disk), then asks for more and more memory until Safari says no. Safari will probably CLOSE THIS TAB near the end: that is the measurement. L
+OK   memory: every step: ["internet (minirootfs, ~3 MB)","memtest 64M","memtest 128M","memtest 256M","internet again (minirootfs, ~3 MB)","memtest 384M","room probe","Tab survived every step."]
+OK   memory: what Linux has
+OK   memory: a step that worked
+OK   memory: a step that failed
+OK   memory: the room: , swap disk 11 MB, zram 22 MB, FAILED (rc 1)
+room probe:  the page took 384 MB more, then Safari refused more (the tab stayed open), ok
+Tab survived every step.
+OK   memory: the result is kept
+OK   memory: the mark of a running test is gone
+OK   memory: the button works again
+OK   update: Settings shows the build of this page: Installed version: 1.0 beta 1 (build 607) (this page came from the network (first visit or no service worker))
+OK   update: About shows it too: Version 1.0 beta 1 (build 607). Changes: CHANGELOG.md in the source code.
+OK   update: no red dot when the server has the same build
+OK   update: Check says that it is the latest: You have the latest version (some files changed).
+OK   update: Check finds the newer build: New version available: 1.0 beta 1 (build 608). Tap Update now to install it.
+OK   update: a red dot when the server has a newer build
+OK   update: after Update now, the new build: Installed version: 1.0 beta 1 (build 608) (this page came from the network (first visit or no service worker))
+OK   update: after Update now, no red dot
+=== SUMMARY ===
+RESULT OK app-parts: 84/84 (find, fail, trace, cores, room, put, folder, memory, update) [CI-Chromium]

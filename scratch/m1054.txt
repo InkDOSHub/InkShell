@@ -1,0 +1,6 @@
+X86-WARMUP: merge main (a2b6b4d3); only the HOT / X86_HOT switch remains (default 50)
+
+The forked child keeps X86_HOT (fork snapshot hot) as before; ported onto main's runFork and channel.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Sq8Xj1CvRBMBL7WMU6g3zE

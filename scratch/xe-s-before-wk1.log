@@ -1,0 +1,47 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m2""-END
+native pid_real               OK 7 ms  getpid 15496 /proc/self 15496; child: getppid 15496, getpid = /proc/self yes
+x86run pid_real               OK 325 ms  getpid 611 /proc/self 611; child: getppid 611, getpid = /proc/self yes
+
+| test | native | x86run |
+|---|---|---|
+| pid_real | OK (7 ms)  | OK (325 ms)  |
+
+ns per call, mean of N calls (lower = better)
+| path | N | getpid | fcntl(F_GETFD) |
+|---|---|---|---|
+| native | 200000 | 88 | 95 |
+| x86run | 2000 | 18000 | 413500 |
+
+ns per round trip, mean of N (lower = better)
+| path | N | pipe | socketpair |
+|---|---|---|---|
+| native | 200000 | 320 | 503 |
+| x86run | 1000 | 864000 | 512999 |
+
+/dev/log before:  /tmp ⇒ ls -l /dev/log 2>&1; pidof syslogd; echo PRE; echo m7""-END ls: /dev/log: No such file or directory PRE m7-END /tmp ⇒ 
+native syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + x86run logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+native syslogd + x86run logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run start (x86run /tmp/busybox true, mean of 20, two sets): 118 114 ms
+x86run answers: OK usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64) / rc=2 / usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64) / rc=2 / usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64) / rc=0 / 1 / found / rc=0 / sh / rc=5 / x86run: no-such-x86: not found / rc=127 / x86run: ./no-such-x86: no such file / rc=127 / x86run: /tmp: no such file / rc=127
+signals trap self            native: GOT-USR1 / after (36 ms) | x86run: GOT-USR1 / after (241 ms)
+signals trap while sleeping  native: GOT-TERM / rc=3 (1050 ms) | x86run: GOT-TERM / rc=3 (1732 ms)
+signals timeout              native: Terminated / rc=143 (1035 ms) | x86run: rc=143 (1191 ms)
+signals timeout via x86run   native: Terminated / rc=143 (1033 ms) | x86run: rc=143 (5289 ms)
+signals timeout -s INT via x86run native: rc=130 (1036 ms) | x86run: rc=130 (5131 ms)
+signals kill -TERM $! (x86run &) native: Terminated / rc=143 / GONE (1055 ms) | x86run: rc=143 / LEFT (5170 ms)
+signals kill -HUP $! (x86run &) native: Hangup / rc=129 / GONE (1021 ms) | x86run: Hangup / rc=129 / LEFT (5129 ms)
+signals kill -KILL $! (x86run &) native: Killed / rc=137 / GONE (1035 ms) | x86run: rc=137 / LEFT (5152 ms)
+signals kill -USR1 $! caught (x86run &) native: GOT-USR1 / rc=4 (1064 ms) | x86run: none (60019 ms)
+
+=== SUMMARY ===
+native: 1/1 OK
+x86run: 1/1 OK
+browser: webkit 26.6
+real program (busybox syslogd + logger over /dev/log): OK user.notice inktest: hello-unix / local3.err inktest: second-line
+real program (busybox sh trap, timeout): FAIL 3/9 rows match native (output identical: 3)
+x86run start ms (mean of 20, lower = better): 118 114
+x86run answers (usage, $PATH, 127s): OK
+x86run round trip ns: pipe 864000, socketpair 512999
+RESULT OK (OK = the native reference passed every test; the page columns are findings, not gates)

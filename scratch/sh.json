@@ -1,0 +1,6 @@
+{ "query": "?mem=384", "allowConsole": ["challenges\\.cloudflare\\.com", "Turnstile", "status of 400", "No available adapters"],
+  "steps": [
+    { "name": "bin-sh", "run": "ls -l /bin/sh; ls -l /bin/dash /usr/bin/dash 2>&1; readlink /proc/$$/exe", "expect": { "rc": 0 } },
+    { "name": "after-wait", "run": "sleep 20; ls -l /bin/sh; readlink -f /bin/sh", "timeout": 60000 },
+    { "name": "setup", "run": "grep -n 'dash' /usr/local/sbin/inksoc-uk-setup | head -8" }
+  ] }

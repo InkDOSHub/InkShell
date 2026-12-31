@@ -1,0 +1,57 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m2""-END
+native kill_handler           OK 4 ms  handler got 10
+x86run kill_handler           FAIL 198 ms  handler got 0
+native sigchld                OK 8 ms  handler got 17
+x86run sigchld                FAIL 2822 ms  handler got 0
+native kill_child             OK 105 ms  child ended by signal 15
+x86run kill_child             OK 185 ms  child ended by signal 15
+native tgkill_thread          OK 16 ms  pthread_kill=0 handler ran in target thread: yes
+x86run tgkill_thread          FAIL 3125 ms  pthread_kill=38 handler ran in target thread: no
+native pid_real               OK 5 ms  getpid 28805 /proc/self 28805; child: getppid 28805, getpid = /proc/self yes
+x86run pid_real               FAIL 136 ms  getpid 1000 /proc/self 645; child: getppid 1000, getpid = /proc/self no
+native default_action         OK 5 ms  kill self: signal 10, raise: signal 12
+x86run default_action         FAIL 115 ms  kill self: signal -1, raise: signal -1
+native sigmask_pending        OK 4 ms  held while blocked yes, sigpending 1, ran at unblock yes
+x86run sigmask_pending        FAIL 98 ms  held while blocked yes, sigpending 0, ran at unblock no
+
+| test | native | x86run |
+|---|---|---|
+| kill_handler | OK (4 ms)  | FAIL (198 ms) handler got 0 |
+| sigchld | OK (8 ms)  | FAIL (2822 ms) handler got 0 |
+| kill_child | OK (105 ms)  | OK (185 ms)  |
+| tgkill_thread | OK (16 ms)  | FAIL (3125 ms) pthread_kill=38 handler ran in target thread: no |
+| pid_real | OK (5 ms)  | FAIL (136 ms) getpid 1000 /proc/self 645; child: getppid 1000, getpid = /proc/self no |
+| default_action | OK (5 ms)  | FAIL (115 ms) kill self: signal -1, raise: signal -1 |
+| sigmask_pending | OK (4 ms)  | FAIL (98 ms) held while blocked yes, sigpending 0, ran at unblock no |
+
+ns per call, mean of N calls (lower = better)
+| path | N | getpid | fcntl(F_GETFD) |
+|---|---|---|---|
+| native | 200000 | 69 | 74 |
+| x86run | 2000 | 12499 | 127000 |
+
+ns per round trip, mean of N (lower = better)
+| path | N | pipe | socketpair |
+|---|---|---|---|
+| native | 200000 | 250 | 412 |
+| x86run | 1000 | 263000 | 263000 |
+
+/dev/log before:  /tmp ⇒ ls -l /dev/log 2>&1; pidof syslogd; echo PRE; echo m13""-END ls: /dev/log: No such file or directory PRE m13-END /tmp ⇒ 
+native syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + x86run logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+native syslogd + x86run logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+signals trap self            native: GOT-USR1 / after (31 ms) | x86run: sh: can't kill pid 1000: No such process / after (189 ms)
+signals trap while sleeping  native: GOT-TERM / rc=3 (1044 ms) | x86run: none (60011 ms)
+signals timeout              native: none (60013 ms) | x86run: none (60019 ms)
+
+=== SUMMARY ===
+native: 7/7 OK
+x86run: 1/7 OK
+browser: webkit 26.6
+real program (busybox syslogd + logger over /dev/log): OK user.notice inktest: hello-unix / local3.err inktest: second-line
+real program (busybox sh trap, timeout): FAIL 1/3 same as native
+x86run round trip ns: pipe 263000, socketpair 263000
+gate (x86run): 1/20 OK FAIL: socketpair_stream socketpair_dgram socketpair_seqpacket unix_bind_connect unix_abstract scm_rights unix_thread_wait unix_names_opts kill_handler sigchld tgkill_thread pid_real default_action sigmask_pending async_compute eintr_read sa_restart_read sigchld_siginfo sigtimedwait
+RESULT FAIL (OK = the native reference passed every test, every GATE row passed under x86run and the real program matched)
+rc=1

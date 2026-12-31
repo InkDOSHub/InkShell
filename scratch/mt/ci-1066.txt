@@ -1,0 +1,33 @@
+cancelled: START-PARTS the engine's start
+cancelled: OVERLAY-GUEST the overlay scripts in the guest
+cancelled: DATA-OPFS ~ on OPFS, 1 GB + move
+cancelled: S1 swap on unkernel
+cancelled: ST1 memory self-test button
+cancelled: NET-AFTER2 relay session
+cancelled: OS-BASE profile, time zone, services
+cancelled: S4 swap give-back on WebKit
+cancelled: VK-ON guest Vulkan on WebGPU
+cancelled: HOST-TOOLS InkShell tools on the runner (no browser)
+cancelled: DISK-SAFE a start never deletes a saved disk it cannot read
+cancelled: offline1
+cancelled: BF1 upgrade (saved disk 0.2.0 -> 0.3.0)
+cancelled: INK-UPDATE-OSC inkupdate and sw.js UPD_MIN update the page
+cancelled: S3 big swap on WebKit
+cancelled: SW-SWITCH the first start after an update that brings a new service worker
+cancelled: RELAY-LOCAL Network through a local relay (WebKit, Chromium)
+cancelled: EMPTY-ARG
+cancelled: OFFLINE-GREP
+cancelled: DISP-WL Wayland windows (vkcube)
+cancelled: XEOS-MEM2
+cancelled: boot4g
+cancelled: DEV-CHECK inkcheck reliability score on the real page
+cancelled: CATUP-PAGE
+cancelled: JITTAIL-IOS tail calls on iPhone/iPad and the way back after a crash
+cancelled: PAGE-SMALL Small page checks in WebKit
+cancelled: APP-PARTS the page's own parts (find bar, failed starts, trace of a dead start, roomtest)
+cancelled: JS-JIT js command vs qjs
+cancelled: MEM-RELOAD a reload gives the memory back
+cancelled: RAM-BIG default Linux RAM on iPhone and iPad, page memory bounded
+cancelled: M14 files
+=== SUMMARY ===
+OK   CI-ONLY 43fd171e1bfdca63e485e5852eb59fd232a22012: kept TIDY, Linux test, X86-MATRIX real x86-64 programs on x86jit (report-only), LOST-MODES permissions, owner and dates of files through the WebAssembly programs, M19 non-blocking pipes, GUEST-PROGRAMS Guest programs on unkernel under Node, GUEST-BRIDGE Bridge calls in the guest under Node

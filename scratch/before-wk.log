@@ -1,0 +1,56 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m2""-END
+native fork                   OK 8 ms  child exit 42
+x86run fork                   OK 185 ms  child exit 42
+native execve                 OK 4 ms  fork+execve self, exit 7
+x86run execve                 FAIL 175 ms  fork+execve self, exit 126
+native posix_spawn            OK 4 ms  exit 7
+x86run posix_spawn            FAIL 142 ms  exit 126
+native vfork                  OK 4 ms  vfork+execve, exit 7
+x86run vfork                  FAIL 165 ms  vfork+execve, exit 126
+native threads                OK 11 ms  8 threads x 10000 = 80000
+x86run threads                OK 697 ms  8 threads x 10000 = 80000
+native socketpair_stream      OK 5 ms  4+5 bytes
+x86run socketpair_stream      OK 115 ms  4+5 bytes
+native socketpair_dgram       OK 3 ms  4+5 bytes
+x86run socketpair_dgram       OK 114 ms  4+5 bytes
+native socketpair_seqpacket   OK 4 ms  4+5 bytes
+x86run socketpair_seqpacket   OK 117 ms  4+5 bytes
+native unix_bind_connect      OK 4 ms  server read 5 from forked client (exit 0)
+x86run unix_bind_connect      OK 155 ms  server read 5 from forked client (exit 0)
+native unix_abstract          OK 4 ms  recv 3
+x86run unix_abstract          OK 82 ms  recv 3
+native scm_rights             OK 3 ms  pipe fd passed to a forked child: read 7, child exit 0
+x86run scm_rights             OK 142 ms  pipe fd passed to a forked child: read 7, child exit 0
+native unix_thread_wait       OK 104 ms  thread accept+recv got 4
+x86run unix_thread_wait       OK 203 ms  thread accept+recv got 4
+native unix_names_opts        OK 4 ms  getsockname 1, recvfrom sender 1, SO_TYPE 2, SO_SNDBUF 131072
+x86run unix_names_opts        OK 112 ms  getsockname 1, recvfrom sender 1, SO_TYPE 2, SO_SNDBUF 131072
+native kill_handler           OK 4 ms  handler got 10
+x86run kill_handler           FAIL 99 ms  handler got 0
+native sigchld                OK 4 ms  handler got 17
+x86run sigchld                FAIL 2881 ms  handler got 0
+native kill_child             OK 105 ms  child ended by signal 15
+x86run kill_child             OK 198 ms  child ended by signal 15
+native tgkill_thread          OK 15 ms  pthread_kill=0 handler ran in target thread: yes
+x86run tgkill_thread          FAIL 3149 ms  pthread_kill=38 handler ran in target thread: no
+native pid_real               OK 4 ms  getpid 18234 /proc/self 18234; child: getppid 18234, getpid = /proc/self yes
+x86run pid_real               FAIL 136 ms  getpid 1000 /proc/self 751; child: getppid 1000, getpid = /proc/self no
+native default_action         OK 4 ms  kill self: signal 10, raise: signal 12
+x86run default_action         FAIL 143 ms  kill self: signal -1, raise: signal -1
+native sigmask_pending        OK 4 ms  held while blocked yes, sigpending 1, ran at unblock yes
+x86run sigmask_pending        FAIL 70 ms  held while blocked yes, sigpending 0, ran at unblock no
+native async_compute          OK 1004 ms  SIGALRM (alarm 1 s) ran its handler inside a loop without system calls: yes
+x86run async_compute          NONE 90018 ms  hang
+native eintr_read             OK 1005 ms  read = -1 errno 4 (EINTR 4), handler ran
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+page.evaluate: Target page, context or browser has been closed
+    at text (/tmp/claude-0/s/811604267302/scratchpad/before/x86jit/tests/procipc-page.mjs:56:5)
+    at sh (/tmp/claude-0/s/811604267302/scratchpad/before/x86jit/tests/procipc-page.mjs:76:21)
+    at async file:///tmp/claude-0/s/811604267302/scratchpad/before/x86jit/tests/procipc-page.mjs:145:13 {
+  log: []
+}
+
+Node.js v22.24.0

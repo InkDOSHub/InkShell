@@ -1,0 +1,9 @@
+=== SUMMARY ===
+PR #1046 head 7129844 | kinds: x86, code | 34 files
+| gate | state | run |
+|---|---|---|
+| X86-M3 | success | 52749863943 |
+| X86-MATRIX | success | 52749871703 |
+| Linux test | success | 52749871735 |
+| TIDY | success | 52749871287 |
+RESULT OK gates green at the exact head

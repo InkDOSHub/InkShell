@@ -1,0 +1,14 @@
+import { createRequire } from 'node:module'; const { chromium } = createRequire('/opt/node22/lib/node_modules/')('playwright');
+import { serve, openInkShell } from '/home/user/InkShell/tests/lib/page.mjs';
+const s = await serve({ root: '/home/user/InkShell' });
+const b = await chromium.launch();
+const ev = [];
+const p = await openInkShell(b, { url: s.url, log: (k, d) => ev.push(k + ' ' + d.slice(0, 160)) });
+console.log('page', await p.pageLoaded());
+console.log('boot', JSON.stringify(await p.linuxBooted()).slice(0, 400));
+console.log('uname', await p.run('uname -m'));
+console.log('echo-trap', await p.run('true # aarch64'));
+console.log('false', await p.run('false'));
+console.log('docs', await p.documents());
+console.log(ev.slice(0, 15).join('\n'), '\nmisses', s.misses.slice(0, 10));
+await b.close(); s.close();

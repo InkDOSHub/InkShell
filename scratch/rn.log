@@ -1,0 +1,21 @@
+=== SUMMARY ===
+x86jit remote backend, fake stub (Node)
+| program | output = native | exit | ms |
+|---|---|---|---|
+| hello | yes | 0 | 5 |
+| sum_reg.10000000 | yes | 0 | 14 |
+| hello-dyn a b c | yes | 0 | 82 |
+| hello-lib | yes | 0 | 241 |
+| fork-x86 /home/user/InkShell-bs/x86jit/t | yes | 0 | 380 |
+| fork-low /home/user/InkShell-bs/x86jit/t | yes | 0 | 283 |
+| spawn-x86 /tmp/spawn-node.txt | yes | 0 | 73 |
+| wait-x86 | yes | 0 | 73 |
+| threads-x86 | yes | 0 | 1642 |
+| threads-glibc | yes | 0 | 2049 |
+| threads-x86 deadlock | yes | 1 | 13 |
+mmap MAP_SHARED+PROT_WRITE of a file: ENODEV
+native hello-dyn (cwd /): same
+readlink /lib/ld-musl-x86_64.so.1 with a gcompat sysroot: the sysroot file (other paths unchanged)
+fork: largest copy per child 1.11 MB (the used window parts + 64 KB CPU state)
+stub calls by nr: {"0":26,"1":33,"3":42,"5":4,"16":5,"17":23,"57":73,"59":4,"61":79,"72":6,"79":2,"257":8,"262":1,"293":9,"1001":5,"1005":21,"1006":71}
+OK

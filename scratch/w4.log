@@ -1,0 +1,4 @@
+trace:virtual:virtual_init host addr space limit: 0xffff0000
+err:virtual:map_fixed_area out of memory for 0x7ffe0000-0x7ffe1000
+err:virtual:virtual_alloc_first_thread_data wine: failed to map the shared user data: c0000017
+{"mode":"jit","mem":"flat","ms":1262.3,"icount":451771,"exit":1,"compiles":13,"jitMs":222.82176900000024,"regs":{"rax":"e7","rcx":"f7a9687","rdx":"f7a994e","rbx":"1","rsp":"1000eba8","rbp":"5","rsi":"0","rdi":"1","r8":"1","r9":"f80e0c0","r10":"7","r11":"246","r12":"6c","r13":"f80ecd0","r14":"404ca0","r15":"1","rip":"f7a9687","flags":"44"},"unknownSys":{"323":1,"324":1}}

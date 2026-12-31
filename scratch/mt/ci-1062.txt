@@ -1,0 +1,36 @@
+cancelled: WORKER-START the programs' Workers start in every browser
+cancelled: ST1 memory self-test button
+cancelled: DISP-WL Wayland windows (vkcube)
+cancelled: DISK-SAFE a start never deletes a saved disk it cannot read
+cancelled: boot4g
+cancelled: NET-AFTER2 relay session
+cancelled: SW-SWITCH the first start after an update that brings a new service worker
+cancelled: RELAY-LOCAL Network through a local relay (WebKit, Chromium)
+cancelled: JITTAIL-IOS tail calls on iPhone/iPad and the way back after a crash
+cancelled: S4 swap give-back on WebKit
+cancelled: VK-ON guest Vulkan on WebGPU
+cancelled: START-PARTS the engine's start
+cancelled: PAGE-SMALL Small page checks in WebKit
+cancelled: OFFLINE-GREP
+cancelled: S3 big swap on WebKit
+cancelled: DATA-OPFS ~ on OPFS, 1 GB + move
+cancelled: CATUP-PAGE
+cancelled: WASM-MANY hundreds of short programs
+cancelled: INK-UPDATE-OSC inkupdate and sw.js UPD_MIN update the page
+cancelled: DEV-CHECK inkcheck reliability score on the real page
+cancelled: offline1
+cancelled: WASI-FREEZE
+cancelled: HOST-TOOLS InkShell tools on the runner (no browser)
+cancelled: BF1 upgrade (saved disk 0.2.0 -> 0.3.0)
+cancelled: APP-PARTS the page's own parts (find bar, failed starts, trace of a dead start, roomtest)
+cancelled: XEOS-MEM2
+cancelled: RAM-BIG default Linux RAM on iPhone and iPad, page memory bounded
+cancelled: READ-FAST big reads from WebAssembly programs
+cancelled: GUEST-BRIDGE Bridge calls in the guest under Node
+cancelled: MEM-RELOAD a reload gives the memory back
+cancelled: GUEST-PROGRAMS Guest programs on unkernel under Node
+cancelled: M14 files
+cancelled: JS-JIT js command vs qjs
+cancelled: M19 non-blocking pipes
+=== SUMMARY ===
+OK   CI-ONLY 294c83f57ca0857ea44365077fe90181f49f6230: kept X86-MATRIX real x86-64 programs on x86jit (report-only), TIDY, Linux test, X86-M3 x86run in the InkShell shell (Chromium + WebKit)

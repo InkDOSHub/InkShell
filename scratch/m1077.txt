@@ -1,0 +1,7 @@
+X86-WINE-WEBKIT: merge #1072's new head (main a2b6b4d3); only this PR's change remains
+
+Ported onto main's lazy shared-memory module (#1065): fork keeps lSize; mem2.mjs ?v= above main's.
+Flat and default Wine-mode JIT modules byte-identical to main (run-insn, find, sum_mem).
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Sq8Xj1CvRBMBL7WMU6g3zE

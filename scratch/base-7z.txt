@@ -1,0 +1,6 @@
+=== SUMMARY ===
+OK   REGION-HASH run-node.mjs /tmp/claude-0/s/811604267302/scratchpad/7z/7zzs i: 42 modules, 1171354 bytes, sha256 488ff1d654b08f1e309e10a3122cdcbbdb4ba208bbcc389bd5a70b2a5b654ad6, exit 0
+
+real	0m0.694s
+user	0m1.184s
+sys	0m0.195s

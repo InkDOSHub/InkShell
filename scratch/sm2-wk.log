@@ -1,0 +1,17 @@
+[0s] gate: waiting (MiniBrowser WPEWebProcess, load 0.78)
+[70s] [container-WebKit] r1 W1: {"cfg":"W1","round":1,"load":0.82,"nproc":1,"memTotal":997,"memAvail":961,"up":{"jit":20,"anon":614,"file":285,"total":919,"threads":50,"web":700,"top":"anon:rw-p:1024MB:pss63 file:r-xp:95MB:pss52 anon:rw-p:103MB:pss43 anon:rw-p:64MB:pss25 anon:rw-p:27MB:pss22 anon:rw-p:21MB:pss21 file:r-xp:130MB:pss20 anon:rw-p:27MB:pss19"},"awk":{"jit":23,"anon":590,"file":289,"total":902,"threads":52,"web":696,"top":"anon:rw-p:1024MB:pss66 file:r-xp:95MB:pss52 anon:rw-p:103MB:pss43 anon:rw-p:29MB:pss29 anon:rw-p:27MB:pss27 anon:rw-p:64MB:pss25 anon:rw-p:27MB:pss22 file:r-xp:130MB:pss20"},"par":{"jit":26,"anon":595,"file":285,"total":906,"threads":52,"web":704,"top":"anon:rw-p:1024MB:pss67 file:r-xp:95MB:pss52 anon:rw-p:103MB:pss43 anon:rw-p:29MB:pss29 anon:rw-p:29MB:pss28 anon:rw-p:64MB:pss25 anon:rw-p:27MB:pss22 anon:rw-p:29MB:pss20"},"idle":{"jit":29,"anon":561,"file":285,"total":875,"threads":44,"web":674,"top":"anon:rw-p:1024MB:pss67 file:r-xp:95MB:pss52 anon:rw-p:103MB:pss43 anon:rw-p:64MB:pss25 anon:rw-p:27MB:pss22 file:r-xp:130MB:pss20 anon:rw-p:17MB:pss17 anon:rw-p:25MB:pss17"}}
+[70s] gate: waiting (WPEWebProcess, load 1)
+[164s] [container-WebKit] r1 S1: {"cfg":"S1","round":1,"load":0.94,"nproc":1,"memTotal":994,"memAvail":954,"up":{"jit":21,"anon":642,"file":286,"total":949,"threads":51,"web":728,"top":"anon:rw-p:1024MB:pss66 file:r-xp:95MB:pss52 anon:rw-p:103MB:pss43 anon:rw-p:64MB:pss25 anon:rw-p:26MB:pss21 anon:rw-p:21MB:pss21 anon:rw-p:21MB:pss21 jit:rwxp:1024MB:pss20"},"awk":{"jit":26,"anon":642,"file":286,"total":954,"threads":53,"web":748,"top":"anon:rw-p:1024MB:pss70 file:r-xp:95MB:pss52 anon:rw-p:103MB:pss43 anon:rw-p:64MB:pss25 anon:rw-p:27MB:pss22 anon:rw-p:21MB:pss21 jit:rwxp:21MB:pss20 file:r-xp:130MB:pss20"},"par":{"jit":31,"anon":652,"file":286,"total":969,"threads":52,"web":768,"top":"anon:rw-p:1024MB:pss70 file:r-xp:95MB:pss52 anon:rw-p:103MB:pss43 anon:rw-p:64MB:pss25 anon:rw-p:27MB:pss22 anon:rw-p:21MB:pss20 jit:rwxp:20MB:pss20 file:r-xp:130MB:pss20"},"idle":{"jit":31,"anon":652,"file":286,"total":969,"threads":44,"web":768,"top":"anon:rw-p:1024MB:pss70 file:r-xp:95MB:pss52 anon:rw-p:103MB:pss43 anon:rw-p:64MB:pss25 anon:rw-p:27MB:pss22 anon:rw-p:21MB:pss20 jit:rwxp:20MB:pss20 file:r-xp:130MB:pss20"}}
+=== SUMMARY ===
+[container-WebKit] browser PSS in MB (smaller = better), medians of 1 rounds; jit = anonymous executable, anon = other anonymous, file = file-backed
+| machine | guest MemTotal / MemAvailable | point | total | jit | anon | file | web process threads |
+|---|---|---|---|---|---|---|---|
+| W1 | 997 / 961 | up | 919 | 20 | 614 | 285 | 50 |
+| W1 | 997 / 961 | awk | 902 | 23 | 590 | 289 | 52 |
+| W1 | 997 / 961 | par | 906 | 26 | 595 | 285 | 52 |
+| W1 | 997 / 961 | idle | 875 | 29 | 561 | 285 | 44 |
+| S1 | 994 / 954 | up | 949 | 21 | 642 | 286 | 51 |
+| S1 | 994 / 954 | awk | 954 | 26 | 642 | 286 | 53 |
+| S1 | 994 / 954 | par | 969 | 31 | 652 | 286 | 52 |
+| S1 | 994 / 954 | idle | 969 | 31 | 652 | 286 | 44 |
+[container-WebKit] RESULT OK

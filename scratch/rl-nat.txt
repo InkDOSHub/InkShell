@@ -1,0 +1,8 @@
+readlink /tmp/rl/link: file
+readlink /tmp/rl/file: errno 22
+readlink /tmp/rl/missing: errno 2
+realpath /tmp/rl/link: /tmp/rl/file
+realpath /tmp/rl/file: /tmp/rl/file
+self exe absolute: 1
+pid exe = self exe: 1
+realpath self exe = self exe: 1

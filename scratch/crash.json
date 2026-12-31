@@ -1,0 +1,1 @@
+{ "query": "?mem=384", "allowConsole": ["."], "steps": [ { "name": "crash", "crash": true }, { "name": "after", "run": "uname -m", "expect": { "stdout": "^aarch64$" } } ] }

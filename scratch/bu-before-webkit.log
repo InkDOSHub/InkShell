@@ -1,0 +1,102 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m2""-END
+native fork                   OK 10 ms  child exit 42
+x86run fork                   OK 408 ms  child exit 42
+native execve                 OK 13 ms  fork+execve self, exit 7
+x86run execve                 FAIL 332 ms  fork+execve self, exit 126
+native posix_spawn            OK 12 ms  exit 7
+x86run posix_spawn            FAIL 254 ms  exit 126
+native vfork                  OK 12 ms  vfork+execve, exit 7
+x86run vfork                  FAIL 294 ms  vfork+execve, exit 126
+native threads                OK 18 ms  8 threads x 10000 = 80000
+x86run threads                OK 1625 ms  8 threads x 10000 = 80000
+native socketpair_stream      OK 4 ms  4+5 bytes
+x86run socketpair_stream      FAIL 287 ms  socketpair: Function not implemented
+native socketpair_dgram       OK 4 ms  4+5 bytes
+x86run socketpair_dgram       FAIL 208 ms  socketpair: Function not implemented
+native socketpair_seqpacket   OK 12 ms  4+5 bytes
+x86run socketpair_seqpacket   FAIL 281 ms  socketpair: Function not implemented
+native unix_bind_connect      OK 10 ms  server read 5 from forked client (exit 0)
+x86run unix_bind_connect      FAIL 227 ms  socket: Function not implemented
+native unix_abstract          OK 5 ms  recv 3
+x86run unix_abstract          FAIL 215 ms  socket: Function not implemented
+native scm_rights             OK 15 ms  pipe fd passed to a forked child: read 7, child exit 0
+x86run scm_rights             FAIL 293 ms  socketpair: Function not implemented
+native unix_thread_wait       OK 110 ms  thread accept+recv got 4
+x86run unix_thread_wait       FAIL 246 ms  socket: Function not implemented
+native unix_names_opts        OK 7 ms  getsockname 1, recvfrom sender 1, SO_TYPE 2, SO_SNDBUF 131072
+x86run unix_names_opts        FAIL 201 ms  socket: Function not implemented
+native kill_handler           OK 9 ms  handler got 10
+x86run kill_handler           FAIL 212 ms  handler got 0
+native sigchld                OK 12 ms  handler got 17
+x86run sigchld                FAIL 3092 ms  handler got 0
+native kill_child             OK 115 ms  child ended by signal 15
+x86run kill_child             OK 423 ms  child ended by signal 15
+native tgkill_thread          OK 26 ms  pthread_kill=0 handler ran in target thread: yes
+x86run tgkill_thread          FAIL 3361 ms  pthread_kill=38 handler ran in target thread: no
+native sigsegv_handler        OK 11 ms  fault caught as signal 11
+x86run sigsegv_handler        FAIL 370 ms  write to PROT_NONE did not fault
+native mapshared_anon_fork    OK 8 ms  parent sees 1234 after child wrote 1234
+x86run mapshared_anon_fork    FAIL 362 ms  parent sees 1 after child wrote 1234
+native memfd_two_maps         OK 8 ms  second map sees 77, pread sees 77
+x86run memfd_two_maps         FAIL 231 ms  memfd_create: Function not implemented
+native memfd_scm_shared       OK 7 ms  parent map sees 4321 (child exit 0)
+x86run memfd_scm_shared       FAIL 259 ms  socketpair: Function not implemented
+native shm_open               OK 11 ms  parent sees 555
+x86run shm_open               FAIL 284 ms  mmap: No such device
+native eventfd_epoll          OK 8 ms  empty 0, ready 1, value 3
+x86run eventfd_epoll          FAIL 244 ms  eventfd: Function not implemented
+native fixed_maps             OK 8 ms  0x7ffe0000 -> 0x7ffe0000, 1 GB reserve at 4 GB -> 0x100000000
+x86run fixed_maps             FAIL 253 ms  0x7ffe0000 -> 0xffffffffffffffff, 1 GB reserve at 4 GB -> 0xffffffffffffffff
+
+| test | native | x86run |
+|---|---|---|
+| fork | OK (10 ms)  | OK (408 ms)  |
+| execve | OK (13 ms)  | FAIL (332 ms) fork+execve self, exit 126 |
+| posix_spawn | OK (12 ms)  | FAIL (254 ms) exit 126 |
+| vfork | OK (12 ms)  | FAIL (294 ms) vfork+execve, exit 126 |
+| threads | OK (18 ms)  | OK (1625 ms)  |
+| socketpair_stream | OK (4 ms)  | FAIL (287 ms) socketpair: Function not implemented |
+| socketpair_dgram | OK (4 ms)  | FAIL (208 ms) socketpair: Function not implemented |
+| socketpair_seqpacket | OK (12 ms)  | FAIL (281 ms) socketpair: Function not implemented |
+| unix_bind_connect | OK (10 ms)  | FAIL (227 ms) socket: Function not implemented |
+| unix_abstract | OK (5 ms)  | FAIL (215 ms) socket: Function not implemented |
+| scm_rights | OK (15 ms)  | FAIL (293 ms) socketpair: Function not implemented |
+| unix_thread_wait | OK (110 ms)  | FAIL (246 ms) socket: Function not implemented |
+| unix_names_opts | OK (7 ms)  | FAIL (201 ms) socket: Function not implemented |
+| kill_handler | OK (9 ms)  | FAIL (212 ms) handler got 0 |
+| sigchld | OK (12 ms)  | FAIL (3092 ms) handler got 0 |
+| kill_child | OK (115 ms)  | OK (423 ms)  |
+| tgkill_thread | OK (26 ms)  | FAIL (3361 ms) pthread_kill=38 handler ran in target thread: no |
+| sigsegv_handler | OK (11 ms)  | FAIL (370 ms) write to PROT_NONE did not fault |
+| mapshared_anon_fork | OK (8 ms)  | FAIL (362 ms) parent sees 1 after child wrote 1234 |
+| memfd_two_maps | OK (8 ms)  | FAIL (231 ms) memfd_create: Function not implemented |
+| memfd_scm_shared | OK (7 ms)  | FAIL (259 ms) socketpair: Function not implemented |
+| shm_open | OK (11 ms)  | FAIL (284 ms) mmap: No such device |
+| eventfd_epoll | OK (8 ms)  | FAIL (244 ms) eventfd: Function not implemented |
+| fixed_maps | OK (8 ms)  | FAIL (253 ms) 0x7ffe0000 -> 0xffffffffffffffff, 1 GB reserve at 4 GB -> 0xffffffffffffffff |
+
+ns per call, mean of N calls (lower = better)
+| path | N | getppid | fcntl(F_GETFD) |
+|---|---|---|---|
+| native | 200000 | 130 | 70 |
+| x86run | 2000 | 28000 | 141000 |
+
+ns per round trip, mean of N (lower = better)
+| path | N | pipe | socketpair |
+|---|---|---|---|
+| native | 200000 | 348 | 438 |
+| x86run | 1000 | ? | ? |
+
+/dev/log before:  /tmp ⇒ ls -l /dev/log 2>&1; pidof syslogd; echo PRE; echo m30""-END ls: /dev/log: No such file or directory PRE m30-END /tmp ⇒ 
+native syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + x86run logger   none:  -f "syslogd -n -O /tmp/sl.log"; sleep 1; sed "s/^/LOG /" /tmp/sl.log; echo m32""-END syslogd: socket(AF_INET,2,0): Function not implemented sed: /tmp/sl.log: No such file or directory m32-END /tmp ⇒ 
+native syslogd + x86run logger   none:  sleep 1; sed "s/^/LOG /" /tmp/sl.log; echo m33""-END LOG Dec 28 02:12:13 unkernel syslog.info syslogd started: BusyBox v1.37.0 LOG Dec 28 02:12:14 unkernel syslog.info syslogd exiting m33-END /tmp ⇒ 
+x86run syslogd + native logger   none:  -f "syslogd -n -O /tmp/sl.log"; sleep 1; sed "s/^/LOG /" /tmp/sl.log; echo m34""-END syslogd: socket(AF_INET,2,0): Function not implemented sed: /tmp/sl.log: No such file or directory m34-END /tmp ⇒ 
+
+=== SUMMARY ===
+native: 24/24 OK
+x86run: 3/24 OK
+browser: webkit 26.6
+real program (busybox syslogd + logger over /dev/log): FAIL user.notice inktest: hello-unix / local3.err inktest: second-line
+gate (x86run): 0/8 OK FAIL: socketpair_stream socketpair_dgram socketpair_seqpacket unix_bind_connect unix_abstract scm_rights unix_thread_wait unix_names_opts
+RESULT FAIL (OK = the native reference passed every test, every GATE row passed under x86run and the real program matched)

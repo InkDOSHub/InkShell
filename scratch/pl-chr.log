@@ -1,0 +1,10 @@
+gate passed 15:06:33 load 0.82
+OK   every style sheet of the page arrives: [["/app/terminal.css",200],["/app/settings.css",200],["/app/files.css",200]]
+OK   nothing is shown before the style is there: first paint at 784 ms, the style came after 700 ms
+OK   the terminal is dark: rgb(11, 11, 13)
+OK   the arrows are a cross: grid
+OK   Settings covers the terminal: fixed
+OK   Files is a grid: grid
+OK   a program is a row: flex
+=== SUMMARY ===
+RESULT OK page-look: 7/7 [CI-Chromium]

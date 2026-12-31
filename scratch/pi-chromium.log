@@ -1,0 +1,109 @@
+native fork                   OK 7 ms  child exit 42
+qemu   fork                   NONE 109 ms  no line: && timeout 60 /tmp/procipc-x86 fork 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m2""-END RC=1 m2-END /tmp ⇒ 
+x86run fork                   OK 271 ms  child exit 42
+native execve                 OK 6 ms  fork+execve self, exit 7
+qemu   execve                 NONE 94 ms  no line:  timeout 60 /tmp/procipc-x86 execve 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m4""-END RC=1 m4-END /tmp ⇒ 
+x86run execve                 FAIL 228 ms  fork+execve self, exit 126
+native posix_spawn            OK 6 ms  exit 7
+qemu   posix_spawn            NONE 89 ms  no line: out 60 /tmp/procipc-x86 posix_spawn 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m6""-END RC=1 m6-END /tmp ⇒ 
+x86run posix_spawn            FAIL 189 ms  exit 126
+native vfork                  OK 7 ms  vfork+execve, exit 7
+qemu   vfork                  NONE 91 ms  no line: & timeout 60 /tmp/procipc-x86 vfork 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m8""-END RC=1 m8-END /tmp ⇒ 
+x86run vfork                  FAIL 243 ms  vfork+execve, exit 126
+native threads                OK 16 ms  8 threads x 10000 = 80000
+qemu   threads                NONE 60 ms  no line: meout 60 /tmp/procipc-x86 threads 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m10""-END RC=1 m10-END /tmp ⇒ 
+x86run threads                OK 719 ms  8 threads x 10000 = 80000
+native socketpair_stream      OK 5 ms  4+5 bytes
+qemu   socketpair_stream      NONE 132 ms  no line: tmp/procipc-x86 socketpair_stream 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m12""-END RC=1 m12-END /tmp ⇒ 
+x86run socketpair_stream      FAIL 180 ms  socketpair: Function not implemented
+native socketpair_dgram       OK 9 ms  4+5 bytes
+qemu   socketpair_dgram       NONE 88 ms  no line: /tmp/procipc-x86 socketpair_dgram 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m14""-END RC=1 m14-END /tmp ⇒ 
+x86run socketpair_dgram       FAIL 195 ms  socketpair: Function not implemented
+native socketpair_seqpacket   OK 7 ms  4+5 bytes
+qemu   socketpair_seqpacket   NONE 83 ms  no line: /procipc-x86 socketpair_seqpacket 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m16""-END RC=1 m16-END /tmp ⇒ 
+x86run socketpair_seqpacket   FAIL 177 ms  socketpair: Function not implemented
+native unix_bind_connect      OK 6 ms  server read 5 from forked client (exit 0)
+qemu   unix_bind_connect      NONE 104 ms  no line: tmp/procipc-x86 unix_bind_connect 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m18""-END RC=1 m18-END /tmp ⇒ 
+x86run unix_bind_connect      FAIL 187 ms  socket: Function not implemented
+native unix_abstract          OK 5 ms  recv 3
+qemu   unix_abstract          NONE 94 ms  no line: 60 /tmp/procipc-x86 unix_abstract 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m20""-END RC=1 m20-END /tmp ⇒ 
+x86run unix_abstract          FAIL 186 ms  socket: Function not implemented
+native scm_rights             OK 7 ms  pipe fd passed to a forked child: read 7, child exit 0
+qemu   scm_rights             NONE 73 ms  no line: ut 60 /tmp/procipc-x86 scm_rights 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m22""-END RC=1 m22-END /tmp ⇒ 
+x86run scm_rights             FAIL 149 ms  socketpair: Function not implemented
+native kill_handler           OK 5 ms  handler got 10
+qemu   kill_handler           NONE 99 ms  no line:  60 /tmp/procipc-x86 kill_handler 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m24""-END RC=1 m24-END /tmp ⇒ 
+x86run kill_handler           FAIL 153 ms  handler got 0
+native sigchld                OK 5 ms  handler got 17
+qemu   sigchld                NONE 88 ms  no line: meout 60 /tmp/procipc-x86 sigchld 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m26""-END RC=1 m26-END /tmp ⇒ 
+x86run sigchld                FAIL 2722 ms  handler got 0
+native kill_child             OK 109 ms  child ended by signal 15
+qemu   kill_child             NONE 72 ms  no line: ut 60 /tmp/procipc-x86 kill_child 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m28""-END RC=1 m28-END /tmp ⇒ 
+x86run kill_child             OK 274 ms  child ended by signal 15
+native tgkill_thread          OK 18 ms  pthread_kill=0 handler ran in target thread: yes
+qemu   tgkill_thread          NONE 102 ms  no line: 60 /tmp/procipc-x86 tgkill_thread 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m30""-END RC=1 m30-END /tmp ⇒ 
+x86run tgkill_thread          FAIL 3205 ms  pthread_kill=38 handler ran in target thread: no
+native sigsegv_handler        OK 6 ms  fault caught as signal 11
+qemu   sigsegv_handler        NONE 90 ms  no line:  /tmp/procipc-x86 sigsegv_handler 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m32""-END RC=1 m32-END /tmp ⇒ 
+x86run sigsegv_handler        FAIL 194 ms  write to PROT_NONE did not fault
+native mapshared_anon_fork    OK 12 ms  parent sees 1234 after child wrote 1234
+qemu   mapshared_anon_fork    NONE 93 ms  no line: p/procipc-x86 mapshared_anon_fork 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m34""-END RC=1 m34-END /tmp ⇒ 
+x86run mapshared_anon_fork    FAIL 330 ms  parent sees 1 after child wrote 1234
+native memfd_two_maps         OK 6 ms  second map sees 77, pread sees 77
+qemu   memfd_two_maps         NONE 88 ms  no line: 0 /tmp/procipc-x86 memfd_two_maps 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m36""-END RC=1 m36-END /tmp ⇒ 
+x86run memfd_two_maps         FAIL 138 ms  memfd_create: Function not implemented
+native memfd_scm_shared       OK 9 ms  parent map sees 4321 (child exit 0)
+qemu   memfd_scm_shared       NONE 95 ms  no line: /tmp/procipc-x86 memfd_scm_shared 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m38""-END RC=1 m38-END /tmp ⇒ 
+x86run memfd_scm_shared       FAIL 192 ms  socketpair: Function not implemented
+native shm_open               OK 13 ms  parent sees 555
+qemu   shm_open               NONE 70 ms  no line: eout 60 /tmp/procipc-x86 shm_open 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m40""-END RC=1 m40-END /tmp ⇒ 
+x86run shm_open               FAIL 202 ms  mmap: No such device
+native eventfd_epoll          OK 6 ms  empty 0, ready 1, value 3
+qemu   eventfd_epoll          NONE 84 ms  no line: 60 /tmp/procipc-x86 eventfd_epoll 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m42""-END RC=1 m42-END /tmp ⇒ 
+x86run eventfd_epoll          FAIL 197 ms  eventfd: Function not implemented
+native fixed_maps             OK 5 ms  0x7ffe0000 -> 0x7ffe0000, 1 GB reserve at 4 GB -> 0x100000000
+qemu   fixed_maps             NONE 114 ms  no line: ut 60 /tmp/procipc-x86 fixed_maps 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m44""-END RC=1 m44-END /tmp ⇒ 
+x86run fixed_maps             FAIL 209 ms  0x7ffe0000 -> 0xffffffffffffffff, 1 GB reserve at 4 GB -> 0xffffffffffffffff
+
+| test | native | qemu | x86run |
+|---|---|---|---|
+| fork | OK (7 ms)  | FAIL (109 ms) no line: && timeout 60 /tmp/procipc-x86 fork 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m2""-END RC=1 m2-END /tmp ⇒  | OK (271 ms)  |
+| execve | OK (6 ms)  | FAIL (94 ms) no line:  timeout 60 /tmp/procipc-x86 execve 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m4""-END RC=1 m4-END /tmp ⇒  | FAIL (228 ms) fork+execve self, exit 126 |
+| posix_spawn | OK (6 ms)  | FAIL (89 ms) no line: out 60 /tmp/procipc-x86 posix_spawn 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m6""-END RC=1 m6-END /tmp ⇒  | FAIL (189 ms) exit 126 |
+| vfork | OK (7 ms)  | FAIL (91 ms) no line: & timeout 60 /tmp/procipc-x86 vfork 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m8""-END RC=1 m8-END /tmp ⇒  | FAIL (243 ms) vfork+execve, exit 126 |
+| threads | OK (16 ms)  | FAIL (60 ms) no line: meout 60 /tmp/procipc-x86 threads 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m10""-END RC=1 m10-END /tmp ⇒  | OK (719 ms)  |
+| socketpair_stream | OK (5 ms)  | FAIL (132 ms) no line: tmp/procipc-x86 socketpair_stream 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m12""-END RC=1 m12-END /tmp ⇒  | FAIL (180 ms) socketpair: Function not implemented |
+| socketpair_dgram | OK (9 ms)  | FAIL (88 ms) no line: /tmp/procipc-x86 socketpair_dgram 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m14""-END RC=1 m14-END /tmp ⇒  | FAIL (195 ms) socketpair: Function not implemented |
+| socketpair_seqpacket | OK (7 ms)  | FAIL (83 ms) no line: /procipc-x86 socketpair_seqpacket 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m16""-END RC=1 m16-END /tmp ⇒  | FAIL (177 ms) socketpair: Function not implemented |
+| unix_bind_connect | OK (6 ms)  | FAIL (104 ms) no line: tmp/procipc-x86 unix_bind_connect 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m18""-END RC=1 m18-END /tmp ⇒  | FAIL (187 ms) socket: Function not implemented |
+| unix_abstract | OK (5 ms)  | FAIL (94 ms) no line: 60 /tmp/procipc-x86 unix_abstract 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m20""-END RC=1 m20-END /tmp ⇒  | FAIL (186 ms) socket: Function not implemented |
+| scm_rights | OK (7 ms)  | FAIL (73 ms) no line: ut 60 /tmp/procipc-x86 scm_rights 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m22""-END RC=1 m22-END /tmp ⇒  | FAIL (149 ms) socketpair: Function not implemented |
+| kill_handler | OK (5 ms)  | FAIL (99 ms) no line:  60 /tmp/procipc-x86 kill_handler 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m24""-END RC=1 m24-END /tmp ⇒  | FAIL (153 ms) handler got 0 |
+| sigchld | OK (5 ms)  | FAIL (88 ms) no line: meout 60 /tmp/procipc-x86 sigchld 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m26""-END RC=1 m26-END /tmp ⇒  | FAIL (2722 ms) handler got 0 |
+| kill_child | OK (109 ms)  | FAIL (72 ms) no line: ut 60 /tmp/procipc-x86 kill_child 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m28""-END RC=1 m28-END /tmp ⇒  | OK (274 ms)  |
+| tgkill_thread | OK (18 ms)  | FAIL (102 ms) no line: 60 /tmp/procipc-x86 tgkill_thread 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m30""-END RC=1 m30-END /tmp ⇒  | FAIL (3205 ms) pthread_kill=38 handler ran in target thread: no |
+| sigsegv_handler | OK (6 ms)  | FAIL (90 ms) no line:  /tmp/procipc-x86 sigsegv_handler 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m32""-END RC=1 m32-END /tmp ⇒  | FAIL (194 ms) write to PROT_NONE did not fault |
+| mapshared_anon_fork | OK (12 ms)  | FAIL (93 ms) no line: p/procipc-x86 mapshared_anon_fork 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m34""-END RC=1 m34-END /tmp ⇒  | FAIL (330 ms) parent sees 1 after child wrote 1234 |
+| memfd_two_maps | OK (6 ms)  | FAIL (88 ms) no line: 0 /tmp/procipc-x86 memfd_two_maps 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m36""-END RC=1 m36-END /tmp ⇒  | FAIL (138 ms) memfd_create: Function not implemented |
+| memfd_scm_shared | OK (9 ms)  | FAIL (95 ms) no line: /tmp/procipc-x86 memfd_scm_shared 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m38""-END RC=1 m38-END /tmp ⇒  | FAIL (192 ms) socketpair: Function not implemented |
+| shm_open | OK (13 ms)  | FAIL (70 ms) no line: eout 60 /tmp/procipc-x86 shm_open 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m40""-END RC=1 m40-END /tmp ⇒  | FAIL (202 ms) mmap: No such device |
+| eventfd_epoll | OK (6 ms)  | FAIL (84 ms) no line: 60 /tmp/procipc-x86 eventfd_epoll 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m42""-END RC=1 m42-END /tmp ⇒  | FAIL (197 ms) eventfd: Function not implemented |
+| fixed_maps | OK (5 ms)  | FAIL (114 ms) no line: ut 60 /tmp/procipc-x86 fixed_maps 2>&1 | grep -E '^T |rror|signal|not '; echo RC=$?; echo m44""-END RC=1 m44-END /tmp ⇒  | FAIL (209 ms) 0x7ffe0000 -> 0xffffffffffffffff, 1 GB reserve at 4 GB -> 0xffffffffffffffff |
+
+browser RSS (MB, lower = better)
+| state | MB | note |
+|---|---|---|
+| guest booted, no extra Worker | 798 |  |
+| 1 Workers x 4 GB, untouched | 798 | ok 4294967296 |
+| 4 Workers x 4 GB, untouched | 803 | ok 4294967296 |
+| 8 Workers x 4 GB, untouched | 805 | ok 4294967296 |
+| 10 Workers x 4 GB, untouched | 810 | ok 4294967296 |
+| 10 Workers x 4 GB, 55 MB touched in each | 1380 |  |
+| guest shell still answers |  | yes |
+
+=== SUMMARY ===
+native: 22/22 OK
+qemu: 0/22 OK
+x86run: 3/22 OK
+browser: chromium 159.0.8154.112
+RESULT OK (OK = the native reference passed every test; the page columns are findings, not gates)

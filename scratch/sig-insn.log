@@ -1,0 +1,8 @@
+6693 cases
+interp: 6693/6693 cases match (363 ms)
+jit compiled 58 op kinds: adc add and bsf bt cmov cmp dec imul2 imul3 inc jcc lea mov movd_from movd_to movhp movlp movq_x movsx movx movzx neg not or pmovmskb ret rol ror sar sbb setcc shl shr sse:paddb sse:paddd sse:paddq sse:paddw sse:pand sse:pandn sse:pcmpeqb sse:pcmpeqd sse:pcmpeqw sse:pcmpgtb sse:pcmpgtd sse:pcmpgtw sse:pmaxub sse:pminub sse:por sse:psubb sse:psubd sse:psubq sse:psubw sse:pxor sub syscall test xor
+jit: 6693/6693 cases match (9321 ms)
+jit-tlb: 6693/6693 cases match (10012 ms)
+jit-low: 6693/6693 cases match (9804 ms)
+=== SUMMARY ===
+OK 6693 single-instruction cases, native = interpreter = JIT (and JIT linked at 0x10000)

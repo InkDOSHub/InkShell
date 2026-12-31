@@ -1,0 +1,269 @@
+2026-12-28T18:33:41.871Z pw:browser <launching> /tmp/claude-0/s/811604267302/scratchpad/pwwk/b/webkit-2359/pw_run.sh --inspector-pipe --headless --no-startup-window
+2026-12-28T18:33:41.876Z pw:browser <launched> pid=935
+2026-12-28T18:33:41.952Z pw:browser [pid=935][err] 
+2026-12-28T18:33:41.952Z pw:browser [pid=935][err] ** (MiniBrowser:941): CRITICAL **: 18:33:41.951: WebKitWebView is-controlled-by-automation set but automation is not allowed in the context, falling back to default session.
+2026-12-28T18:33:42.059Z pw:browser [pid=935][err] [GC<0x7f4117400108>: starting 0.048000ms]
+2026-12-28T18:33:42.296Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: starting 0.043000ms]
+2026-12-28T18:33:42.659Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: starting 0.018000ms]
+2026-12-28T18:33:42.819Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4309287 exceed bytes allowed: 4194304 normal bytes: 784073 oversized bytes: 3525214 last oversized: 303198
+2026-12-28T18:33:42.825Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 4716kb => EdenCollection, ca=4208.288086kb h=2104.144043kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.707400ms 3+0 v=170kb (C:16 M:0 P1:0 P2:49 P3:103) o=31 b=0 i#2:N<WsOJw>Pbc tp=0.720300ms 3+0 v=170kb (C:17 M:0 P1:0 P2:49 P3:103) o=31 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 4223kb, p=6.079000ms (max 6.079000), cycle 6.066000ms END]
+2026-12-28T18:33:42.825Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.825Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.074000ms]
+2026-12-28T18:33:42.836Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4606488 exceed bytes allowed: 4194304 normal bytes: 34968 oversized bytes: 4571520 last oversized: 2031712
+2026-12-28T18:33:42.839Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 9270kb => FullCollection, ca=4498.523438kb h=2249.261719kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=1 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 431+0 v=133kb (C:133 M:0 P1:0 P2:0 P3:0) o=6 b=1 257+0 v=168kb (C:168 M:0 P1:0 P2:0 P3:0) o=11 b=1 i#2:N<WsOJw>Pbc tp=0.300000ms 3+0 v=168kb (C:168 M:0 P1:0 P2:0 P3:0) o=11 b=1 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 234kb, p=2.237000ms (max 6.079000), cycle 2.226000ms END]
+2026-12-28T18:33:42.839Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.841Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.113000ms]
+2026-12-28T18:33:42.851Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4060504 exceed bytes allowed: 3954369 normal bytes: 233930 oversized bytes: 3826574 last oversized: 368736
+2026-12-28T18:33:42.852Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 5099kb => EdenCollection, ca=3965.335938kb h=1982.667969kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=11 b=1 i#1:N<CsMsrShDMsm(1)> tp=0.300000ms 16+0 p=1.431000ms (max 6.079000)...]
+2026-12-28T18:33:42.857Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: C a=360kb hf=0.182 mu=0.573 v=1kb (C:0 M:0 P1:0 P2:0 P3:0) o=24 b=1 i#2:N<WsOJw>Pbc tp=0.300000ms 0+1 v=1kb (C:0 M:0 P1:0 P2:0 P3:0) o=24 b=1 i#3:P<ShCsMsm(1)> tp=0.322200ms 0+1 v=1kb (C:0 M:0 P1:0 P2:0 P3:0) o=24 b=1 i#4:P<Msm(0)ShCsMsrDCbDomoWsOJw>Pbc => 4549kb, p=4.000000ms (max 6.079000), cycle 6.357000ms END]
+2026-12-28T18:33:42.857Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.858Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.029000ms]
+2026-12-28T18:33:42.866Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4139840 exceed bytes allowed: 3954369 normal bytes: 67744 oversized bytes: 4072096 last oversized: 1925216
+2026-12-28T18:33:42.869Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 11021kb => FullCollection, ca=4042.812500kb h=2021.406250kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=1 i#1:N<CsMsrShDMsm(0)> tp=0.349200ms 149+0 v=96kb (C:91 M:0 P1:0 P2:0 P3:4) o=16 b=1 408+0 v=169kb (C:164 M:0 P1:0 P2:0 P3:4) o=17 b=1 i#2:N<WsOJw>Pbc tp=0.300000ms 3+0 v=169kb (C:164 M:0 P1:0 P2:0 P3:4) o=17 b=1 i#3:P<WsOJwMsrShCsMsm(0)DCbDomo>Pbc => 2107kb, p=2.799000ms (max 6.079000), cycle 2.664000ms END]
+2026-12-28T18:33:42.869Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.869Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.074000ms]
+2026-12-28T18:33:42.872Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 3097344 exceed bytes allowed: 2157922 normal bytes: 16960 oversized bytes: 3080384 last oversized: 1155168
+2026-12-28T18:33:42.875Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 3802kb => EdenCollection, ca=3024.750000kb h=1512.375000kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=17 b=1 i#1:N<CsMsrShDMsm(1)> tp=0.300000ms 12+1 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=19 b=1 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=19 b=1 i#3:P<CsShMsm(0)MsrDCbDomoWsOJw>Pbc => 3252kb, p=1.132000ms (max 6.079000), cycle 1.119000ms END]
+2026-12-28T18:33:42.875Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.877Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.026000ms]
+2026-12-28T18:33:42.881Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 2810624 exceed bytes allowed: 2157922 normal bytes: 16960 oversized bytes: 2793664 last oversized: 1638496
+2026-12-28T18:33:42.898Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 8146kb => FullCollection, ca=2744.750000kb h=1372.375000kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=2 i#1:N<CsMsrShDMsm(0)> tp=2.460300ms 434+0 v=169kb (C:168 M:0 P1:0 P2:0 P3:0) o=12 b=2 i#2:N<WsOJw>Pbc tp=0.300000ms 3+0 v=169kb (C:168 M:0 P1:0 P2:0 P3:0) o=12 b=2 i#3:P<WsOJwMsrShCsMsm(0)DCbDomo>Pbc => 1826kb, p=16.815000ms (max 16.815000), cycle 16.681000ms END]
+2026-12-28T18:33:42.898Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.901Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.049000ms]
+2026-12-28T18:33:42.901Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 2622089 exceed bytes allowed: 2323902 normal bytes: 16960 oversized bytes: 2605129 last oversized: 966633
+2026-12-28T18:33:42.903Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 3337kb => EdenCollection, ca=2560.633789kb h=1280.316895kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=12 b=1 i#1:N<CsMsrShDMsm(1)> tp=0.588000ms 12+1 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=14 b=1 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=14 b=1 i#3:P<CsShMsm(0)MsrDCbDomoWsOJw>Pbc => 2787kb, p=2.653000ms (max 16.815000), cycle 2.646000ms END]
+2026-12-28T18:33:42.903Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.904Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.057000ms]
+2026-12-28T18:33:42.906Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 2423663 exceed bytes allowed: 2323902 normal bytes: 243788 oversized bytes: 2179875 last oversized: 188512
+2026-12-28T18:33:42.907Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 5707kb => FullCollection, ca=2366.858398kb h=1183.429199kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=8 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 433+0 v=170kb (C:170 M:0 P1:0 P2:0 P3:0) o=10 b=8 i#2:N<WsOJw>Pbc tp=0.300000ms 2+0 v=170kb (C:170 M:0 P1:0 P2:0 P3:0) o=10 b=8 i#3:P<WsOJwMsrShCsMsm(0)DCbDomo>Pbc => 241kb, p=0.545000ms (max 16.815000), cycle 0.537000ms END]
+2026-12-28T18:33:42.907Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.907Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.061000ms]
+2026-12-28T18:33:42.909Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4630400 exceed bytes allowed: 3947276 normal bytes: 197643 oversized bytes: 4432757 last oversized: 1450080
+2026-12-28T18:33:42.909Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 5312kb => EdenCollection, ca=4521.875000kb h=2260.937500kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=10 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 3+0 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=11 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=11 b=0 i#3:P<CsMsrShMsm(0)DCbDomoWsOJw>Pbc => 4763kb, p=0.238000ms (max 16.815000), cycle 0.231000ms END]
+2026-12-28T18:33:42.909Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.909Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.005000ms]
+2026-12-28T18:33:42.911Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4794048 exceed bytes allowed: 3947276 normal bytes: 140201 oversized bytes: 4653847 last oversized: 1155168
+2026-12-28T18:33:42.912Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 9994kb => FullCollection, ca=4681.687500kb h=2340.843750kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 429+0 v=170kb (C:170 M:0 P1:0 P2:0 P3:0) o=6 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 2+0 v=170kb (C:170 M:0 P1:0 P2:0 P3:0) o=6 b=0 i#3:P<WsOJwMsrShCsMsm(0)DCbDomo>Pbc => 240kb, p=0.487000ms (max 16.815000), cycle 0.476000ms END]
+2026-12-28T18:33:42.912Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:42.912Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.031000ms]
+2026-12-28T18:33:43.002Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: START M 23307kb => EdenCollection, ca=27430.540039kb h=21721.459961kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 0+0 v=648kb (C:111 M:0 P1:12 P2:522 P3:0) o=2 b=0 454+0 v=3795kb (C:172 M:0 P1:934 P2:1729 P3:958) o=11 b=0 0+0 v=3795kb (C:172 M:0 P1:934 P2:1729 P3:958) o=11 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 27+0 v=3806kb (C:173 M:0 P1:936 P2:1730 P3:965) o=13 b=0 i#3:P<WsO> tp=0.300000ms 0+0 v=3806kb (C:173 M:0 P1:936 P2:1730 P3:965) o=13 b=0 i#4:P<WsOJwShMsrCsDMsm(0)CbDomo>Pbc => 23913kb, p=6.026000ms (max 16.815000), cycle 5.985000ms END]
+2026-12-28T18:33:43.002Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:43.002Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: epilogue 0.351000ms]
+2026-12-28T18:33:44.019Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: START M 27037kb => FullCollection, ca=162.699219kb h=48989.300781kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=260 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 495+0 p=0.618000ms (max 16.815000)...]
+2026-12-28T18:33:44.025Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: M a=0kb hf=0.000 mu=0.700 v=3795kb (C:1320 M:0 P1:1171 P2:1276 P3:26) o=7 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 98+0 v=3809kb (C:1326 M:0 P1:1172 P2:1280 P3:30) o=9 b=0 i#3:P<Ws> tp=0.300000ms 1+0 v=3809kb (C:1326 M:0 P1:1172 P2:1280 P3:30) o=9 b=0 i#4:P<OWsJwShMsrCsDMsm(0)CbDomo>Pbc => 7750kb, p=3.351000ms (max 16.815000), cycle 6.073000ms END]
+2026-12-28T18:33:44.025Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:44.031Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: epilogue 5.755000ms]
+2026-12-28T18:33:48.188Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 40472870 exceed bytes allowed: 25617958 normal bytes: 179315 oversized bytes: 40293555 last oversized: 13431217
+2026-12-28T18:33:48.192Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: START M 37136kb => EdenCollection, ca=39524.287109kb h=19762.143555kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=9 b=399 i#1:N<CsMsrShDMsm(399)> tp=0.300000ms 18+0 v=18kb (C:1 M:0 P1:5 P2:11 P3:0) o=15 b=399 i#2:N<WsOJw>Pbc tp=0.300000ms 1+0 v=18kb (C:1 M:0 P1:5 P2:11 P3:0) o=15 b=399 i#3:P<WsJwOMsm(0)ShCsMsrDCbDomo>Pbc tp=0.300000ms 0+0 v=18kb (C:1 M:0 P1:5 P2:11 P3:0) o=16 b=399 i#4:P<DomoMsm(0)ShCsMsrDCbWsJwO>Pbc => 34034kb, p=3.709000ms (max 16.815000), cycle 3.693000ms END]
+2026-12-28T18:33:48.192Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:48.192Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: epilogue 0.159000ms]
+2026-12-28T18:33:48.243Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 6770854 exceed bytes allowed: 3947916 normal bytes: 118877 oversized bytes: 6651977 last oversized: 4046848
+2026-12-28T18:33:48.244Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 3387kb => EdenCollection, ca=6612.162109kb h=3306.081055kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=6 b=24 i#1:N<CsMsrShDMsm(24)> tp=0.300000ms 18+24 v=9kb (C:3 M:0 P1:6 P2:0 P3:0) o=6 b=24 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=9kb (C:3 M:0 P1:6 P2:0 P3:0) o=6 b=24 i#3:P<Msm(0)CsShMsrDCbDomoWsOJw>Pbc => 6823kb, p=0.695000ms (max 16.815000), cycle 0.684000ms END]
+2026-12-28T18:33:48.244Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:48.244Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.070000ms]
+2026-12-28T18:33:48.355Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 3226320998 exceed bytes allowed: 25617958 normal bytes: 954062 oversized bytes: 3225366936 last oversized: 262144
+2026-12-28T18:33:48.355Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: START M 3186981kb => FullCollection, ca=3150704.099609kb h=1575352.049805kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=764 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 606+0 v=219kb (C:213 M:0 P1:0 P2:4 P3:0) o=0 b=764 794+0 p=0.851000ms (max 16.815000)...]
+2026-12-28T18:33:48.375Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: M a=8623kb hf=0.005 mu=0.696 v=4180kb (C:465 M:0 P1:603 P2:2058 P3:1053) o=17 b=97 i#2:N<WsOJw>Pbc tp=0.300000ms 17+91 v=4198kb (C:465 M:0 P1:604 P2:2074 P3:1053) o=21 b=97 i#3:P<WsO> tp=0.300000ms 0+91 v=4198kb (C:465 M:0 P1:604 P2:2074 P3:1053) o=21 b=97 i#4:P<WsOJwShMsr>Pbc tp=0.300000ms 9+91 v=4199kb (C:466 M:0 P1:604 P2:2074 P3:1053) o=21 b=97 i#5:Msm(91) tp=0.300000ms 0+91 v=4218kb (C:478 M:0 P1:607 P2:2075 P3:1055) o=21 b=97 i#6:P<Msm(0)CsShMsrDDomo> tp=0.300000ms 0+0 v=4218kb (C:478 M:0 P1:607 P2:2076 P3:1055) o=22 b=97 i#7:P<CsMsm(0)ShMsrDDomoCbWsOJw>Pbc tp=0.300000ms 21+0 v=4219kb (C:479 M:0 P1:607 P2:2076 P3:1055) o=22 b=97 i#8:P<WsOJwCsMsm(0)ShMsrDDomoCb>Pbc => 6304999kb, p=7.014000ms (max 16.815000), cycle 21.201000ms END]
+2026-12-28T18:33:48.375Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:48.376Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: epilogue 0.420000ms]
+2026-12-28T18:33:48.505Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: START M 6309470kb => EdenCollection, ca=1364.205078kb h=9456135.666016kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=22 b=405 i#1:N<CsMsrShDMsm(1132)> tp=0.305700ms 0+0 p=2.697000ms (max 16.815000)...]
+2026-12-28T18:33:48.522Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: M a=0kb hf=0.000 mu=0.700 v=109kb (C:14 M:0 P1:0 P2:77 P3:17) o=24 b=0 i#2:N<WsOJw>Pbc tp=1.335300ms 23+0 v=110kb (C:15 M:0 P1:0 P2:77 P3:17) o=24 b=0 i#3:P<WsOJwMsm(0)ShCsMsrDDomoCb>Pbc => 6306246kb, p=16.881000ms (max 16.881000), cycle 19.249000ms END]
+2026-12-28T18:33:48.522Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:48.524Z pw:browser [pid=935][err] [GC<0x7f38f0400108>: epilogue 0.075000ms]
+2026-12-28T18:33:48.524Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 10661kb => FullCollection, ca=3193.818359kb h=2589.261719kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=34 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 290+0 p=0.572000ms (max 16.881000)...]
+2026-12-28T18:33:48.530Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: C a=10kb hf=0.004 mu=0.697 v=179kb (C:61 M:0 P1:115 P2:0 P3:2) o=30 b=4 i#2:N<WsOJw>Pbc tp=0.300000ms 0+3 v=179kb (C:61 M:0 P1:115 P2:0 P3:2) o=30 b=4 i#3:P<WsOJwMsrShMsm(3)>Pbc tp=0.300000ms 0+0 v=180kb (C:61 M:0 P1:115 P2:0 P3:2) o=30 b=4 i#4:P<Msm(0)MsrShCsDCbDomoWsO> tp=1.109400ms 1+0 v=181kb (C:62 M:0 P1:115 P2:0 P3:2) o=30 b=4 i#5:P<CsMsm(0)MsrShDCbDomoWsOJw>Pbc => 4210kb, p=5.149000ms (max 16.881000), cycle 6.845000ms END]
+2026-12-28T18:33:48.530Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:48.530Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.202000ms]
+2026-12-28T18:33:49.388Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: starting 0.011000ms]
+2026-12-28T18:33:49.390Z pw:browser [pid=935][err] [GC<0x7f3826f3e108>: starting 0.020000ms]
+2026-12-28T18:33:49.423Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 10901534 exceed bytes allowed: 4194304 normal bytes: 349918 oversized bytes: 10551616 last oversized: 8454240
+2026-12-28T18:33:49.424Z pw:browser [pid=935][err] [GC<0x7f3826f3e108>: START M 11547kb => EdenCollection, ca=10646.029297kb h=5323.014648kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 492+0 p=0.466000ms (max 16.881000)...]
+2026-12-28T18:33:49.425Z pw:browser [pid=935][err] [GC<0x7f3826f3e108>: M a=2kb hf=0.000 mu=0.700 v=329kb (C:228 M:0 P1:0 P2:0 P3:101) o=4 b=6 i#2:N<WsOJw>Pbc tp=0.300000ms 3+6 v=329kb (C:228 M:0 P1:0 P2:0 P3:101) o=4 b=6 i#3:P<WsOJwMsrShCsMsm(6)>Pbc tp=0.300000ms 0+0 v=329kb (C:228 M:0 P1:0 P2:0 P3:101) o=4 b=6 i#4:P<Msm(0)CsMsrShDCbDomoWsOJw>Pbc => 19020kb, p=0.562000ms (max 16.881000), cycle 1.226000ms END]
+2026-12-28T18:33:49.425Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:49.425Z pw:browser [pid=935][err] [GC<0x7f3826f3e108>: epilogue 0.024000ms]
+2026-12-28T18:33:49.431Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 10632785 exceed bytes allowed: 4194304 normal bytes: 81393 oversized bytes: 10551392 last oversized: 9502816
+2026-12-28T18:33:49.432Z pw:browser [pid=935][err] [GC<0x7f3826f3e108>: START M 30327kb => FullCollection, ca=10383.579102kb h=5191.789551kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=81 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 63+0 v=322kb (C:136 M:0 P1:35 P2:29 P3:118) o=4 b=81 3+0 v=349kb (C:137 M:0 P1:51 P2:29 P3:131) o=4 b=81 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=349kb (C:137 M:0 P1:51 P2:29 P3:131) o=4 b=81 i#3:P<WsOJwMsrShCsMsm(0)DCbDomo>Pbc => 21153kb, p=1.377000ms (max 16.881000), cycle 1.368000ms END]
+2026-12-28T18:33:49.432Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:49.432Z pw:browser [pid=935][err] [GC<0x7f3826f3e108>: epilogue 0.067000ms]
+2026-12-28T18:33:49.441Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: starting 0.019000ms]
+2026-12-28T18:33:49.444Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 10903008 exceed bytes allowed: 4194304 normal bytes: 351392 oversized bytes: 10551616 last oversized: 8454240
+2026-12-28T18:33:49.447Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 11564kb => EdenCollection, ca=10647.468750kb h=5323.734375kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 53+0 v=327kb (C:140 M:0 P1:0 P2:0 P3:186) o=4 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 3+0 v=327kb (C:141 M:0 P1:0 P2:0 P3:186) o=4 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 19015kb, p=2.216000ms (max 16.881000), cycle 2.199000ms END]
+2026-12-28T18:33:49.447Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:49.449Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.040000ms]
+2026-12-28T18:33:49.462Z pw:browser [pid=935][err] [GC<0x7f3826f3e108>: shutdown 12345 1.300000ms]
+2026-12-28T18:33:49.477Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4307859 exceed bytes allowed: 4194304 normal bytes: 113235 oversized bytes: 4194624 last oversized: 2097376
+2026-12-28T18:33:49.478Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 23175kb => FullCollection, ca=4206.893555kb h=2103.446777kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=114 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 442+0 p=1.069000ms (max 16.881000)...]
+2026-12-28T18:33:49.481Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: M a=2kb hf=0.001 mu=0.699 v=318kb (C:87 M:0 P1:0 P2:0 P3:231) o=3 b=11 i#2:N<WsOJw>Pbc tp=0.300000ms 0+11 v=318kb (C:87 M:0 P1:0 P2:0 P3:231) o=3 b=11 i#3:P<WsOJwMsrSh>Pbc tp=0.300000ms 2+11 v=318kb (C:87 M:0 P1:0 P2:0 P3:231) o=3 b=11 i#4:Msm(11) tp=0.300000ms 0+11 v=318kb (C:87 M:0 P1:0 P2:0 P3:231) o=3 b=11 i#5:P<Msm(0)CsShMsrDCbDomoWsOJw>Pbc tp=0.300000ms 8+0 v=319kb (C:88 M:0 P1:0 P2:0 P3:231) o=4 b=11 i#6:P<CsMsm(0)ShMsrDCbDomoWsOJw>Pbc => 2582kb, p=2.239000ms (max 16.881000), cycle 3.665000ms END]
+2026-12-28T18:33:49.482Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:49.482Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.205000ms]
+2026-12-28T18:33:49.482Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 8481351 exceed bytes allowed: 2644379 normal bytes: 27111 oversized bytes: 8454240 last oversized: 8454240
+2026-12-28T18:33:49.482Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 11921kb => EdenCollection, ca=8282.569336kb h=4141.284668kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=4 b=54 i#1:N<CsMsrShDMsm(58)> tp=0.300000ms 18+0 v=34kb (C:14 M:0 P1:20 P2:0 P3:0) o=6 b=54 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=34kb (C:14 M:0 P1:20 P2:0 P3:0) o=6 b=54 i#3:P<Msm(0)CsShMsrDCbDomoWsOJw>Pbc => 19131kb, p=0.586000ms (max 16.881000), cycle 0.577000ms END]
+2026-12-28T18:33:49.483Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:49.483Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.008000ms]
+2026-12-28T18:33:49.946Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4220126 exceed bytes allowed: 2644379 normal bytes: 25502 oversized bytes: 4194624 last oversized: 2097376
+2026-12-28T18:33:49.947Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 23262kb => FullCollection, ca=4121.216797kb h=2060.608398kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=65 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 442+0 p=0.518000ms (max 16.881000)...]
+2026-12-28T18:33:49.952Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: M a=8336kb hf=1.000 mu=0.000 v=160kb (C:124 M:0 P1:35 P2:0 P3:0) o=3 b=51 0+13 v=160kb (C:124 M:0 P1:35 P2:0 P3:0) o=3 b=51 0+13 v=327kb (C:291 M:0 P1:35 P2:0 P3:0) o=3 b=51 i#2:N<WsOJw>Pbc tp=0.300000ms 3+13 v=327kb (C:291 M:0 P1:35 P2:0 P3:0) o=3 b=51 i#3:P<WsOJwMsrSh>Pbc tp=0.300000ms 2+13 v=327kb (C:291 M:0 P1:35 P2:0 P3:0) o=3 b=51 i#4:Msm(13) tp=0.300000ms 0+13 v=327kb (C:291 M:0 P1:35 P2:0 P3:0) o=3 b=51 i#5:P<Msm(0)Cs> tp=0.300000ms 25+0 v=355kb (C:319 M:0 P1:35 P2:0 P3:0) o=6 b=51 i#6:P<CsShMsm(0)MsrDCbDomoWsOJw>Pbc => 19260kb, p=4.800000ms (max 16.881000), cycle 6.250000ms END]
+2026-12-28T18:33:49.952Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:49.953Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.184000ms]
+2026-12-28T18:33:50.409Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 19932456 exceed bytes allowed: 19722283 normal bytes: 65928 oversized bytes: 19866528 last oversized: 8454240
+2026-12-28T18:33:50.410Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 39541kb => EdenCollection, ca=19465.289062kb h=9732.644531kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=6 b=138 i#1:N<CsMsrShDMsm(149)> tp=0.300000ms 29+149 v=32kb (C:24 M:0 P1:1 P2:4 P3:2) o=12 b=138 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=32kb (C:24 M:0 P1:1 P2:4 P3:2) o=12 b=138 i#3:P<WsOJwMsm(0)CsShMsrDCbDomo>Pbc => 46799kb, p=1.372000ms (max 16.881000), cycle 1.337000ms END]
+2026-12-28T18:33:50.410Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:50.410Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.027000ms]
+2026-12-28T18:33:50.442Z pw:browser [pid=935][err] [GC<0x7f3826fa0108>: starting 0.016000ms]
+2026-12-28T18:33:50.477Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4333978 exceed bytes allowed: 4311153 normal bytes: 3143500 oversized bytes: 1190478 last oversized: 117893
+2026-12-28T18:33:50.479Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 8599kb => EdenCollection, ca=4232.400391kb h=2116.200195kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=30 b=21 i#1:N<CsMsrShDMsm(31)> tp=0.300000ms 67+0 v=44kb (C:27 M:0 P1:0 P2:0 P3:17) o=109 b=21 i#2:N<WsOJw>Pbc tp=0.300000ms 1+0 v=44kb (C:27 M:0 P1:0 P2:0 P3:17) o=109 b=21 i#3:P<WsOJwMsrShMsm(0)CsDCbDomo>Pbc => 7242kb, p=2.269000ms (max 16.881000), cycle 2.259000ms END]
+2026-12-28T18:33:50.479Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:50.479Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.060000ms]
+2026-12-28T18:33:50.521Z pw:browser [pid=935][err] [GC<0x7f3826fa0108>: START M 3322kb => FullCollection, ca=2363.631836kb h=3780.368164kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 32+0 v=321kb (C:40 M:0 P1:175 P2:15 P3:89) o=8 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 2+0 v=321kb (C:40 M:0 P1:175 P2:15 P3:89) o=8 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 265468kb, p=2.123000ms (max 16.881000), cycle 2.060000ms END]
+2026-12-28T18:33:50.521Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:50.521Z pw:browser [pid=935][err] [GC<0x7f3826fa0108>: epilogue 0.178000ms]
+2026-12-28T18:33:50.537Z pw:browser [pid=935][err] [GC<0x7f3826fa0108>: shutdown 12345 1.998000ms]
+2026-12-28T18:33:52.441Z pw:browser [pid=935][err] [GC<0x7f4117400108>: START M 1032kb => EdenCollection, ca=602.228516kb h=48549.771484kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 430+0 v=45kb (C:45 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=45kb (C:45 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#3:P<MsrShCsDMsm(0)CbDomoWsOJw>Pbc => 74kb, p=1.774000ms (max 1.774000), cycle 1.723000ms END]
+2026-12-28T18:33:52.441Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:52.442Z pw:browser [pid=935][err] [GC<0x7f4117400108>: epilogue 0.220000ms]
+start    rss 552 pss 457 private 400 (dirty 375) shared 151 anon 368 | workers alive 2 (made 4) {"inkwasi-start.js":2,"x86-worker.js":0}
+2026-12-28T18:33:54.668Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 50000kb => FullCollection, ca=2364.903320kb h=26525.159668kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=209 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 52+0 v=246kb (C:98 M:0 P1:108 P2:14 P3:21) o=4 b=209 31+0 v=362kb (C:116 M:0 P1:158 P2:41 P3:46) o=4 b=209 i#2:N<WsOJw>Pbc tp=0.300000ms 4+0 v=363kb (C:117 M:0 P1:158 P2:41 P3:46) o=4 b=209 i#3:P<WsOJwMsrShCsMsm(0)DCbDomo>Pbc => 10925kb, p=2.524000ms (max 16.881000), cycle 2.475000ms END]
+2026-12-28T18:33:54.668Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:54.668Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.440000ms]
+2026-12-28T18:33:54.695Z pw:browser [pid=935][err] [GC<0x7f3826883108>: starting 0.015000ms]
+2026-12-28T18:33:54.719Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 271692287 exceed bytes allowed: 4194304 normal bytes: 307391 oversized bytes: 271384896 last oversized: 269287520
+2026-12-28T18:33:54.720Z pw:browser [pid=935][err] [GC<0x7f3826883108>: START M 266298kb => EdenCollection, ca=265324.499023kb h=132662.249512kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 27+0 v=321kb (C:140 M:0 P1:19 P2:19 P3:141) o=8 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=321kb (C:140 M:0 P1:19 P2:19 P3:142) o=8 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 528428kb, p=1.235000ms (max 16.881000), cycle 1.228000ms END]
+2026-12-28T18:33:54.720Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:54.720Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.033000ms]
+2026-12-28T18:33:54.738Z pw:browser [pid=935][err] [GC<0x7f3826883108>: shutdown 12345 1.691000ms]
+2026-12-28T18:33:55.332Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 19496062 exceed bytes allowed: 11188105 normal bytes: 284990 oversized bytes: 19211072 last oversized: 8519776
+2026-12-28T18:33:55.334Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 30750kb => EdenCollection, ca=19039.123047kb h=9519.561523kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=4 b=217 i#1:N<CsMsrShDMsm(307)> tp=0.300000ms 31+307 v=54kb (C:44 M:0 P1:0 P2:10 P3:0) o=11 b=217 i#2:N<WsOJw>Pbc tp=0.300000ms 3+0 v=55kb (C:44 M:0 P1:0 P2:10 P3:0) o=11 b=217 i#3:P<WsOJwMsm(0)CsShMsrDCbDomo>Pbc => 38171kb, p=1.660000ms (max 16.881000), cycle 1.651000ms END]
+2026-12-28T18:33:55.334Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.334Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.024000ms]
+2026-12-28T18:33:55.344Z pw:browser [pid=935][err] [GC<0x7f3826883108>: starting 0.013000ms]
+2026-12-28T18:33:55.346Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: START M 3307kb => FullCollection, ca=2384.556641kb h=3759.443359kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 47+0 v=317kb (C:87 M:0 P1:0 P2:37 P3:192) o=4 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 3+0 v=317kb (C:87 M:0 P1:0 P2:37 P3:192) o=4 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 10797kb, p=1.910000ms (max 16.881000), cycle 1.891000ms END]
+2026-12-28T18:33:55.347Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.347Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: epilogue 0.102000ms]
+2026-12-28T18:33:55.348Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 17448298 exceed bytes allowed: 11056273 normal bytes: 15530 oversized bytes: 17432768 last oversized: 8716384
+2026-12-28T18:33:55.349Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: START M 28635kb => EdenCollection, ca=17039.353516kb h=8519.676758kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=4 b=41 i#1:N<CsMsrShDMsm(58)> tp=0.300000ms 13+0 v=8kb (C:2 M:0 P1:0 P2:0 P3:5) o=5 b=41 i#2:N<WsOJw>Pbc tp=0.300000ms 1+0 v=8kb (C:2 M:0 P1:0 P2:0 P3:5) o=5 b=41 i#3:P<WsOJwMsm(0)CsMsrShDCbDomo>Pbc => 27653kb, p=1.137000ms (max 16.881000), cycle 1.128000ms END]
+2026-12-28T18:33:55.349Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.349Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: epilogue 0.009000ms]
+2026-12-28T18:33:55.357Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: shutdown 12345 0.971000ms]
+2026-12-28T18:33:55.360Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 49978kb => FullCollection, ca=10849.605469kb h=5539.220215kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=114 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 497+0 p=0.818000ms (max 16.881000)...]
+2026-12-28T18:33:55.361Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: M a=8322kb hf=1.000 mu=0.000 v=383kb (C:155 M:0 P1:0 P2:215 P3:11) o=7 b=7 i#2:N<WsOJw>Pbc tp=0.300000ms 0+6 v=384kb (C:155 M:0 P1:0 P2:217 P3:11) o=7 b=7 i#3:P<WsOJwMsrShCsMsm(6)>Pbc tp=0.300000ms 0+0 v=384kb (C:155 M:0 P1:0 P2:217 P3:11) o=9 b=7 i#4:P<Msm(0)CsMsrShDCbDomoWsOJw>Pbc => 21500kb, p=1.421000ms (max 16.881000), cycle 2.592000ms END]
+2026-12-28T18:33:55.362Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.362Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.280000ms]
+2026-12-28T18:33:55.370Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 10964768 exceed bytes allowed: 4194304 normal bytes: 347616 oversized bytes: 10617152 last oversized: 8519776
+2026-12-28T18:33:55.371Z pw:browser [pid=935][err] [GC<0x7f3826883108>: START M 11628kb => EdenCollection, ca=10707.781250kb h=5353.890625kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 51+0 [GC<0x7f38f05e6108>: starting 0.012000ms]
+2026-12-28T18:33:55.372Z pw:browser [pid=935][err] v=321kb (C:73 M:0 P1:233 P2:2 P3:12) o=4 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 1+0 v=321kb (C:73 M:0 P1:234 P2:2 P3:12) o=4 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 19135kb, p=1.297000ms (max 16.881000), cycle 1.288000ms END]
+2026-12-28T18:33:55.372Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.372Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.028000ms]
+2026-12-28T18:33:55.373Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 8924934 exceed bytes allowed: 4194304 normal bytes: 11942 oversized bytes: 8912992 last oversized: 8716384
+2026-12-28T18:33:55.374Z pw:browser [pid=935][err] [GC<0x7f3826883108>: START M 28841kb => FullCollection, ca=8715.755859kb h=4357.877930kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=28 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 66+0 v=326kb (C:160 M:0 P1:0 P2:165 P3:0) o=5 b=28 i#2:N<WsOJw>Pbc tp=0.300000ms 4+0 v=326kb (C:160 M:0 P1:0 P2:165 P3:0) o=5 b=28 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 19532kb, p=0.901000ms (max 16.881000), cycle 0.891000ms END]
+2026-12-28T18:33:55.374Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.374Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.076000ms]
+2026-12-28T18:33:55.384Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: START M 33332kb => FullCollection, ca=10855.745117kb h=21394.606445kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=109 i#1:N<CsMsrShDMsm(0)> tp=0.412200ms 55+0 p=1.988000ms (max 16.881000)...]
+2026-12-28T18:33:55.386Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: M a=2kb hf=0.000 mu=0.700 v=380kb (C:142 M:0 P1:98 P2:71 P3:66) o=4 b=10 i#2:N<WsOJw>Pbc tp=0.300000ms 3+10 v=380kb (C:142 M:0 P1:98 P2:71 P3:67) o=4 b=10 i#3:P<WsOJwMsrShCsMsm(10)>Pbc tp=0.300000ms 0+10 v=381kb (C:142 M:0 P1:99 P2:71 P3:67) o=4 b=10 i#4:P<Msm(0)CsMsrShDCbDomoWsOJw>Pbc => 19461kb, p=1.535000ms (max 16.881000), cycle 3.777000ms END]
+2026-12-28T18:33:55.386Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.386Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: epilogue 0.226000ms]
+2026-12-28T18:33:55.392Z pw:browser [pid=935][err] [GC<0x7f3826eb8108>: shutdown 12345 [GC<0x7f3826883108>: START M 22683kb => FullCollection, ca=2211.192383kb h=27087.317383kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=151 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 55+0 v=353kb (C:124 M:0 P1:151 P2:55 P3:22) o=4 b=151 i#2:N<WsOJw>Pbc tp=0.300000ms 2+0 1.384000ms]
+2026-12-28T18:33:55.393Z pw:browser [pid=935][err] v=353kb (C:124 M:0 P1:151 P2:55 P3:22) o=4 b=151 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 10937kb, p=1.544000ms (max 16.881000), cycle 1.527000ms END]
+2026-12-28T18:33:55.393Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.393Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.182000ms]
+2026-12-28T18:33:55.393Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 17437886 exceed bytes allowed: 11199882 normal bytes: 5118 oversized bytes: 17432768 last oversized: 8716384
+2026-12-28T18:33:55.394Z pw:browser [pid=935][err] [GC<0x7f3826883108>: START M 28835kb => EdenCollection, ca=17029.185547kb h=8514.592773kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=4 b=28 i#1:N<CsMsrShDMsm(34)> tp=0.300000ms 10+0 v=1kb (C:0 M:0 P1:0 P2:0 P3:0) o=7 b=28 i#2:N<WsOJw>Pbc tp=0.300000ms 1+0 v=1kb (C:0 M:0 P1:0 P2:0 P3:0) o=7 b=28 i#3:P<WsOJwMsm(0)CsMsrShDCbDomo>Pbc => 27773kb, p=0.571000ms (max 16.881000), cycle 0.559000ms END]
+2026-12-28T18:33:55.394Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.394Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.006000ms]
+2026-12-28T18:33:55.404Z pw:browser [pid=935][err] [GC<0x7f38268f7108>: starting 0.017000ms]
+2026-12-28T18:33:55.404Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 10964765 exceed bytes allowed: 4194304 normal bytes: 347613 oversized bytes: 10617152 last oversized: 8519776
+2026-12-28T18:33:55.405Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: START M 11628kb => EdenCollection, ca=10707.778320kb h=5353.889160kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 486+0 p=0.511000ms (max 16.881000)...]
+2026-12-28T18:33:55.406Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: M a=3kb hf=0.001 mu=0.700 v=321kb (C:219 M:0 P1:0 P2:0 P3:102) o=4 b=7 i#2:N<WsOJw>Pbc tp=0.300000ms 0+7 v=322kb (C:219 M:0 P1:0 P2:0 P3:102) o=4 b=7 i#3:P<WsOJwMsrShCsMsm(7)>Pbc tp=0.300000ms 0+0 v=322kb (C:219 M:0 P1:0 P2:0 P3:103) o=4 b=7 i#4:P<Msm(0)CsMsrShDCbDomoWsOJw>Pbc => 19139kb, p=1.049000ms (max 16.881000), cycle 1.913000ms END]
+2026-12-28T18:33:55.406Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.406Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: epilogue 0.069000ms]
+2026-12-28T18:33:55.407Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 8923884 exceed bytes allowed: 4194304 normal bytes: 10892 oversized bytes: 8912992 last oversized: 8716384
+2026-12-28T18:33:55.409Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: START M 28844kb => FullCollection, ca=8714.730469kb h=4357.365234kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=24 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 62+0 v=326kb (C:150 M:0 P1:1 P2:0 P3:174) o=5 b=24 i#2:N<WsOJw>Pbc tp=0.300000ms 4+0 v=326kb (C:150 M:0 P1:1 P2:0 P3:174) o=5 b=24 i#3:P<WsOJwMsrShCsMsm(0)DCbDomo>Pbc => 19532kb, p=1.965000ms (max 16.881000), cycle 1.956000ms END]
+2026-12-28T18:33:55.409Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.409Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: epilogue 0.130000ms]
+2026-12-28T18:33:55.418Z pw:browser [pid=935][err] [GC<0x7f3826883108>: START M 30896kb => FullCollection, ca=2134.333008kb h=14271.744141kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=103 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 53+0 p=0.795000ms (max 16.881000)...]
+2026-12-28T18:33:55.420Z pw:browser [pid=935][err] [GC<0x7f3826883108>: M a=3kb hf=0.000 mu=0.700 v=355kb (C:84 M:0 P1:211 P2:0 P3:59) o=7 b=12 i#2:N<WsOJw>Pbc tp=0.300000ms 5+12 v=355kb (C:84 M:0 P1:211 P2:0 P3:59) o=7 b=12 i#3:P<WsOJwMsrShCs>Pbc tp=0.300000ms 6+12 v=360kb (C:89 M:0 P1:211 P2:0 P3:59) o=7 b=12 i#4:Msm(12) tp=0.300000ms 0+12 v=360kb (C:89 M:0 P1:211 P2:0 P3:59) o=7 b=12 i#5:P<Msm(0)CsMsrShDCbDomoWsOJw>Pbc => 30019kb, p=1.355000ms (max 16.881000), cycle 2.882000ms END]
+2026-12-28T18:33:55.420Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.420Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.100000ms]
+2026-12-28T18:33:55.427Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: START M 22683kb => FullCollection, ca=2212.940430kb h=27085.553223kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=151 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 54+0 v=252kb (C:111 M:0 P1:84 P2:28 P3:28) o=3 b=151 22+0 v=353kb (C:138 M:0 P1:100 P2:35 P3:79) o=4 b=151 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=353kb (C:138 M:0 P1:100 P2:35 P3:79) o=4 b=151 i#3:P<WsOJwMsrShCsMsm(0)DCbDomo>Pbc => 10937kb, p=1.939000ms (max 16.881000), cycle 1.894000ms END]
+2026-12-28T18:33:55.428Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.428Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: epilogue 0.296000ms]
+2026-12-28T18:33:55.429Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 17437882 exceed bytes allowed: 11199752 normal bytes: 5114 oversized bytes: 17432768 last oversized: 8716384
+2026-12-28T18:33:55.430Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: START M 28835kb => EdenCollection, ca=17029.181641kb h=8514.590820kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=4 b=28 i#1:N<CsMsrShDMsm(34)> tp=0.300000ms 9+0 v=1kb (C:0 M:0 P1:0 P2:0 P3:0) o=7 b=28 i#2:N<WsOJw>Pbc tp=0.300000ms 1+0 v=1kb (C:0 M:0 P1:0 P2:0 P3:0) o=7 b=28 i#3:P<WsOJwMsm(0)CsMsrShDCbDomo>Pbc => 27773kb, p=1.014000ms (max 16.881000), cycle 1.003000ms END]
+2026-12-28T18:33:55.430Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.430Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: epilogue 0.008000ms]
+2026-12-28T18:33:55.434Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: shutdown 12345 1.749000ms]
+2026-12-28T18:33:55.435Z pw:browser [pid=935][err] [GC<0x7f3826883108>: START M 49971kb => FullCollection, ca=19169.733398kb h=25859.159180kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=119 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 495+0 p=0.493000ms (max 16.881000)...]
+2026-12-28T18:33:55.441Z pw:browser [pid=935][err] [GC<0x7f3826883108>: M a=17097kb hf=0.661 mu=0.237 v=355kb (C:241 M:0 P1:113 P2:0 P3:0) o=4 b=45 i#2:N<WsOJw>Pbc tp=0.560700ms 3+44 v=355kb (C:241 M:0 P1:113 P2:0 P3:0) o=4 b=45 i#3:P<WsOJwMsrSh>Pbc tp=0.300000ms 0+44 v=355kb (C:241 M:0 P1:113 P2:0 P3:0) o=4 b=45 i#4:P<CsMsm(44)> tp=0.300000ms 7+0 v=355kb (C:242 M:0 P1:113 P2:0 P3:0) o=5 b=45 i#5:P<Msm(0)CsShMsrDCbDomoWsO> tp=0.300000ms 0+0 v=355kb (C:242 M:0 P1:113 P2:0 P3:0) o=5 b=45 i#6:P<WsOJwMsm(0)CsShMsrDCbDomo>Pbc => 21700kb, p=3.277000ms (max 16.881000), cycle 6.338000ms END]
+2026-12-28T18:33:55.441Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.442Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.271000ms]
+2026-12-28T18:33:55.449Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: starting 0.016000ms]
+2026-12-28T18:33:55.450Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 10964763 exceed bytes allowed: 4194304 normal bytes: 347611 oversized bytes: 10617152 last oversized: 8519776
+2026-12-28T18:33:55.451Z pw:browser [pid=935][err] [GC<0x7f38268f7108>: START M 11628kb => EdenCollection, ca=10707.776367kb h=5353.888184kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 56+0 p=0.523000ms (max 16.881000)...]
+2026-12-28T18:33:55.451Z pw:browser [pid=935][err] [GC<0x7f38268f7108>: M a=0kb hf=0.000 mu=0.700 v=322kb (C:124 M:0 P1:121 P2:14 P3:62) o=4 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 3+0 v=322kb (C:124 M:0 P1:121 P2:14 P3:62) o=4 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 19136kb, p=0.462000ms (max 16.881000), cycle 1.055000ms END]
+2026-12-28T18:33:55.451Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.451Z pw:browser [pid=935][err] [GC<0x7f38268f7108>: epilogue 0.032000ms]
+2026-12-28T18:33:55.451Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 8924924 exceed bytes allowed: 4194304 normal bytes: 11932 oversized bytes: 8912992 last oversized: 8716384
+2026-12-28T18:33:55.452Z pw:browser [pid=935][err] [GC<0x7f38268f7108>: START M 28841kb => FullCollection, ca=8715.746094kb h=4357.873047kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=28 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 509+0 v=326kb (C:326 M:0 P1:0 P2:0 P3:0) o=5 b=28 0+0 v=326kb (C:326 M:0 P1:0 P2:0 P3:0) o=5 b=28 i#2:N<WsOJw>Pbc tp=0.300000ms 4+0 v=326kb (C:326 M:0 P1:0 P2:0 P3:0) o=5 b=28 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 19532kb, p=0.770000ms (max 16.881000), cycle 0.763000ms END]
+2026-12-28T18:33:55.452Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:55.452Z pw:browser [pid=935][err] [GC<0x7f38268f7108>: epilogue 0.071000ms]
+2026-12-28T18:33:55.458Z pw:browser [pid=935][err] [GC<0x7f38268f7108>: shutdown 12345 0.985000ms]
+2026-12-28T18:33:56.570Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 9464kb => EdenCollection, ca=1406.231445kb h=4908.934082kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=109 b=53 i#1:N<CsMsrShDMsm(53)> tp=0.300000ms 41+53 p=0.671000ms (max 16.881000)...]
+2026-12-28T18:33:56.573Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: M a=321kb hf=0.065 mu=0.654 v=17kb (C:15 M:0 P1:0 P2:0 P3:0) o=144 b=1 i#2:N<WsOJw>Pbc tp=0.300000ms 2+1 v=17kb (C:15 M:0 P1:0 P2:0 P3:0) o=144 b=1 i#3:P<WsJwOMsm(1)>Pbc tp=0.300000ms 0+1 v=17kb (C:15 M:0 P1:0 P2:0 P3:0) o=144 b=1 i#4:P<Sh> tp=0.300000ms 2+0 v=18kb (C:16 M:0 P1:0 P2:0 P3:0) o=145 b=1 i#5:P<Cs> tp=0.300000ms 6+0 v=18kb (C:16 M:0 P1:0 P2:0 P3:0) o=146 b=1 i#6:P<CsShMsm(0)MsrDCbDomoWsJwO>Pbc => 8583kb, p=1.523000ms (max 16.881000), cycle 3.520000ms END]
+2026-12-28T18:33:56.573Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:56.573Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.010000ms]
+2026-12-28T18:33:56.590Z pw:browser [pid=935][err] [GC<0x7f3826883108>: START M 43747kb => FullCollection, ca=21232.335938kb h=11318.696777kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=118 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 332+0 p=0.804000ms (max 16.881000)...]
+2026-12-28T18:33:56.592Z pw:browser [pid=935][err] [GC<0x7f3826883108>: M a=8260kb hf=0.730 mu=0.189 v=352kb (C:82 M:0 P1:67 P2:75 P3:127) o=4 b=19 i#2:N<WsOJw>Pbc tp=0.300000ms 4+19 v=352kb (C:82 M:0 P1:67 P2:75 P3:127) o=4 b=19 i#3:P<WsJwOMsrShCsMsm(19)>Pbc tp=0.300000ms 0+0 v=353kb (C:82 M:0 P1:67 P2:75 P3:127) o=6 b=19 i#4:P<Msm(0)CsMsrShDCbDomoWsJwO>Pbc => 19148kb, p=1.528000ms (max 16.881000), cycle 3.079000ms END]
+2026-12-28T18:33:56.592Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:56.592Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.365000ms]
+2026-12-28T18:33:56.648Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 21339407 exceed bytes allowed: 19607929 normal bytes: 39567 oversized bytes: 21299840 last oversized: 2097376
+2026-12-28T18:33:56.650Z pw:browser [pid=935][err] [GC<0x7f3826883108>: START M 41058kb => EdenCollection, ca=20839.264648kb h=10419.632324kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=6 b=109 i#1:N<CsMsrShDMsm(120)> tp=0.300000ms 0+120 v=4kb (C:1 M:0 P1:2 P2:0 P3:1) o=8 b=109 i#2:N<WsOJw>Pbc tp=0.300000ms 0+0 v=4kb (C:1 M:0 P1:2 P2:0 P3:1) o=8 b=109 i#3:P<WsJwOMsm(0)ShCsMsrDCbDomo>Pbc => 39977kb, p=1.260000ms (max 16.881000), cycle 1.248000ms END]
+2026-12-28T18:33:56.650Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:56.650Z pw:browser [pid=935][err] [GC<0x7f3826883108>: epilogue 0.129000ms]
+2026-12-28T18:33:56.654Z pw:browser [pid=935][err] [GC<0x7f3826883108>: shutdown 12345 1.089000ms]
+2026-12-28T18:33:56.664Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 4314122 exceed bytes allowed: 4311153 normal bytes: 2394317 oversized bytes: 1919805 last oversized: 90208
+2026-12-28T18:33:56.664Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: START M 13779kb => FullCollection, ca=4213.009766kb h=2106.504883kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=13 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 486+0 p=0.698000ms (max 16.881000)...]
+2026-12-28T18:33:56.667Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: M a=427kb hf=0.203 mu=0.558 v=192kb (C:64 M:0 P1:88 P2:21 P3:18) o=67 b=1 i#2:N<WsOJw>Pbc tp=0.300000ms 7+1 v=193kb (C:64 M:0 P1:88 P2:21 P3:18) o=67 b=1 i#3:P<OWsJwMsrShCs>Pbc tp=0.300000ms 3+1 v=193kb (C:65 M:0 P1:88 P2:21 P3:18) o=74 b=1 i#4:P<ShCsMsm(1)> tp=0.300000ms 0+1 v=194kb (C:65 M:0 P1:88 P2:21 P3:18) o=74 b=1 i#5:P<Msm(0)ShCsMsrDCbDomoOWsJw>Pbc => 4304kb, p=1.687000ms (max 16.881000), cycle 3.691000ms END]
+2026-12-28T18:33:56.667Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:56.667Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: epilogue 0.079000ms]
+2026-12-28T18:33:56.678Z pw:browser [pid=935][err] [GC<0x7f3826a4e108>: starting 0.011000ms]
+2026-12-28T18:33:56.679Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 10894605 exceed bytes allowed: 4194304 normal bytes: 342989 oversized bytes: 10551616 last oversized: 8454240
+2026-12-28T18:33:56.682Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: START M 11559kb => EdenCollection, ca=10639.262695kb h=5319.631348kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 51+0 v=317kb (C:96 M:0 P1:29 P2:42 P3:148) o=4 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 2+0 v=317kb (C:96 M:0 P1:29 P2:42 P3:148) o=4 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 19002kb, p=2.352000ms (max 16.881000), cycle 2.340000ms END]
+2026-12-28T18:33:56.682Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:56.682Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: epilogue 0.058000ms]
+2026-12-28T18:33:56.709Z pw:browser [pid=935][err] Requesting GC because bytes allocated this cycle: 10648861 exceed bytes allowed: 4194304 normal bytes: 97245 oversized bytes: 10551616 last oversized: 8454240
+2026-12-28T18:33:56.711Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: START M 30381kb => FullCollection, ca=10399.278320kb h=5199.639160kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=151 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 52+0 v=346kb (C:122 M:0 P1:24 P2:73 P3:125) o=6 b=151 i#2:N<WsOJw>Pbc tp=0.300000ms 3+0 v=346kb (C:122 M:0 P1:24 P2:73 P3:125) o=6 b=151 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 19107kb, p=2.019000ms (max 16.881000), cycle 2.011000ms END]
+2026-12-28T18:33:56.711Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:56.711Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: epilogue 0.200000ms]
+run   1     83 ms rss 572 pss 478 private 421 (dirty 396) shared 151 anon 389 | workers alive 2 (made 10) {"inkwasi-start.js":2,"x86-worker.js":0}
+2026-12-28T18:33:59.868Z pw:browser [pid=935][err] [GC<0x7f382685f108>: starting 0.016000ms]
+2026-12-28T18:33:59.901Z pw:browser [pid=935][err] [GC<0x7f382685f108>: START M 3322kb => FullCollection, ca=2347.381836kb h=3796.618164kb a=0kb hf=0.000 mu=0.700 v=0kb (C:0 M:0 P1:0 P2:0 P3:0) o=0 b=0 i#1:N<CsMsrShDMsm(0)> tp=0.300000ms 33+0 v=321kb (C:130 M:0 P1:23 P2:103 P3:63) o=8 b=0 i#2:N<WsOJw>Pbc tp=0.300000ms 4+0 v=321kb (C:130 M:0 P1:23 P2:103 P3:63) o=8 b=0 i#3:P<WsOJwMsrShCsDMsm(0)CbDomo>Pbc => 265451kb, p=1.432000ms (max 16.881000), cycle 1.389000ms END]
+2026-12-28T18:33:59.901Z pw:browser [pid=935][err] GC END!
+2026-12-28T18:33:59.901Z pw:browser [pid=935][err] [GC<0x7f382685f108>: epilogue 0.241000ms]
+2026-12-28T18:33:59.917Z pw:browser [pid=935][err] [GC<0x7f382685f108>: shutdown 12345 1.749000ms]
+run   2     96 ms rss 570 pss 476 private 419 (dirty 394) shared 151 anon 387 | workers alive 2 (made 11) {"inkwasi-start.js":2,"x86-worker.js":0}
+mappings whose Rss grew most (start -> end):
+  7f38ed200000-7f38ef430000 rw-p [anon] size 34 MB, rss +20 -> 20 (pss 20) [new]
+  7f20711e0000-7f20717f6000 rw-p [anon] size 6 MB, rss +6 -> 6 (pss 6) [new]
+  7f38ad59c000-7f38adb38000 rwxp [anon] size 6 MB, rss +5 -> 5 (pss 5) [new]
+  7f3806859000-7f3806c80000 rw-p [anon] size 4 MB, rss +4 -> 4 (pss 4) [new]
+  7f2070109000-7f2070e06000 rw-p [anon] size 13 MB, rss +4 -> 4 (pss 4) [new]
+  7f3806cc0000-7f3806fcc000 rw-p [anon] size 3 MB, rss +3 -> 3 (pss 3) [new]
+
+=== SUMMARY ===
+[container-WebKit 26.6] x86run hello , 2 runs, web process MB
+| | Rss | Pss | Private | Private_Dirty | Shared | Anonymous |
+|---|---|---|---|---|---|---|
+| start (after 1 warm-up run) | 552 | 457 | 400 | 375 | 151 | 368 |
+| after run 2 | 570 | 476 | 419 | 394 | 151 | 387 |
+per run (least squares, lower = better): Rss -2.1, Pss -2.1, Private_Dirty -2.1, Shared 0.0 MB
+kept at the end vs start: Rss 19 MB (9.4 per run); in mappings that existed at the start 0, in new mappings 117
+Workers alive at the end 2 (made 11); max alive after a run 2
+runs with a wrong output 0
+OK
+2026-12-28T18:34:03.019Z pw:browser [pid=935] <gracefully close start>
+2026-12-28T18:34:03.040Z pw:browser [pid=935][err] [GC<0x7f38f05e6108>: shutdown 12345 1.576000ms]
+2026-12-28T18:34:03.041Z pw:browser [pid=935][err] [GC<0x7f3826a4e108>: shutdown 12345 0.779000ms]
+2026-12-28T18:34:03.059Z pw:browser [pid=935][err] [GC<0x7f38f0541108>: shutdown 12345 1.973000ms]
+2026-12-28T18:34:03.090Z pw:browser [pid=935] <process did exit: exitCode=0, signal=null>
+2026-12-28T18:34:03.090Z pw:browser [pid=935] starting temporary directories cleanup
+2026-12-28T18:34:03.093Z pw:browser [pid=935] finished temporary directories cleanup
+2026-12-28T18:34:03.093Z pw:browser [pid=935] <gracefully close end>

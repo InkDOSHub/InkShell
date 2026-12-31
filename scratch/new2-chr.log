@@ -1,0 +1,58 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m2""-END
+native fork                   OK 5 ms  child exit 42
+x86run fork                   OK 195 ms  child exit 42
+native socketpair_stream      OK 5 ms  4+5 bytes
+x86run socketpair_stream      OK 104 ms  4+5 bytes
+native socketpair_dgram       OK 5 ms  4+5 bytes
+x86run socketpair_dgram       OK 128 ms  4+5 bytes
+native socketpair_seqpacket   OK 4 ms  4+5 bytes
+x86run socketpair_seqpacket   OK 133 ms  4+5 bytes
+native unix_bind_connect      OK 5 ms  server read 5 from forked client (exit 0)
+x86run unix_bind_connect      OK 172 ms  server read 5 from forked client (exit 0)
+native unix_abstract          OK 4 ms  recv 3
+x86run unix_abstract          OK 82 ms  recv 3
+native scm_rights             OK 5 ms  pipe fd passed to a forked child: read 7, child exit 0
+x86run scm_rights             OK 146 ms  pipe fd passed to a forked child: read 7, child exit 0
+native unix_thread_wait       OK 105 ms  thread accept+recv got 4
+x86run unix_thread_wait       OK 188 ms  thread accept+recv got 4
+native unix_names_opts        OK 4 ms  getsockname 1, recvfrom sender 1, SO_TYPE 2, SO_SNDBUF 131072
+x86run unix_names_opts        OK 149 ms  getsockname 1, recvfrom sender 1, SO_TYPE 2, SO_SNDBUF 131072
+
+| test | native | x86run |
+|---|---|---|
+| fork | OK (5 ms)  | OK (195 ms)  |
+| socketpair_stream | OK (5 ms)  | OK (104 ms)  |
+| socketpair_dgram | OK (5 ms)  | OK (128 ms)  |
+| socketpair_seqpacket | OK (4 ms)  | OK (133 ms)  |
+| unix_bind_connect | OK (5 ms)  | OK (172 ms)  |
+| unix_abstract | OK (4 ms)  | OK (82 ms)  |
+| scm_rights | OK (5 ms)  | OK (146 ms)  |
+| unix_thread_wait | OK (105 ms)  | OK (188 ms)  |
+| unix_names_opts | OK (4 ms)  | OK (149 ms)  |
+
+ns per call, mean of N calls (lower = better)
+| path | N | getppid | fcntl(F_GETFD) |
+|---|---|---|---|
+| native | 200000 | 73 | 71 |
+| x86run | 2000 | 11500 | 112999 |
+
+ns per round trip, mean of N (lower = better)
+| path | N | pipe | socketpair |
+|---|---|---|---|
+| native | 200000 | 251 | 473 |
+| x86run | 1000 | 238000 | 228000 |
+
+/dev/log before:  /tmp ⇒ ls -l /dev/log 2>&1; pidof syslogd; echo PRE; echo m15""-END ls: /dev/log: No such file or directory PRE m15-END /tmp ⇒ 
+native syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + x86run logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+native syslogd + x86run logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run syslogd + native logger   user.notice inktest: hello-unix / local3.err inktest: second-line
+
+=== SUMMARY ===
+native: 9/9 OK
+x86run: 9/9 OK
+browser: chromium 159.0.8154.112
+real program (busybox syslogd + logger over /dev/log): OK user.notice inktest: hello-unix / local3.err inktest: second-line
+x86run round trip ns: pipe 238000, socketpair 228000
+gate (x86run): 8/8 OK
+RESULT OK (OK = the native reference passed every test, every GATE row passed under x86run and the real program matched)

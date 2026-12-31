@@ -1,0 +1,53 @@
+WebCodecs: yes
+H.264 1080p: decode sw, encode sw
+HEVC 1080p: decode no, encode no
+VP9 1080p: decode sw, encode sw
+AV1 1080p: decode sw, encode sw
+
+transcoded 300 frames 1920x1080 -> 1280x720 avc1.640028 (any) in 4.56 s: 65.7 fps, avc1.64001f 4130036 bytes in MP4, audio mp4a copied (432 
+samples)
+rc=0
+
+OK   inkvideo (chip) 1080p -> 720p: 300/300 frames, 65.7 fps, 5.0 s
+OK: ffmpeg installed: /usr/local/bin/ffmpeg
+
+frame=  300 fps= 24 q=4.0 size=    6656kB time=00:00:10.00 bitrate=5448.4kbits/s speed=0.801x    
+frame=  300 fps= 24 q=4.0 Lsize=    6676kB time=00:00:10.00 bitrate=5465.0kbits/s speed=0.799x    
+rc=0
+
+OK   ffmpeg (software) 1080p -> 720p: 300/300 frames, 22.9 fps, 13.1 s
+frame=  300 fps= 82 q=-0.0 Lsize=N/A time=00:00:10.03 bitrate=N/A speed=2.74x    
+-rw-r--r--    1 root     root       4223852 Dec 27 22:40 /tmp/c.mp4
+-rw-r--r--    1 root     root       6836618 Dec 27 22:40 /tmp/f.mp4
+
+OK   the chip's MP4 decodes whole in ffmpeg: 300 frames
+OK   chip vs ffmpeg speed: 2.9x (bigger = chip faster)
+rc=0
+ffmpeg: WebCodecs (hardware) via inkvideo: transcoded 300 frames 1920x1080 -> 1280x720 avc1.640028 (any) in 4.46 s: 67.3 fps, avc1.64001f 24
+93975 bytes in MP4, audio mp4a copied (432 samples)
+/tmp/s.mp4: MP4, video avc1.640c1f 1280x720, 300 frames, 30.00 fps, audio mp4a 44100 Hz 432 samples
+size 7791690
+size 2587791
+
+OK   Hub Make smaller via the front door: rc=0, 1280x720 300/300 frames, audio kept, 7791690 -> 2587791 bytes, 5.0 s
+rc=1
+Unrecognized option 'preset'.
+Error splitting the argument list: Option not found
+
+OK   INKVIDEO=0: the real ffmpeg runs it (today: rc=1 Unrecognized option 'preset'.)
+OK   quality chip -s 1280x720: tv-c.mp4: 1280x720 h264 High 3304 kbit/s of 3318 asked (100%), PSNR Y/U/V 40.77/37.97/33.98 dB (worst Y 39.12, 0 frames < 30), SSIM 0.989362, colour shift Y/U/V 0.08/0.03/0.03, as shown R/G/B 28.5/19.3/30.5 dB, 300/300 frames, range=tv matrix=bt709 primaries=bt709 (WARN: source range=- matrix=-), decode errors 0
+OK   quality chip, Hub Make smaller 2M: tv-s.mp4: 1280x720 h264 High 1995 kbit/s of 2000 asked (100%), PSNR Y/U/V 39.95/37.32/33.69 dB (worst Y 37.23, 0 frames < 30), SSIM 0.986279, colour shift Y/U/V 0.11/0.17/0.13, as shown R/G/B 28.4/19.3/30.3 dB, 300/300 frames, range=tv matrix=bt709 primaries=bt709 (WARN: source range=- matrix=-), decode errors 0
+OK   bitrate chip, Hub Make smaller 2M: made 1995 of 2000 kbit/s (within 15%)
+OK   quality ffmpeg mpeg4 -q:v 4 (software): tv-f.mp4: 1280x720 mpeg4 Simple Profile 5392 kbit/s, PSNR Y/U/V 46.98/44.85/45.16 dB (worst Y 46.36, 0 frames < 30), SSIM 0.995383, colour shift Y/U/V 0/0.01/0.01, as shown R/G/B 31.5/35.1/32.3 dB, 300/300 frames, range=- matrix=- primaries=-, decode errors 0
+=== SUMMARY ===
+OK   TERM-VIDEO [CI-Chromium] 10 s clip
+OK   inkvideo (chip) 1080p -> 720p: 300/300 frames, 65.7 fps, 5.0 s
+OK   ffmpeg (software) 1080p -> 720p: 300/300 frames, 22.9 fps, 13.1 s
+OK   the chip's MP4 decodes whole in ffmpeg: 300 frames
+OK   chip vs ffmpeg speed: 2.9x (bigger = chip faster)
+OK   Hub Make smaller via the front door: rc=0, 1280x720 300/300 frames, audio kept, 7791690 -> 2587791 bytes, 5.0 s
+OK   INKVIDEO=0: the real ffmpeg runs it (today: rc=1 Unrecognized option 'preset'.)
+OK   quality chip -s 1280x720: tv-c.mp4: 1280x720 h264 High 3304 kbit/s of 3318 asked (100%), PSNR Y/U/V 40.77/37.97/33.98 dB (worst Y 39.12, 0 frames < 30), SSIM 0.989362, colour shift Y/U/V 0.08/0.03/0.03, as shown R/G/B 28.5/19.3/30.5 dB, 300/300 frames, range=tv matrix=bt709 primaries=bt709 (WARN: source range=- matrix=-), decode errors 0
+OK   quality chip, Hub Make smaller 2M: tv-s.mp4: 1280x720 h264 High 1995 kbit/s of 2000 asked (100%), PSNR Y/U/V 39.95/37.32/33.69 dB (worst Y 37.23, 0 frames < 30), SSIM 0.986279, colour shift Y/U/V 0.11/0.17/0.13, as shown R/G/B 28.4/19.3/30.3 dB, 300/300 frames, range=tv matrix=bt709 primaries=bt709 (WARN: source range=- matrix=-), decode errors 0
+OK   bitrate chip, Hub Make smaller 2M: made 1995 of 2000 kbit/s (within 15%)
+OK   quality ffmpeg mpeg4 -q:v 4 (software): tv-f.mp4: 1280x720 mpeg4 Simple Profile 5392 kbit/s, PSNR Y/U/V 46.98/44.85/45.16 dB (worst Y 46.36, 0 frames < 30), SSIM 0.995383, colour shift Y/U/V 0/0.01/0.01, as shown R/G/B 31.5/35.1/32.3 dB, 300/300 frames, range=- matrix=- primaries=-, decode errors 0

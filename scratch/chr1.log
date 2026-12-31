@@ -1,0 +1,185 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m2""-END
+native fork                   OK 4 ms  child exit 42
+x86run fork                   OK 245 ms  child exit 42
+native threads                OK 21 ms  8 threads x 10000 = 80000
+x86run threads                OK 614 ms  8 threads x 10000 = 80000
+native scm_rights             OK 8 ms  pipe fd passed to a forked child: read 7, child exit 0
+x86run scm_rights             OK 184 ms  pipe fd passed to a forked child: read 7, child exit 0
+native kill_handler           OK 8 ms  handler got 10
+x86run kill_handler           OK 94 ms  handler got 10
+native sigchld                OK 9 ms  handler got 17
+x86run sigchld                OK 220 ms  handler got 17
+native kill_child             OK 109 ms  child ended by signal 15
+x86run kill_child             OK 197 ms  child ended by signal 15
+native tgkill_thread          OK 16 ms  pthread_kill=0 handler ran in target thread: yes
+x86run tgkill_thread          OK 120 ms  pthread_kill=0 handler ran in target thread: yes
+native pid_real               OK 6 ms  getpid 16975 /proc/self 16975; child: getppid 16975, getpid = /proc/self yes
+x86run pid_real               OK 173 ms  getpid 651 /proc/self 651; child: getppid 651, getpid = /proc/self yes
+native default_action         OK 7 ms  kill self: signal 10, raise: signal 12
+x86run default_action         OK 211 ms  kill self: signal 10, raise: signal 12
+native sigmask_pending        OK 4 ms  held while blocked yes, sigpending 1, ran at unblock yes
+x86run sigmask_pending        OK 100 ms  held while blocked yes, sigpending 1, ran at unblock yes
+native async_compute          OK 1003 ms  SIGALRM (alarm 1 s) ran its handler inside a loop without system calls: yes
+x86run async_compute          NONE 90008 ms  hang
+native eintr_read             OK 1014 ms  read = -1 errno 4 (EINTR 4), handler ran
+x86run eintr_read             NONE 90008 ms  hang
+native sa_restart_read        OK 2005 ms  read = 1 'x', handler ran
+node:internal/modules/run_main:123
+    triggerUncaughtException(
+    ^
+
+page.evaluate: Target page, context or browser has been closed
+Browser logs:
+
+<launching> /opt/pw-browsers/chromium_headless_shell-1243/chrome-headless-shell-linux64/chrome-headless-shell --disable-field-trial-config --disable-background-networking --disable-background-timer-throttling --disable-backgrounding-occluded-windows --disable-back-forward-cache --disable-breakpad --disable-client-side-phishing-detection --disable-component-extensions-with-background-pages --disable-component-update --no-default-browser-check --disable-default-apps --disable-dev-shm-usage --disable-edgeupdater --disable-extensions --disable-features=AvoidUnnecessaryBeforeUnloadCheckSync,DestroyProfileOnBrowserClose,DialMediaRouteProvider,GlobalMediaControls,HttpsUpgrades,LensOverlay,MediaRouter,PaintHolding,ThirdPartyStoragePartitioning,BlockOriginHeaderModificationOnRedirect,Translate,AutoDeElevate,OptimizationHints,msForceBrowserSignIn,msEdgeUpdateLaunchServicesPreferredVersion --enable-features=CDPScreenshotNewSurface --allow-pre-commit-input --disable-hang-monitor --disable-ipc-flooding-protection --disable-popup-blocking --disable-prompt-on-repost --disable-renderer-backgrounding --disable-updater-scheduler --force-color-profile=srgb --metrics-recording-only --no-first-run --password-store=basic --use-mock-keychain --no-service-autorun --export-tagged-pdf --disable-search-engine-choice-screen --unsafely-disable-devtools-self-xss-warnings --edge-skip-compat-layer-relaunch --disable-infobars --disable-search-engine-choice-screen --disable-sync --enable-unsafe-swiftshader --headless --hide-scrollbars --mute-audio --blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4 --no-sandbox --user-data-dir=/tmp/playwright_chromiumdev_profile-8fYnRI --remote-debugging-pipe --no-startup-window
+<launched> pid=16830
+[pid=16830][err] [1228/055219.530264:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Failed to connect to socket /run/dbus/system_bus_socket: No such file or directory
+[pid=16830][err] [1228/055219.530360:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[pid=16830][err] [1228/055219.531534:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Failed to connect to socket /run/dbus/system_bus_socket: No such file or directory
+[pid=16830][err] [1228/055219.531553:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Failed to connect to socket /run/dbus/system_bus_socket: No such file or directory
+[pid=16830][err] [1228/055219.531569:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[pid=16830][err] [1228/055219.531572:WARNING:dbus/object_proxy.cc:439] Failed to connect to NameOwnerChanged signal for object: /org/freedesktop/portal/desktop
+[pid=16830][err] [1228/055219.531577:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[pid=16830][err] [1228/055219.531581:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[pid=16830][err] [1228/055219.539730:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[pid=16830][err] [1228/055219.539768:WARNING:device/bluetooth/dbus/bluez_dbus_manager.cc:209] Floss manager service not available, cannot set Floss enable/disable.
+[pid=16830][err] [1228/055219.540087:ERROR:dbus/bus.cc:405] Failed to connect to the bus: Could not parse server address: Unknown address type (examples of valid types are "tcp" and on UNIX "unix")
+[pid=16830][err] [1228/055219.545276:ERROR:dbus/object_proxy.cc:572] Failed to call method: org.freedesktop.DBus.NameHasOwner: object_path= /org/freedesktop/DBus: unknown error type: 
+[pid=16830][err] [1228/055219.552772:WARNING:media/gpu/vaapi/vaapi_wrapper.cc:1651] drmGetDevices2() has not found any devices
+[pid=16830][err] [1228/055219.561042:WARNING:sandbox/policy/linux/sandbox_linux.cc:406] InitializeSandbox() called with multiple threads in process gpu-process.
+[pid=16830][err] [1228/055219.594232:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830][err] [1228/055219.622167:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830][err] [1228/055219.622393:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830][err] [1228/055219.630984:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830][err] [1228/055219.631199:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830][err] [1228/055219.631407:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830][err] [1228/055225.101428:INFO:CONSOLE:49] "[kernel] [    0.000000] Linux version 7.3.8+ (unkernel@unkernel) (Ubuntu clang version 22.1.8 (++20260714014902+ca7933e47d3a-1~exp1~20260714135019.80), LLD 22.1.8 (https://github.com/llvm/llvm-project.git 14b578ff1c38a2287ac63cc21bcd8094219c5843)) #3826a162b995 Mon Dec 21 23:00:00 UTC 2026", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101749:INFO:CONSOLE:49] "[kernel] [    0.000000] random: crng init done", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101786:INFO:CONSOLE:49] "[kernel] [    0.000000] Zone ranges:", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101816:INFO:CONSOLE:49] "[kernel] [    0.000000]   Normal   [mem 0x0000000000010000-0x000000003fffffff]", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101843:INFO:CONSOLE:49] "[kernel] [    0.000000] Movable zone start for each node", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101870:INFO:CONSOLE:49] "[kernel] [    0.000000] Early memory node ranges", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101897:INFO:CONSOLE:49] "[kernel] [    0.000000]   node   0: [mem 0x0000000000010000-0x000000003fffffff]", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101925:INFO:CONSOLE:49] "[kernel] [    0.000000] Initmem setup node 0 [mem 0x0000000000010000-0x000000003fffffff]", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101953:INFO:CONSOLE:49] "[kernel] [    0.000000] On node 0, zone Normal: 16 pages in unavailable ranges", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.101979:INFO:CONSOLE:49] "[kernel] [    0.000000] Kernel command line: console=hvc0 rdinit=/init kw.user=root kw.tz=<+00>0 kw.tzname=UTC kwemu.chain=1", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102008:INFO:CONSOLE:49] "[kernel] [    0.000000] printk: log buffer data + meta data: 131072 + 458752 = 589824 bytes", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102034:INFO:CONSOLE:49] "[kernel] [    0.000000] Dentry cache hash table entries: 131072 (order: 8, 1048576 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102096:INFO:CONSOLE:49] "[kernel] [    0.000000] Inode-cache hash table entries: 65536 (order: 7, 524288 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102158:INFO:CONSOLE:49] "[kernel] [    0.000000] Built 1 zonelists, mobility grouping on.  Total pages: 262128", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102275:INFO:CONSOLE:49] "[kernel] [    0.000000] mem auto-init: stack:all(zero), heap alloc:off, heap free:off", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102327:INFO:CONSOLE:49] "[kernel] [    0.000000] SLUB: HWalign=64, Order=0-3, MinObjects=0, CPUs=1, Nodes=1", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102372:INFO:CONSOLE:49] "[kernel] [    0.000000] NR_IRQS: 32", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102421:INFO:CONSOLE:49] "[kernel] [    0.000000] clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102469:INFO:CONSOLE:49] "[kernel] [    0.000010] sched_clock: 64 bits at 1000MHz, resolution 1ns, wraps every 4398046511103ns", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102514:INFO:CONSOLE:49] "[kernel] [    0.000010] clocksource: wasm_clock: mask: 0xffffffffffffffff max_cycles: 0x1cd42e4dffb, max_idle_ns: 881590591483 ns", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102556:INFO:CONSOLE:49] "[kernel] [    0.001420] printk: legacy console [hvc0] enabled", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102600:INFO:CONSOLE:49] "[kernel] [    0.007960] pid_max: default: 32768 minimum: 301", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102640:INFO:CONSOLE:49] "[kernel] [    0.008435] landlock: Up and running.", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102680:INFO:CONSOLE:49] "[kernel] [    0.008920] Mount-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.102720:INFO:CONSOLE:49] "[kernel] [    0.009055] Mountpoint-cache hash table entries: 2048 (order: 2, 16384 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.103362:INFO:CONSOLE:49] "[kernel] [    0.010675] VFS: Finished mounting rootfs on nullfs", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.129420:INFO:CONSOLE:82] "[host] vk: WebGPU renderer, loaded on the guest's first Vulkan instance, on vsock port 1018", source: http://localhost:8198/uk-kernel.js?v=18 (82)
+[pid=16830][err] [1228/055225.144727:INFO:CONSOLE:49] "[kernel] [    0.053605] kwemu: features fp asimd aes pmull sha1 sha2 crc32 atomics cpuid jscvt sha3 asimddp sha512 (kwemu implements 0x3ff, enabled 0x3ff)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.148318:INFO:CONSOLE:49] "[kernel] [    0.054715] Memory: 1019300K/1048512K available (0K kernel code, 681K rwdata, 892K rodata, 24K init, 9540K bss, 28624K reserved, 0K cma-reserved)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.152834:INFO:CONSOLE:49] "[kernel] [    0.062005] devtmpfs: initialized", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.153797:INFO:CONSOLE:49] "[kernel] [    0.063155] posixtimers hash table entries: 512 (order: 0, 4096 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.153895:INFO:CONSOLE:49] "[kernel] [    0.063320] futex hash table entries: 256 (6144 bytes on 1 NUMA nodes, total 6 KiB, linear).", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.156493:INFO:CONSOLE:49] "[kernel] [    0.063920] NET: Registered PF_NETLINK/PF_ROUTE protocol family", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.156657:INFO:CONSOLE:49] "[kernel] [    0.065765] usbcore: registered new interface driver usbfs", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.156895:INFO:CONSOLE:49] "[kernel] [    0.066015] usbcore: registered new interface driver hub", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.157071:INFO:CONSOLE:49] "[kernel] [    0.066090] usbcore: registered new device driver usb", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.157222:INFO:CONSOLE:49] "[kernel] [    0.066195] videodev: Linux video capture interface: v2.00", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.157466:INFO:CONSOLE:49] "[kernel] [    0.066290] Advanced Linux Sound Architecture Driver Initialized.", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.158483:INFO:CONSOLE:49] "[kernel] [    0.068030] Bluetooth: Core ver 2.22", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.158737:INFO:CONSOLE:49] "[kernel] [    0.068185] NET: Registered PF_BLUETOOTH protocol family", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.158921:INFO:CONSOLE:49] "[kernel] [    0.068250] Bluetooth: HCI device and connection manager initialized", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.159079:INFO:CONSOLE:49] "[kernel] [    0.068325] Bluetooth: HCI socket layer initialized", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.159279:INFO:CONSOLE:49] "[kernel] [    0.068380] Bluetooth: L2CAP socket layer initialized", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.159440:INFO:CONSOLE:49] "[kernel] [    0.068445] Bluetooth: SCO socket layer initialized", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.159593:INFO:CONSOLE:49] "[kernel] [    0.068630] clocksource: Switched to clocksource wasm_clock", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.160662:INFO:CONSOLE:49] "[kernel] [    0.070205] NET: Registered PF_INET protocol family", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.160932:INFO:CONSOLE:49] "[kernel] [    0.070510] IP idents hash table entries: 16384 (order: 5, 131072 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.162657:INFO:CONSOLE:49] "[kernel] [    0.072140] tcp_listen_portaddr_hash hash table entries: 512 (order: 0, 4096 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.162962:INFO:CONSOLE:49] "[kernel] [    0.072300] Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.163176:INFO:CONSOLE:49] "[kernel] [    0.072375] TCP established hash table entries: 8192 (order: 4, 65536 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.163461:INFO:CONSOLE:49] "[kernel] [    0.072465] TCP bind hash table entries: 8192 (order: 5, 131072 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.163655:INFO:CONSOLE:49] "[kernel] [    0.073205] TCP: Hash tables configured (established 8192 bind 8192)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.163816:INFO:CONSOLE:49] "[kernel] [    0.073445] UDP hash table entries: 512 (order: 3, 32768 bytes, linear)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.164563:INFO:CONSOLE:49] "[kernel] [    0.073660] NET: Registered PF_UNIX/PF_LOCAL protocol family", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.165760:INFO:CONSOLE:49] "[kernel] [    0.075290] Unpacking initramfs...", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.170035:INFO:CONSOLE:49] "[kernel] [    0.079515] workingset: timestamp_bits=62 (anon: 57) max_order=18 bucket_order=0 (anon: 0)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.170696:INFO:CONSOLE:49] "[kernel] [    0.080250] squashfs: version 4.0 (2009/01/31) Phillip Lougher", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.180329:INFO:CONSOLE:49] "[kernel] [    0.088685] Freeing initrd memory: 1572K", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.181339:INFO:CONSOLE:49] "[kernel] [    0.089075] fuse: init (API version 7.46)", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.181375:INFO:CONSOLE:49] "[kernel] [    0.089250] 9p: Installing v9fs 9p2000 file system support", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.181403:INFO:CONSOLE:49] "[kernel] [    0.089870] io scheduler mq-deadline registered", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.181431:INFO:CONSOLE:49] "[kernel] [    0.089995] io scheduler kyber registered", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.181668:INFO:CONSOLE:49] "[kernel] [    0.090160] kwfb: no host display", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.182828:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830][err] [1228/055225.198402:INFO:CONSOLE:49] "[kernel] [    0.104795] kwblk: wda: 3 MiB, ro", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.198950:INFO:CONSOLE:49] "[kernel] [    0.108315] loop: module loaded", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.199304:INFO:CONSOLE:49] "[kernel] [    0.108655] zram: Added device: zram0", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.200747:INFO:CONSOLE:49] "[kernel] [    0.109080] kwshm: no host shm", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.200815:INFO:CONSOLE:49] "[kernel] [    0.109430] kwnet: no host network", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.200858:INFO:CONSOLE:49] "[kernel] [    0.109635] tun: Universal TUN/TAP device driver, 1.6", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.200898:INFO:CONSOLE:49] "[kernel] [    0.110000] usbcore: registered new interface driver ch341", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.200940:INFO:CONSOLE:49] "[kernel] [    0.110180] usbserial: USB Serial support registered for ch341-uart", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.200983:INFO:CONSOLE:49] "[kernel] [    0.110280] usbcore: registered new interface driver cp210x", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.201025:INFO:CONSOLE:49] "[kernel] [    0.110350] usbserial: USB Serial support registered for cp210x", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.201403:INFO:CONSOLE:49] "[kernel] [    0.110405] usbcore: registered new interface driver ftdi_sio", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.201791:INFO:CONSOLE:49] "[kernel] [    0.110460] usbserial: USB Serial support registered for FTDI USB Serial Device", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.201847:INFO:CONSOLE:49] "[kernel] [    0.110525] usbcore: registered new interface driver pl2303", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.201899:INFO:CONSOLE:49] "[kernel] [    0.110580] usbserial: USB Serial support registered for pl2303", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.201950:INFO:CONSOLE:49] "[kernel] [    0.110690] kwinput: no host input", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.202151:INFO:CONSOLE:49] "[kernel] [    0.111160] kwcam: no host camera", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.202219:INFO:CONSOLE:49] "[kernel] [    0.111590] kwsnd: no host audio", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.204188:INFO:CONSOLE:49] "[kernel] [    0.113705] NET: Registered PF_PACKET protocol family", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.204625:INFO:CONSOLE:49] "[kernel] [    0.114200] 9pnet: Installing 9P2000 support", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.204999:INFO:CONSOLE:49] "[kernel] [    0.114570] NET: Registered PF_VSOCK protocol family", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.205437:INFO:CONSOLE:49] "[kernel] [    0.115005] kwvsock: host vsock, guest CID 3", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.206577:INFO:CONSOLE:49] "[kernel] [    0.116155] registered taskstats version 1", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.210161:INFO:CONSOLE:49] "[kernel] [    0.119630] ALSA device list:", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.210408:INFO:CONSOLE:49] "[kernel] [    0.119845]   No soundcards found.", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.211470:INFO:CONSOLE:49] "[kernel] [    0.120930] Freeing unused kernel image (initmem) memory: 24K", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.211640:INFO:CONSOLE:49] "[kernel] [    0.121065] This architecture does not have kernel memory protection.", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.211861:INFO:CONSOLE:49] "[kernel] [    0.121175] Run /init as init process", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055225.328260:INFO:CONSOLE:49] "[kernel] [    0.237535] erofs (device wda): mounted with root inode @ nid 128.", source: http://localhost:8198/uk-kernel.js?v=18 (49)
+[pid=16830][err] [1228/055226.075721:INFO:CONSOLE:340] "[inksh] inksh: dash (/bin/sh -> /usr/lib/inksoc/shx = dash for this boot; the login shell is BusyBox ash)", source: http://localhost:8198/uk-programs.js?v=61 (340)
+[pid=16830][err] [1228/055226.414287:INFO:CONSOLE:396] "[inkwasi] catup grep: mirror c160a84c", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055226.425253:INFO:CONSOLE:396] "[inkwasi] catup grep: mirror bytes 666780", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055226.425699:INFO:CONSOLE:396] "[inkwasi] catup grep: got 666780 bytes, checking", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055226.445325:INFO:CONSOLE:396] "[inkwasi] catup grep: compiled", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.106991:INFO:CONSOLE:396] "[inkwasi] catup onetrue-awk: mirror 57841136", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.124485:INFO:CONSOLE:396] "[inkwasi] catup onetrue-awk: mirror bytes 608806", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.124520:INFO:CONSOLE:396] "[inkwasi] catup onetrue-awk: got 608806 bytes, checking", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.155763:INFO:CONSOLE:396] "[inkwasi] catup onetrue-awk: compiled", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.170695:INFO:CONSOLE:396] "[inkwasi] catup diffutils: mirror 7660254f", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.182989:INFO:CONSOLE:396] "[inkwasi] catup diffutils: mirror bytes 658101", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.183200:INFO:CONSOLE:396] "[inkwasi] catup diffutils: got 658101 bytes, checking", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.204287:INFO:CONSOLE:396] "[inkwasi] catup diffutils: compiled", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.213675:INFO:CONSOLE:396] "[inkwasi] catup cmp: mirror 572b21ee", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.224671:INFO:CONSOLE:396] "[inkwasi] catup cmp: mirror bytes 347124", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.224807:INFO:CONSOLE:396] "[inkwasi] catup cmp: got 347124 bytes, checking", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.234013:INFO:CONSOLE:396] "[inkwasi] catup cmp: compiled", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.240934:INFO:CONSOLE:396] "[inkwasi] catup diff3: mirror 7c06b3dc", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.250851:INFO:CONSOLE:396] "[inkwasi] catup diff3: mirror bytes 393186", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.250939:INFO:CONSOLE:396] "[inkwasi] catup diff3: got 393186 bytes, checking", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.256777:INFO:CONSOLE:396] "[inkwasi] catup diff3: compiled", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.267307:INFO:CONSOLE:396] "[inkwasi] catup sdiff: mirror b4f12468", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.277969:INFO:CONSOLE:396] "[inkwasi] catup sdiff: mirror bytes 399253", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.278004:INFO:CONSOLE:396] "[inkwasi] catup sdiff: got 399253 bytes, checking", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055238.286155:INFO:CONSOLE:396] "[inkwasi] catup sdiff: compiled", source: http://localhost:8198/uk-programs.js?v=61 (396)
+[pid=16830][err] [1228/055250.415966:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830][err] [1228/055333.403833:ERROR:net/socket/socket_posix.cc:121] CreatePlatformSocket() failed: Address family not supported by protocol (97)
+[pid=16830] <gracefully close start>
+[pid=16830] <forcefully close>
+[pid=16830] <kill>
+[pid=16830] <will force kill>
+    at text (/home/user/InkShell-bs/x86jit/tests/procipc-page.mjs:56:5)
+    at sh (/home/user/InkShell-bs/x86jit/tests/procipc-page.mjs:76:21)
+    at async file:///home/user/InkShell-bs/x86jit/tests/procipc-page.mjs:145:13 {
+  log: []
+}
+
+Node.js v22.24.0

@@ -1,0 +1,137 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m5""-END
+native fork                   OK 6 ms  child exit 42
+aarch64 fork                   OK 75 ms  child exit 42
+qemu   fork                   OK 483 ms  child exit 42
+x86run fork                   OK 376 ms  child exit 42
+native execve                 OK 6 ms  fork+execve self, exit 7
+aarch64 execve                 OK 64 ms  fork+execve self, exit 7
+qemu   execve                 OK 711 ms  fork+execve self, exit 7
+x86run execve                 OK 427 ms  fork+execve self, exit 7
+native posix_spawn            OK 6 ms  exit 7
+aarch64 posix_spawn            OK 49 ms  exit 7
+qemu   posix_spawn            OK 592 ms  exit 7
+x86run posix_spawn            OK 353 ms  exit 7
+native vfork                  OK 13 ms  vfork+execve, exit 7
+aarch64 vfork                  OK 64 ms  vfork+execve, exit 7
+qemu   vfork                  OK 527 ms  vfork+execve, exit 7
+x86run vfork                  OK 447 ms  vfork+execve, exit 7
+native threads                OK 21 ms  8 threads x 10000 = 80000
+aarch64 threads                OK 89 ms  8 threads x 10000 = 80000
+qemu   threads                OK 846 ms  8 threads x 10000 = 80000
+x86run threads                OK 1572 ms  8 threads x 10000 = 80000
+native socketpair_stream      OK 10 ms  4+5 bytes
+aarch64 socketpair_stream      OK 42 ms  4+5 bytes
+qemu   socketpair_stream      OK 218 ms  4+5 bytes
+x86run socketpair_stream      FAIL 194 ms  socketpair: Function not implemented
+native socketpair_dgram       OK 6 ms  4+5 bytes
+aarch64 socketpair_dgram       OK 48 ms  4+5 bytes
+qemu   socketpair_dgram       OK 217 ms  4+5 bytes
+x86run socketpair_dgram       FAIL 186 ms  socketpair: Function not implemented
+native socketpair_seqpacket   OK 6 ms  4+5 bytes
+aarch64 socketpair_seqpacket   OK 40 ms  4+5 bytes
+qemu   socketpair_seqpacket   OK 261 ms  4+5 bytes
+x86run socketpair_seqpacket   FAIL 173 ms  socketpair: Function not implemented
+native unix_bind_connect      OK 5 ms  server read 5 from forked client (exit 0)
+aarch64 unix_bind_connect      OK 33 ms  server read 5 from forked client (exit 0)
+qemu   unix_bind_connect      OK 255 ms  server read 5 from forked client (exit 0)
+x86run unix_bind_connect      FAIL 178 ms  socket: Function not implemented
+native unix_abstract          OK 6 ms  recv 3
+aarch64 unix_abstract          OK 55 ms  recv 3
+qemu   unix_abstract          OK 277 ms  recv 3
+x86run unix_abstract          FAIL 167 ms  socket: Function not implemented
+native scm_rights             OK 10 ms  pipe fd passed to a forked child: read 7, child exit 0
+aarch64 scm_rights             OK 26 ms  pipe fd passed to a forked child: read 7, child exit 0
+qemu   scm_rights             OK 271 ms  pipe fd passed to a forked child: read 7, child exit 0
+x86run scm_rights             FAIL 291 ms  socketpair: Function not implemented
+native kill_handler           OK 10 ms  handler got 10
+aarch64 kill_handler           OK 68 ms  handler got 10
+qemu   kill_handler           OK 399 ms  handler got 10
+x86run kill_handler           FAIL 294 ms  handler got 0
+native sigchld                OK 8 ms  handler got 17
+aarch64 sigchld                OK 89 ms  handler got 17
+qemu   sigchld                OK 414 ms  handler got 17
+x86run sigchld                FAIL 3253 ms  handler got 0
+native kill_child             OK 111 ms  child ended by signal 15
+aarch64 kill_child             OK 153 ms  child ended by signal 15
+qemu   kill_child             OK 446 ms  child ended by signal 15
+x86run kill_child             OK 276 ms  child ended by signal 15
+native tgkill_thread          OK 21 ms  pthread_kill=0 handler ran in target thread: yes
+aarch64 tgkill_thread          OK 96 ms  pthread_kill=0 handler ran in target thread: yes
+qemu   tgkill_thread          OK 415 ms  pthread_kill=0 handler ran in target thread: yes
+x86run tgkill_thread          FAIL 3345 ms  pthread_kill=38 handler ran in target thread: no
+native sigsegv_handler        OK 15 ms  fault caught as signal 11
+aarch64 sigsegv_handler        OK 70 ms  fault caught as signal 11
+qemu   sigsegv_handler        OK 331 ms  fault caught as signal 11
+x86run sigsegv_handler        FAIL 289 ms  write to PROT_NONE did not fault
+native mapshared_anon_fork    OK 11 ms  parent sees 1234 after child wrote 1234
+aarch64 mapshared_anon_fork    OK 55 ms  parent sees 1234 after child wrote 1234
+qemu   mapshared_anon_fork    OK 335 ms  parent sees 1234 after child wrote 1234
+x86run mapshared_anon_fork    FAIL 342 ms  parent sees 1 after child wrote 1234
+native memfd_two_maps         OK 8 ms  second map sees 77, pread sees 77
+aarch64 memfd_two_maps         OK 47 ms  second map sees 77, pread sees 77
+qemu   memfd_two_maps         OK 269 ms  second map sees 77, pread sees 77
+x86run memfd_two_maps         FAIL 234 ms  memfd_create: Function not implemented
+native memfd_scm_shared       OK 7 ms  parent map sees 4321 (child exit 0)
+aarch64 memfd_scm_shared       OK 43 ms  parent map sees 4321 (child exit 0)
+qemu   memfd_scm_shared       OK 382 ms  parent map sees 4321 (child exit 0)
+x86run memfd_scm_shared       FAIL 223 ms  socketpair: Function not implemented
+native shm_open               OK 10 ms  parent sees 555
+aarch64 shm_open               OK 58 ms  parent sees 555
+qemu   shm_open               OK 428 ms  parent sees 555
+x86run shm_open               FAIL 228 ms  mmap: No such device
+native eventfd_epoll          OK 5 ms  empty 0, ready 1, value 3
+aarch64 eventfd_epoll          OK 38 ms  empty 0, ready 1, value 3
+qemu   eventfd_epoll          OK 267 ms  empty 0, ready 1, value 3
+x86run eventfd_epoll          FAIL 242 ms  eventfd: Function not implemented
+native fixed_maps             OK 19 ms  0x7ffe0000 -> 0x7ffe0000, 1 GB reserve at 4 GB -> 0x100000000
+aarch64 fixed_maps             OK 61 ms  0x7ffe0000 -> 0x7ffe0000, 1 GB reserve at 4 GB -> 0x100000000
+qemu   fixed_maps             OK 223 ms  0x7ffe0000 -> 0x7ffe0000, 1 GB reserve at 4 GB -> 0x100000000
+x86run fixed_maps             FAIL 240 ms  0x7ffe0000 -> 0xffffffffffffffff, 1 GB reserve at 4 GB -> 0xffffffffffffffff
+
+| test | native | aarch64 | qemu | x86run |
+|---|---|---|---|---|
+| fork | OK (6 ms)  | OK (75 ms)  | OK (483 ms)  | OK (376 ms)  |
+| execve | OK (6 ms)  | OK (64 ms)  | OK (711 ms)  | OK (427 ms)  |
+| posix_spawn | OK (6 ms)  | OK (49 ms)  | OK (592 ms)  | OK (353 ms)  |
+| vfork | OK (13 ms)  | OK (64 ms)  | OK (527 ms)  | OK (447 ms)  |
+| threads | OK (21 ms)  | OK (89 ms)  | OK (846 ms)  | OK (1572 ms)  |
+| socketpair_stream | OK (10 ms)  | OK (42 ms)  | OK (218 ms)  | FAIL (194 ms) socketpair: Function not implemented |
+| socketpair_dgram | OK (6 ms)  | OK (48 ms)  | OK (217 ms)  | FAIL (186 ms) socketpair: Function not implemented |
+| socketpair_seqpacket | OK (6 ms)  | OK (40 ms)  | OK (261 ms)  | FAIL (173 ms) socketpair: Function not implemented |
+| unix_bind_connect | OK (5 ms)  | OK (33 ms)  | OK (255 ms)  | FAIL (178 ms) socket: Function not implemented |
+| unix_abstract | OK (6 ms)  | OK (55 ms)  | OK (277 ms)  | FAIL (167 ms) socket: Function not implemented |
+| scm_rights | OK (10 ms)  | OK (26 ms)  | OK (271 ms)  | FAIL (291 ms) socketpair: Function not implemented |
+| kill_handler | OK (10 ms)  | OK (68 ms)  | OK (399 ms)  | FAIL (294 ms) handler got 0 |
+| sigchld | OK (8 ms)  | OK (89 ms)  | OK (414 ms)  | FAIL (3253 ms) handler got 0 |
+| kill_child | OK (111 ms)  | OK (153 ms)  | OK (446 ms)  | OK (276 ms)  |
+| tgkill_thread | OK (21 ms)  | OK (96 ms)  | OK (415 ms)  | FAIL (3345 ms) pthread_kill=38 handler ran in target thread: no |
+| sigsegv_handler | OK (15 ms)  | OK (70 ms)  | OK (331 ms)  | FAIL (289 ms) write to PROT_NONE did not fault |
+| mapshared_anon_fork | OK (11 ms)  | OK (55 ms)  | OK (335 ms)  | FAIL (342 ms) parent sees 1 after child wrote 1234 |
+| memfd_two_maps | OK (8 ms)  | OK (47 ms)  | OK (269 ms)  | FAIL (234 ms) memfd_create: Function not implemented |
+| memfd_scm_shared | OK (7 ms)  | OK (43 ms)  | OK (382 ms)  | FAIL (223 ms) socketpair: Function not implemented |
+| shm_open | OK (10 ms)  | OK (58 ms)  | OK (428 ms)  | FAIL (228 ms) mmap: No such device |
+| eventfd_epoll | OK (5 ms)  | OK (38 ms)  | OK (267 ms)  | FAIL (242 ms) eventfd: Function not implemented |
+| fixed_maps | OK (19 ms)  | OK (61 ms)  | OK (223 ms)  | FAIL (240 ms) 0x7ffe0000 -> 0xffffffffffffffff, 1 GB reserve at 4 GB -> 0xffffffffffffffff |
+
+browser RSS (MB, lower = better)
+| state | MB | note |
+|---|---|---|
+| guest booted, no extra Worker | 1327 |  |
+| 1 Workers x 4 GB, untouched | 1320 | ok 4294967296 |
+| 4 Workers x 4 GB, untouched | 1324 | ok 4294967296 |
+| 8 Workers x 4 GB, untouched | 1330 | ok 4294967296 |
+| 10 Workers x 4 GB, untouched | 1333 | ok 4294967296 |
+| 10 Workers x 4 GB, 55 MB touched in each | 1904 |  |
+| guest shell still answers |  | yes |
+| baseline before the x86run processes | 1340 |  |
+| x86run: 8/8 live processes x 55 MB touched (ready after 1 s) | 1674 | guest `free -m`: Mem: 304 10 278 12 16 277 |
+| baseline before the qemu processes | 1135 |  |
+| qemu: 8/8 live processes x 55 MB touched (ready after 2 s) | 1487 | guest `free -m`: Mem: 304 269 23 9 12 21 |
+
+=== SUMMARY ===
+native: 22/22 OK
+aarch64: 22/22 OK
+qemu: 22/22 OK
+x86run: 6/22 OK
+browser: webkit 26.6
+RESULT OK (OK = the native reference passed every test; the page columns are findings, not gates)

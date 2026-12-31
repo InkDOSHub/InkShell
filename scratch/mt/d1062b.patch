@@ -1,0 +1,520 @@
+diff --git a/SERVED.sha256 b/SERVED.sha256
+index ad2b52d0..9f66dffc 100644
+--- a/SERVED.sha256
++++ b/SERVED.sha256
+@@ -199,4 +199,4 @@ de4043c8b73c5418f1510f77da98de6f0d886af2f5622063a79315ea7dc62e88  wasi-spawn.js
+ 6927cd505071bc7dd80e19f4c79f7b5a8a11519999c25d701256d0cb53b38c1a  wasi-worker.js
+ 556d0ccb6680b96b98fb92e48ae353aca9d39ad270dc3a5605bc9905dc65e9fe  wasi.js
+ dacfe349457fa29a52a67cf2c077bf1b336c27668717b0d967353ec1137bccf0  wl.js
+-fdc3f099625635066fb547a4fee22e034a6676b906b25156ba12f04400438dee  x86-worker.js
++703ce7838755e65ada2a91917d1e0533825b1202b7ef23d71104ce4f7a4cce44  x86-worker.js
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index f579aedf..09dbe8b4 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -162,7 +162,7 @@ An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qem
+ - In the Worker, x86jit runs the program in its own memory window (flat mode). `x86jit/remote.mjs` sends the file, pipe, terminal and cwd calls to the stub over the same SharedArrayBuffer channel and wire format as WebAssembly programs (x86-64 numbers; pointers copied through the stub's buffer). So the program's files and terminal are the guest Linux's. Memory, brk/mmap, FS base, clocks and exit stay inside x86jit.
+ - Dynamic ELFs (X86-M4a): the PT_INTERP interpreter (e.g. musl's `ld-musl-x86_64.so.1`) is read through the stub from the user's x86-64 sysroot, `$X86_ROOT` (default `/usr/x86_64-alpine`, then `/`), and `LD_LIBRARY_PATH` points at its `lib` and `usr/lib`. `x86setup [PKG...]` (overlay script, X86-ROOT-SETUP) makes that sysroot in one command: Alpine's x86-64 `musl`, `libgcc`, `libstdc++` and `gcompat` (glibc-built programs) plus any PKG, via `apk --root --arch x86_64 --initdb --no-scripts`, with this Linux's repositories and the `alpine-keys` x86_64 keys; a second run reads apk's installed list and writes nothing; offline it says so and removes a sysroot it started. glibc-built programs (X86-GLIBC): their interpreter `/lib64/ld-linux-x86-64.so.2` is gcompat's loader, a small program that execve's the absolute `/lib/ld-musl-x86_64.so.1`, which from x86run is the guest's aarch64 `/lib`; so `x86-worker.js` does what it does inside the sysroot: `ld-musl-x86_64.so.1` is the interpreter and `lib/libgcompat.so.0` is preloaded (`libc.so.6` and friends link to it), with `/usr/lib/inksoc/x86/libinkglibc.so` (overlay, InkShell's own, source `x86jit/shim/inkglibc.c`, 5 KB, no libc) for what gcompat lacks (`pthread_attr_setaffinity_np`, which 7zz calls); as with the loader's `--preload`, its children get the shell's `LD_PRELOAD` back (`remote.mjs` `envSwap`), so `system()`'s aarch64 `/bin/sh` loads no x86-64 library. The general option (run a missing absolute execve path from the sysroot) is not enough: the loader's `--preload /lib/libgcompat.so.0` and every other absolute open would still name the guest's `/lib`. `x86run` passes the program's real path and `x86-worker.js` makes any relative one absolute, so `readlink /proc/self/exe` is absolute as on Linux (glibc's `$ORIGIN` asserts it; D547 X86-RELPATH); argv[0] and AT_EXECFN stay as typed. Test: `x86jit/x86-setup.mjs` (7zz `i`, also as `./7zz`, and an `a`/`x` round trip are gates). File `mmap` is a private copy (zeroed pages filled by pread through the stub); a shared writable file mapping gets `ENODEV`, because it cannot stay in step with the file from here.
+ - Spawn and exec (X86-M4b): `clone(CLONE_VM|CLONE_VFORK)`/`vfork`, as musl's `posix_spawn` and `system()` use them, run the child in place: its registers are saved, its dup2 (onto 0-2), close and chdir are recorded, and its `execve` becomes one SPAWN-FAST call (nr 1001) in the stub; then the parent goes on with the pid. A plain `execve` replaces the stub with the new program. A real `fork` (X86-M5) copies the memory. `x86jit` (`forkSnapshot`) takes only the used parts of the window plus the 64 KB CPU state. `remote.mjs` forks the stub (nr 57), and the child stub connects again (CHILD). `x86-worker.js` posts the snapshot (transferred) to the page. There `inkwasi-run.js` (`runKid`) starts another x86 Worker from it (`restoreFork`, rax = 0); that Worker's calls go to the child's pid. One program and its forks share a count of live forks, at most 8: past that, `fork` gives `EAGAIN` after waiting up to 200 ms for a place. The page counts a fork out once, at its exit_group or at any other end (its stub killed, or its Worker failed). Each fork is a Worker with its own window: there is no copy-on-write, no signals between machines, and no threads. X86-FORK-POOL: the page keeps one spare x86 Worker with x86jit loaded (`inkwasi-run.js` `x86Worker`/`parkX86`); a fork that ends by itself gives its Worker back as the spare (its decoded code dropped, `resetCaches`), so fork + exit + wait loops start no Worker. A spare holds no window (each run makes its own machine), goes after 30 s unused and on low memory (trim). `window.__uk.inkwasi.fork` sums where the forks' time went.
+-- Wine memory mode (X86-WINE-PAGE step 4, opt-in, off by default): `X86_MEM=wine x86run PROG` makes `x86-worker.js` build the machine on x86jit's two-area layout (`x86jit/cpu/mem2.mjs`: area L = guest 0x10000-2 GB identity, for Wine's low reserve and KUSER_SHARED_DATA at 0x7ffe0000; area H = guest 8 GB + up to 2 GB for the program, its libraries, `mmap(NULL)` and the stack; a PROT_NONE reserve writes nothing). The wasm memory is 2 GB + H; `X86_WINE_H=MB` (16-2047, default 2047) sizes H. fork copies only the accessible parts of both areas (`os/fork.mjs`), and in this mode an `execve`/`posix_spawn`/`vfork` of an x86-64 ELF stays on x86jit in the same mode (`remote.mjs` turns it into an execve of the stub on that file, as `x86run` does) instead of going to binfmt_misc/qemu. Without `X86_MEM` nothing changes. Test: `x86jit/m3-inkshell.mjs` (WINE-PAGE rows), `x86jit/tests/wine-page.mjs` (Wine itself, local). Brief: `docs/briefs/X86-WINE.md` step 4.
++- Wine memory mode (X86-WINE-PAGE step 4, opt-in, off by default): `X86_MEM=wine x86run PROG` makes `x86-worker.js` build the machine on x86jit's two-area layout (`x86jit/cpu/mem2.mjs`: area L = guest 0x10000-2 GB identity, for Wine's low reserve and KUSER_SHARED_DATA at 0x7ffe0000; area H = guest 8 GB + up to 2 GB for the program, its libraries, `mmap(NULL)` and the stack; a PROT_NONE reserve writes nothing). The wasm memory is 2 GB + H; `X86_WINE_H=MB` (16-2047, default 2047) sizes H. fork copies only the accessible parts of both areas (`os/fork.mjs`), and in this mode an `execve`/`posix_spawn`/`vfork` of an x86-64 ELF stays on x86jit in the same mode (`remote.mjs` turns it into an execve of the stub on that file, as `x86run` does) instead of going to binfmt_misc/qemu. Also in this mode only: `fchdir` (chdir to the path `/proc/self/fd/N` names; wineserver needs it) and `X86_SYSLOG=1` (each call to the console). Without `X86_MEM` nothing changes. Test: `x86jit/m3-inkshell.mjs` (WINE-PAGE rows), `x86jit/tests/wine-page.mjs` (Wine itself, local). Brief: `docs/briefs/X86-WINE.md` step 4.
+ - Sockets (X86-BRIDGE-UNIX): `socket`, `socketpair`, `bind`, `listen`, `accept`/`accept4`, `connect`, `getsockname`/`getpeername`, `shutdown`, `setsockopt`/`getsockopt`, `sendto`/`recvfrom` and `sendmsg`/`recvmsg` go to the stub like file calls, so an x86 program's sockets are the guest kernel's (AF_UNIX paths and abstract names, socket pairs, and the other families the kernel has). sockaddr, msghdr, iovec, cmsghdr and the option values have the same layout on x86-64 and aarch64: `remote.mjs` copies them into the stub's buffer with buffer pointers (one iovec for the data). SCM_RIGHTS needs no translation, because the program's descriptors are the stub's. A call that may wait (accept, recvmsg, sendmsg) blocks in the stub when the program has one thread; with green threads the stub only tries (AGAIN, as a pipe read does since M19) and `remote.mjs` parks that thread (`os/threads.mjs` `blockOn`) and tries again every 5 ms, so the other threads go on. `read`/`write` on a socket still block in the stub (as on a pipe, the program's other threads wait). Measured (`x86jit/tests/procipc-page.mjs`, CI step in `x86-m3.yml`): the 8 socket rows of the X86-WINE-PAGE harness pass in [container-Chromium] and [container-WebKit], and busybox `syslogd` + `logger` (x86-64, over `/dev/log`) log the same lines as the guest's own busybox; a socketpair round trip costs ~0.23 ms (two bridge calls), like a pipe's.
+ - Needs SharedArrayBuffer (cross-origin isolated page, the default). Fork (X86-M5) and threads (X86-THREADS, green threads in one Worker) work, see above. Not yet (measured in `docs/briefs/X86-WINE-PAGE.md`): signal handlers run only for SIGCHLD in `rt_sigsuspend` (no `tgkill`; `getpid` answers 1000, not the stub's pid), no SIGSEGV on protected pages, no memory shared between processes (MAP_SHARED across fork, memfd, `shm_open`), eventfd/epoll (ENOSYS in the page), fixed maps outside the 256 MB window; an x86 program's `execve` of another x86 ELF goes to qemu-x86_64 (binfmt_misc). Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
+ - arm64 glibc programs (STEAMSETUP): Valve's arm64 `steamcmd` runs natively (aarch64), with Ubuntu's arm64 glibc beside musl. `steamsetup` (overlay script) downloads `libc6` 2.39 (pinned sha256), unpacks only `usr/lib/aarch64-linux-gnu` (the `.deb` is read as an ar archive with `tail`/`head`, its `data.tar.zst` through `zstd`) into `/usr/lib/aarch64-linux-gnu` next to Mesa's `dri/`, lists each added file in `.inkshell-libc6` (sha256 first) and links `/lib/ld-linux-aarch64.so.1`; musl never reads these paths. Valve's bootstrapper (pinned sha256) goes into `~/.local/share/steamcmd` (the user's, because steamcmd updates itself there). The `steamcmd` wrapper sets `CPU_MHZ` and `LD_LIBRARY_PATH` and reruns on exit 42 (self-update); it never prints or keeps its arguments. Alpine's `gcompat` cannot run it (`pthread_rwlockattr_setkind_np` missing). Test: `tests/steamsetup.mjs` (page, CI relay, anonymous app 1007); native reference: `tests/steamcmd-arm64/run.sh`.
+diff --git a/docs/briefs/X86-WINE.md b/docs/briefs/X86-WINE.md
+index 04f92116..efb933e3 100644
+--- a/docs/briefs/X86-WINE.md
++++ b/docs/briefs/X86-WINE.md
+@@ -53,3 +53,103 @@ past the view block and stopped at: `err:virtual:map_fixed_area out of memory fo
+ - **Signals between threads:** tkill/tgkill to another thread still give ENOSYS (the audit notes Wine suspends threads with signals).
+ - **Fork and fixed maps:** fork copies [lo, brk), [mmapTop, stack) and the stack; a fixed map placed between brk and
+   mmapTop is not copied (as before this work). Wine's reserve lands there, so a forking Wine would need it.
++
++## Step 4: Wine mode on the page path (owner approved 28/12)
++
++`X86_MEM=wine x86run PROG` (opt-in; without it nothing changes) runs an x86-64 program on x86jit in the page with the
++two-area layout of step 1 (`cpu/mem2.mjs`), its calls going to the real Linux of the page (the unkernel) through the
++stub, as every x86run program. Contains PR #1052 (step 1) and X86-BRIDGE-UNIX (#1059, AF_UNIX + SCM_RIGHTS), merged.
++Labels: [container-Chromium] = Playwright Chromium 159, [container-WebKit] = Playwright WebKit 26.6 (Linux WPE build,
++**not iOS**), [Node] = Node 22.24; one run each on a shared 4-core host, so times are ballpark. Nothing was run on an
++iPhone or iPad.
++
++**What was built**
++
++| Piece                                                                                                                                                                                                         | Where                                          | Off-mode effect                                                     |
++| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- |
++| `X86_MEM=wine` in the program's environment builds the machine on the Wine layout; `X86_WINE_H=MB` (16-2047, default 2047) sizes area H (memory = 2 GB + H)                                                   | `x86-worker.js`, `cpu/mem2.mjs` (`wineLayout`) | none: the flat machine, as before                                   |
++| fork with the Wine layout: copies only the accessible parts of both areas (maps + heap + stack, minus never-accessible and uncommitted PROT_NONE ranges); the child gets the same clean/lazy lists and H size | `os/fork.mjs`                                  | flat snapshot unchanged                                             |
++| execve / posix_spawn / vfork+execve of an **x86-64 ELF** in Wine mode stays on x86jit in Wine mode: it becomes an execve of the stub on that file (what `x86run` does), with `X86_MEM=wine` kept              | `remote.mjs` (`wineExec`)                      | an x86 ELF still goes to the kernel's binfmt_misc (qemu), as before |
++| fchdir (wineserver: `fchdir(config_dir_fd)`), Wine mode only: chdir to the directory the guest names in `/proc/self/fd/N` (the stub has no fchdir)                                                            | `remote.mjs`                                   | ENOSYS, as before                                                   |
++| `X86_SYSLOG=1` (Wine mode only): each system call to the browser console                                                                                                                                      | `x86-worker.js`                                | none                                                                |
++| one console line per Wine-mode process at its end: the memory it made accessible                                                                                                                              | `x86-worker.js`                                | none                                                                |
++
++Tests: `x86jit/tests/winepage-x86.c` (static musl, `tests/bin/winepage-x86`) in `m3-inkshell.mjs` (CI X86-M3, both
++browsers, 6 WINE-PAGE rows) and `x86jit/tests/wine-page.mjs` (local; Wine itself with `WINE_TAR`, a trimmed Alpine
++x86_64 Wine 11.21 sysroot: musl, libgcc, `wine`, `wineserver`, `lib/wine/x86_64-unix`, `x86_64-windows`, `share/wine`,
++262 MB, put in the guest's /tmp; never in the repository).
++
++**Page rows** (winepage-x86, same in [container-Chromium] and [container-WebKit]):
++
++| Check                                                                                       | Mode off                                      | `X86_MEM=wine`                                 |
++| ------------------------------------------------------------------------------------------- | --------------------------------------------- | ---------------------------------------------- |
++| layout                                                                                      | flat (mmap(NULL) in the 256 MB window)        | Wine (mmap(NULL) in area H, 8-10 GB)           |
++| KUSER at 0x7ffe0000, 1 GB PROT_NONE low reserve, mmap(NULL) view, commit inside the reserve | refused (outside the window), as before       | OK                                             |
++| fork: the child sees all of them, the parent keeps its own                                  | —                                             | OK                                             |
++| fork+execve / posix_spawn / vfork+execve of an x86 ELF                                      | to the kernel (binfmt), as before             | each child on x86jit in Wine mode              |
++| 10 forks + exit + wait, µs per fork (lower = better)                                        | 4,000-8,999 [Chromium], 6,400-12,400 [WebKit] | 7,100-12,000 [Chromium], 7,100-22,899 [WebKit] |
++
++**Wine** (`wine cmd /c echo hello-page`, `WINELOADERNOEXEC=1`, new prefix, run as uid 1000 because x86jit's getuid
++answers 1000 and Wine checks that its prefix and server directories are its own):
++
++|                                                                            | Before BRIDGE-UNIX                                                                                                                                                                                                                                            | With BRIDGE-UNIX + fchdir (this PR)                                                                                                                                                                                                                                                                                                       |
++| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| How far                                                                    | wine on x86jit in Wine mode: virtual_init, KUSER, prefix dirs (`dosdevices`, `drive_c`); fork + exec of `wineserver` **on x86jit** (Wine mode); wineserver stops: `sock_init: ERROR in sock_check_pollhup()` / `wineserver: socket: Function not implemented` | wineserver runs (its socket in `/tmp/.wine-1000/server-*`, daemon fork), wine connects to it and talks the server protocol (sendmsg/recvmsg, SCM_RIGHTS), the prefix gets `system.reg`, `user.reg`, `userdef.reg`; then **stop**: `err:virtual:virtual_init_user_shared_data failed to remap the process USD`                             |
++| Exact stop                                                                 | socket (41) / socketpair (53) not forwarded                                                                                                                                                                                                                   | `mmap(NULL, 0x738, PROT_READ\|PROT_WRITE, MAP_SHARED, fd, 0)` = **-19 (ENODEV)** (syslog of the wine process, `X86_SYSLOG=1`), right after a `recvmsg` from wineserver and `fcntl(9, F_SETFD, FD_CLOEXEC)`: the fd is a section wineserver sent over SCM_RIGHTS; x86jit refuses a writable shared file map (it only makes private copies) |
++| Time to the stop                                                           | 6 s [Chromium], 4 s [WebKit]                                                                                                                                                                                                                                  | 6 s [Chromium]; [WebKit] same stop and log, time not recorded (that run's later part hung)                                                                                                                                                                                                                                                |
++| x86 processes                                                              | wine, wineserver, wineserver's daemon fork (most at once: 2-3)                                                                                                                                                                                                | same                                                                                                                                                                                                                                                                                                                                      |
++| Memory made accessible per process                                         | wine 21.7 MB, wineserver 9.6 MB (its fork 9.6-11.2 MB)                                                                                                                                                                                                        | same                                                                                                                                                                                                                                                                                                                                      |
++| Browser RSS peak during the run, above the page before it (lower = better) | +36 to +120 MB [Chromium], +63 MB [WebKit]                                                                                                                                                                                                                    | +30 to +155 MB [Chromium] (4 runs)                                                                                                                                                                                                                                                                                                        |
++
++The same Wine sysroot on **qemu-x86_64** in the same page (the page's default x86 path, for comparison): prints
++`hello-page` in **219 s** [container-Chromium] and **202 s** [container-WebKit] (PROTON-AUDIT: 347 s in CI Chromium
++with the full install), browser RSS peak +194 / +122 MB. x86jit stops at the shared-memory map after 4-6 s, so the two
++times are not comparable yet.
++
++**Next stop: shared memory between processes** (the queued item after X86-BRIDGE-UNIX, with signals). Wine 11 maps a
++per-process "USD" section writable and shared with wineserver (memfd passed over SCM_RIGHTS). A private copy would get past the map but not keep wineserver's writes visible; real sharing needs memory
++shared between Workers (or between a Worker and the kernel's page cache). Not built here, as asked.
++
++Fork cap: Wine reached at most 3 x86 processes before its stop, under the cap of 8; not raised (not needed yet, not
++measured past it).
++
++**Memory: how many Wine-mode processes fit** (`wine-page.mjs` part 3: Wine-sized live processes, KUSER mapped + 20 MB
++touched each, started one at a time; browser RSS = the browser's whole process tree; lower = better):
++
++|                                               | [container-Chromium]                                                                       | [container-WebKit]                                                                                                                       |
++| --------------------------------------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
++| page with Linux booted (`?mem=3072`), RSS     | 740-810 MB                                                                                 | 970-1,020 MB                                                                                                                             |
++| Wine mode, H default (memory 4 GB each)       | 16/16 (and 24/24 in an earlier run) alive; **+32 MB per process** (792 -> 1,308 MB for 16) | **7 alive**, the 8th: `x86run: Out of memory` (the page lives); **+1,107 MB per process** (1,004 -> 8,753 MB)                            |
++| Wine mode, `X86_WINE_H=256` (memory 2.25 GB)  | 24/24 alive, +29 MB per process                                                            | +1,100 MB per process as well (5 alive when an earlier, too-strict check stopped counting); a smaller H does **not** lower WebKit's cost |
++| mode off (today's flat x86run, 256 MB window) | +34 MB per process                                                                         | 12/12 alive, **+591 MB per process** (987 -> 8,078 MB)                                                                                   |
++
++What this says, and does not:
++
++- In container Chromium a Wine-mode process costs what it touches plus ~10 MB; the 4 GB reservation is free.
++- In container WebKit (WPE, Linux) every x86run Worker costs far more than it touches: ~0.6 GB in the flat mode
++  **today** and ~1.1 GB in Wine mode, independent of H. The cause was not found here: a bare 4 GB or 2.25 GB
++  `WebAssembly.Memory` with 20 MB touched, even with a wasm module instantiated on it, costs ~20-40 MB in the same
++  browser (probe, not committed). So it comes from what x86jit does in the Worker under JSC, and is not a property of
++  the reservation size. It also affects today's x86run, so it needs its own item; whether iOS Safari behaves like WPE
++  is **unknown** (no device run).
++- Wine itself, on the way to its stop: wine 21.7 MB, wineserver 9.6 MB accessible; natively ~55 MB per Windows
++  process and ~8 processes (PROTON-AUDIT up to 21). A full run will be larger; not measured.
++- The coordinator's grow-on-demand idea (small initial memory, 4 GB maximum) cannot go below 2 GB with this layout:
++  KUSER_SHARED_DATA at guest 0x7ffe0000 is at linear 0x7ffe0000 in area L (identity), so every Wine process grows to
++  2 GB at its first map. `X86_WINE_H` already makes the memory 2 GB + H, which is what growing on demand would reach.
++
++**Memory strategy proposal** (measured inputs above; each is a later item, none assumed to fit):
++
++1. Find why a WebKit x86run Worker costs ~0.6-1.1 GB (first, since it also costs today's x86run): e.g. compare RSS
++   with the JIT off (interpreter), with one JIT module, and in Safari on macOS; then the iPad check below.
++2. Keep Wine's sysroot on `/data` (disk), not in the guest's RAM: 262 MB of guest memory in this test.
++3. Lower the guest RAM (`?mem`) when Wine runs: x86jit processes live outside the guest's memory (guest `free -m`
++   "used" at the end: 10-11 MB after the x86jit Wine run, 65 MB after the qemu run).
++4. Fewer processes: Wine starts wineserver, services, explorer, winedevice, plugplay... per prefix; a prefix created
++   once (on /data) and `WINEDLLOVERRIDES` to skip services a program does not need.
++5. A Wine layout whose memory does not reach 2 GB for every process (KUSER and the low reserve remapped out of identity)
++   only if the WebKit cost turns out to scale with the memory size; the measurements above say it does not.
++
++Later device check (not run; copy and paste on the iPad in InkShell's terminal, after this PR is on the page):
++`for i in 1 2 3 4 5 6 7 8; do X86_MEM=wine x86run /tmp/winepage-x86 hold 120 & sleep 3; done; sleep 5; free -m` with
++`winepage-x86` copied to /tmp first; it shows how many start before `Out of memory` or the tab reloads.
+diff --git a/x86-worker.js b/x86-worker.js
+index 011bc775..925a4e4f 100644
+--- a/x86-worker.js
++++ b/x86-worker.js
+@@ -74,6 +74,36 @@ function wineMem(mach, name) {
+ 
+ const epoch = () => performance.timeOrigin + performance.now(),
+   loaded = epoch(); // X86-FORK-POOL: this Worker's start + module load = loaded - performance.timeOrigin
++// X86-M5: a forked child: its machine from the parent's snapshot, run to its end
++function runFork(m, sys, say, host) {
++  let code = 134;
++  // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
++  const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
++  fp.loaded = loaded;
++  fp.recv = epoch();
++  fp.uses = ++uses;
++  try {
++    const mach = restoreFork(m.fork);
++    fp.restored = epoch();
++    fp.mem = mach.u8.buffer.byteLength;
++    const remote = remoteBackend(sys, m.base, m.size, host);
++    remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
++    if (mach.mem2 && m.fork.syslog) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
++    mach.remote = remote;
++    mach.mmapFile = remote.mmapFile;
++    fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
++    code = mach.exited ?? 134;
++    wineMem(mach, mach.exe + ' (fork)');
++  } catch (e) {
++    say('x86run: ' + ((e && e.message) || e));
++  }
++  fp.end = epoch();
++  post(fp);
++  sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
++  // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
++  resetCaches();
++  post({ type: 'done', code });
++}
+ post('up');
+ // X86-FORK-POOL: a Worker the page keeps as a spare (fresh, or its fork ended) holds no window: each run makes its own machine
+ let uses = 0;
+@@ -132,34 +162,7 @@ onMsg((m) => {
+       }
+     : {};
+   let code = 134;
+-  if (m.fork) {
+-    // X86-FORK-POOL: where a fork's time goes (epoch ms), summed by the page (stats.fork)
+-    const fp = { type: 'forkprof', snap: m.fork.snapMs || 0, sent: m.fork.sent || 0, born: performance.timeOrigin };
+-    fp.loaded = loaded;
+-    fp.recv = epoch();
+-    fp.uses = ++uses;
+-    try {
+-      const mach = restoreFork(m.fork);
+-      fp.restored = epoch();
+-      fp.mem = mach.u8.buffer.byteLength;
+-      const remote = remoteBackend(sys, m.base, m.size, host);
+-      remote.wine = !!mach.mem2; // X86-WINE-PAGE: a fork of a Wine-mode program stays in Wine mode (its execve too)
+-      mach.remote = remote;
+-      mach.mmapFile = remote.mmapFile;
+-      fp.jitMs = run(mach, { mode: 'jit', tlb: false }).jitMs;
+-      code = mach.exited ?? 134;
+-      wineMem(mach, mach.exe + ' (fork)');
+-    } catch (e) {
+-      say('x86run: ' + ((e && e.message) || e));
+-    }
+-    fp.end = epoch();
+-    post(fp);
+-    sys(231, [code]); // the page counts this child out when it sees this call (or any other end)
+-    // X86-FORK-POOL: the page may keep this Worker for the next fork: no decoded code of this one is kept
+-    resetCaches();
+-    post({ type: 'done', code });
+-    return;
+-  }
++  if (m.fork) return runFork(m, sys, say, host);
+   try {
+     const { path, args, envs } = info(m.info);
+     // X86-WINE-PAGE step 4: X86_MEM=wine in the program's environment picks x86jit's Wine memory layout (cpu/mem2.mjs:
+@@ -171,6 +174,8 @@ onMsg((m) => {
+     const mach = makeMachine({}, xm ? wineLayout(xh ? BigInt(xh.slice(11)) << 20n : undefined) : null);
+     const remote = remoteBackend(sys, m.base, m.size, host);
+     remote.wine = !!xm;
++    // X86-WINE-PAGE: X86_SYSLOG=1 (with X86_MEM=wine only) logs each system call to the browser console, to find a stop
++    if (xm && envs.includes('X86_SYSLOG=1')) mach.syslog = (s) => console.log(`x86 ${m.pid} ${s}`);
+     // D547 X86-RELPATH: readlink /proc/self/exe is absolute, as the kernel's (an execve of ./prog by an x86 program, too)
+     mach.exe = absPath(path, () => remote.cwd());
+     // X86-M4: a dynamic ELF's interpreter comes from the user's x86-64 sysroot ($X86_ROOT, then /), read through the stub
+diff --git a/x86jit/cpu/mem2.mjs b/x86jit/cpu/mem2.mjs
+index 45b2693a..c9ece6d2 100644
+--- a/x86jit/cpu/mem2.mjs
++++ b/x86jit/cpu/mem2.mjs
+@@ -137,11 +137,9 @@ export function wineCopy(m, ranges) {
+   let all = [];
+   for (const [lo, hi] of ranges) if (hi > lo) all = radd(all, lo, hi);
+   let out = [];
+-  for (const [lo, hi] of all) for (const [a, b] of rnot(s.lazy, lo, hi)) for (const r of rnot(s.clean, a, b)) out.push(r);
+-  out = out.flatMap(([a, b]) => [
+-    ...rand([[BASE, L_END]], a, b),
+-    ...rand([[H_BASE, s.end]], a, b),
+-  ]);
++  for (const [lo, hi] of all)
++    for (const [a, b] of rnot(s.lazy, lo, hi)) for (const r of rnot(s.clean, a, b)) out.push(r);
++  out = out.flatMap(([a, b]) => [...rand([[BASE, L_END]], a, b), ...rand([[H_BASE, s.end]], a, b)]);
+   return out;
+ }
+ /**
+diff --git a/x86jit/m3-inkshell.mjs b/x86jit/m3-inkshell.mjs
+index 94e596e4..b34a0a43 100644
+--- a/x86jit/m3-inkshell.mjs
++++ b/x86jit/m3-inkshell.mjs
+@@ -335,12 +335,20 @@ else {
+     /^(?![\s\S]*probe: x86jit=1[\s\S]*probe: x86jit=1)[\s\S]*vfork \+ execve: exit \d+/,
+   );
+   const wn = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10; echo C=$?', 300000);
+-  check('WINE-PAGE wine: Wine layout + KUSER, low reserve, view', wn, /probe: x86jit=1 wine=1\s*\nmaps: kuser ok, reserve ok, view ok, commit ok/);
++  check(
++    'WINE-PAGE wine: Wine layout + KUSER, low reserve, view',
++    wn,
++    /probe: x86jit=1 wine=1\s*\nmaps: kuser ok, reserve ok, view ok, commit ok/,
++  );
+   check('WINE-PAGE wine: fork copies the maps', wn, /fork: child sees the maps yes, parent keeps its own yes/);
+   check(
+     'WINE-PAGE wine: execve / posix_spawn / vfork of an x86 ELF stay on x86jit in Wine mode',
+     wn,
+-    /probe: x86jit=1 wine=1\s*\nfork \+ execve: exit 0\s*\nprobe: x86jit=1 wine=1\s*\nposix_spawn: err 0 exit 0\s*\nprobe: x86jit=1 wine=1\s*\nvfork \+ execve: exit 0/,
++    new RegExp(
++      ['fork \\+ execve: exit 0', 'posix_spawn: err 0 exit 0', 'vfork \\+ execve: exit 0']
++        .map((l) => 'probe: x86jit=1 wine=1\\s*\\n' + l)
++        .join('\\s*\\n'),
++    ),
+   );
+   const wf = wn && wn.match(/forkwait: 10\/10, (\d+) us/);
+   check('WINE-PAGE wine: 10 forks + exit + wait', wn, /forkwait: 10\/10.*\nC=0/, wf ? `${wf[1]} us per fork` : '');
+diff --git a/x86jit/os/fork.mjs b/x86jit/os/fork.mjs
+index 46b37153..ad4ae665 100644
+--- a/x86jit/os/fork.mjs
++++ b/x86jit/os/fork.mjs
+@@ -69,6 +69,7 @@ function wineSnap(m) {
+     exe: m.exe,
+     sigact: m.sigact,
+     mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize },
++    syslog: !!m.syslog,
+   };
+ }
+ export function forkBytes(s) {
+diff --git a/x86jit/remote.mjs b/x86jit/remote.mjs
+index 9d5ac563..a63480de 100644
+--- a/x86jit/remote.mjs
++++ b/x86jit/remote.mjs
+@@ -359,6 +359,19 @@ export function remoteBackend(sys, base, size, host = {}) {
+       }
+       case 80:
+         return path1(m, A[0], 80, (p) => [p]);
++      case 81: {
++        // X86-WINE-PAGE step 4, Wine mode only: fchdir(fd), which the stub does not make, as chdir to the directory the
++        // guest names in /proc/self/fd/N (wineserver: fchdir(config_dir_fd)). Outside Wine mode: x86jit's ENOSYS, as before.
++        if (!remote.wine) return undefined;
++        const { d, at } = pack(4096, enc.encode(`/proc/self/fd/${fd}\0`)),
++          rep = call(267, [AT_FDCWD, at[0], base, 4096], d, 4096);
++        if (rep.r < 0) return rep.r === -2 ? -9 : rep.r; // no such fd: EBADF
++        if (!rep.out || rep.out[0] !== 0x2f) return -20; // not a directory (a pipe, a socket): ENOTDIR
++        const dir = new Uint8Array(rep.r + 1);
++        dir.set(rep.out.subarray(0, rep.r));
++        const p = pack(0, dir);
++        return call(80, [p.at[0]], p.d).r;
++      }
+       case 87:
+         return path1(m, A[0], 263, (p) => [AT_FDCWD, p, 0]);
+       case 84:
+diff --git a/x86jit/run-node.mjs b/x86jit/run-node.mjs
+index 4bc87c69..c2a7ebdb 100644
+--- a/x86jit/run-node.mjs
++++ b/x86jit/run-node.mjs
+@@ -68,7 +68,12 @@ const host = {
+ };
+ resetCaches();
+ // X86-WINE-MEM2 step 1: X86_MEM=wine picks the two-area layout of cpu/mem2.mjs (test runner only, off by default)
+-const mem2 = process.env.X86_MEM === 'wine' ? (await import('./cpu/mem2.mjs?v=1')).WINE : null;
++const mem2 =
++  process.env.X86_MEM === 'wine'
++    ? (await import('./cpu/mem2.mjs?v=1')).wineLayout(
++        process.env.X86_WINE_H ? BigInt(process.env.X86_WINE_H) << 20n : undefined,
++      )
++    : null;
+ if (mem2 && mem === 'tlb') throw new Error('X86_MEM=wine has no TLB: use MEM=flat');
+ if (process.env.X86_MEM && !mem2) throw new Error('X86_MEM: only "wine" is known');
+ const m = makeMachine(host, mem2);
+diff --git a/x86jit/tests/bin/winepage-x86 b/x86jit/tests/bin/winepage-x86
+index 9dd2cddf8bf125e33f4d1f0d786be5ab831b1bfc..96dcf4888ecd24d7ff5b62dbbe6c7d482e6377c2 100755
+GIT binary patch
+delta 476
+zcmW-d%_~Gv7{=doeMaUoAJ>c|As;EtO*W>9n<iI2CKhC2Wubh;V#-2e)Xc<fT+zut
+z;13WDLYg6=Y(^GrEToY$3sFiVAJ=>C?swkjdEWD!vyu{4Qo_2E9PGMMf?XL~op5io
+z)Go(rlCH0YV*hzzd;CYZwU92FDw9bbB~}}`p$=<8p34EyuGm%qfT}x`8Gt2EuNb)&
+z0K!>^7}-Zq^|odd!dXd-w9;JLJ(-{nHib0OD*FJrr8D;N&`}Kl9OE)b0CW;nyI|kN
+z7!79)G2$Vp@o@qHRJ`w^hikt^AotP-MAf~mQvl53!fDLw)R12!&I_e%$Y(b6`vEf5
+zhGAfv=Sk$VU&HXpX;lx@xs&;PF<Ydgj_%M7u98pLQ#qQp|IENF5BM>lECpd$j5eEi
+zQiq|^E-_k(M-=+Ss1*tSp@aMLk^A(#7Gwn<1#X{g$gilnaMGt;X5=4kE-B&W&u`OA
+zCZP$GByWRO?Ji?6J>DGjus3XU$fZmL)?&|8m1;?vPD>+2!Dap*>33$QgK~NNQQDg)
+K_3_QM59dGf=Cn)z
+
+delta 493
+zcmW-dPe>a<7{$L?6-h)Vn(UfjsZa&+Uv)w8AVC)muEakl^(u&^8oUL>iYR1*F0!Hy
+z;@zWoPy$lZHtj{dxllweB8na+l!E9bVB-4Cp5{06-uvdwtl83<Eo}x#`Y2>efew4?
+zFyC4-I~Wg5KdGKczP&r0%1eJM$N;k|RpMc!%1<ttT$NGdMF8eG-zx>sEm@lbSm};Z
+z<3a*R<Ya1`Am~<SGYW~ELX9p~?7t>4cH`Gb3;P%tAy;fJFtx0krzf8PAdT}N1JFzO
+zYZ*op1&10vL{JW?6Dcj!3<BtQ^N&G*vj`B~3b(}oxHp97>*0Wj{GbS4^zo61+cG)|
+zkp18|4mP@<MgCQAoQV3UTi$qm`)@Ile`90v!14i(QvdMVYBcS?xq+AnL@}VPEWtQU
+zHn{k+9z(u9nhfF=g<+bkK*GQ17JdnN$SP?<*6>x(9#I|jKdLgG44G%y*1Ry6dxZJ<
+z)ioDppb<2;4O-2stk?B~of)k64;y_KMY9Ul;`gjysUvsnt1?luuquA(@rnCT{_>gD
+V8n`0S+Wyq7ay(C(Qac+j!FN;Vxgh`m
+
+diff --git a/x86jit/tests/wine-page.mjs b/x86jit/tests/wine-page.mjs
+index df139f63..54fd2134 100644
+--- a/x86jit/tests/wine-page.mjs
++++ b/x86jit/tests/wine-page.mjs
+@@ -14,7 +14,7 @@ import { execFileSync } from 'node:child_process';
+ const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
+ const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
+ const root = process.cwd(),
+-  PORT = 8199,
++  PORT = +(process.env.PORT || 8199),
+   MEM = process.env.MEM || '3072',
+   TAR = process.env.WINE_TAR || '',
+   WINE_CMD = process.env.WINE_CMD || 'cmd /c echo hello-page',
+@@ -59,11 +59,22 @@ const wineMem = []; // x86-worker.js, Wine mode: one line per x86 process at its
+ p.on('console', (m) => {
+   const s = m.text();
+   if (s.startsWith('x86run wine-mode: ')) wineMem.push(s.slice(18));
+-  if (/x86|error/i.test(s)) console.log('[console]', s.slice(0, 200));
++  if (process.env.SYSLOG_FILE && /^x86 \d+ sys /.test(s)) fs.appendFileSync(process.env.SYSLOG_FILE, s + '\n');
++  if (/x86|error/i.test(s) && !/^x86 \d+ sys /.test(s)) console.log('[console]', s.slice(0, 200));
+ });
+ await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
+ await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
++// a page that died (WebKit past its memory budget) may never answer: 90 s without an answer counts as crashed
+ const text = () =>
++  Promise.race([
++    textOf(),
++    sleep(90000).then(() => {
++      if (!crashed) console.log('[page does not answer in 90 s: counted as crashed]');
++      crashed = true;
++      return '';
++    }),
++  ]);
++const textOf = () =>
+   p.evaluate(() => {
+     const bb = term.buffer.active;
+     let s = '';
+@@ -87,6 +98,7 @@ const sh = async (cmd, ms = 300000) => {
+   await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
+   for (const e = Date.now(); Date.now() - e < ms; await sleep(50)) {
+     const s = await text();
++    if (crashed) return null;
+     if (s.includes(id + '-END')) return s;
+   }
+   return null;
+@@ -147,8 +159,16 @@ check(
+ const on = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?', 300000);
+ check('wine: probe = x86jit, Wine layout', on, /^probe: x86jit=1 wine=1/m);
+ check('wine: KUSER 0x7ffe0000, 1 GB low reserve, view, commit', on, /maps: kuser ok, reserve ok, view ok, commit ok/);
+-check('wine: fork copies the maps, parent keeps its own', on, /fork: child sees the maps yes, parent keeps its own yes/);
+-check('wine: fork + execve of an x86 ELF stays on x86jit in Wine mode', on, /probe: x86jit=1 wine=1\s*\nfork \+ execve: exit 0/);
++check(
++  'wine: fork copies the maps, parent keeps its own',
++  on,
++  /fork: child sees the maps yes, parent keeps its own yes/,
++);
++check(
++  'wine: fork + execve of an x86 ELF stays on x86jit in Wine mode',
++  on,
++  /probe: x86jit=1 wine=1\s*\nfork \+ execve: exit 0/,
++);
+ check('wine: posix_spawn of an x86 ELF, same', on, /probe: x86jit=1 wine=1\s*\nposix_spawn: err 0 exit 0/);
+ check('wine: vfork + execve of an x86 ELF, same', on, /probe: x86jit=1 wine=1\s*\nvfork \+ execve: exit 0/);
+ const fw = on && on.match(/forkwait: (\d+)\/(\d+), (\d+) us per fork/);
+@@ -172,23 +192,31 @@ if (TAR && !crashed) {
+       `tar -xzf /tmp/w.tgz -C ${R}; echo X=$?; rm -f /tmp/w.tgz; du -sm ${R} | cut -f1 | sed 's/^/MB=/'; free -m | sed -n 2p`,
+     900000,
+   );
+-  check('Wine sysroot in the guest', un, /X=0/, `${((Date.now() - t1) / 1000).toFixed(0)} s, ${un?.match(/MB=(\d+)/)?.[1]} MB`);
++  check(
++    'Wine sysroot in the guest',
++    un,
++    /X=0/,
++    `${((Date.now() - t1) / 1000).toFixed(0)} s, ${un?.match(/MB=(\d+)/)?.[1]} MB`,
++  );
+   // Wine checks that its prefix and server directories belong to getuid(); x86jit answers 1000 and the console is root,
+   // so the run is made as uid 1000 (the files it makes are then its own, as on Linux)
+   const wineRun = async (way, pre, mode) => {
+     await sh(`rm -rf /tmp/pfx /tmp/.wine-${U} /tmp/w.end; mkdir -p /tmp/pfx && chown ${U} /tmp/pfx`, 60000);
+-    const env = `-u LD_PRELOAD ${mode} X86_ROOT=${R} WINEPREFIX=/tmp/pfx WINEDEBUG=${process.env.WINEDEBUG || 'err'} WINELOADERNOEXEC=1 HOME=/tmp PATH=${R}/usr/bin:/usr/local/bin:/usr/bin:/bin`;
++    const env =
++      `-u LD_PRELOAD ${mode} X86_ROOT=${R} WINEPREFIX=/tmp/pfx WINEDEBUG=${process.env.WINEDEBUG || 'err'} ` +
++      `WINELOADERNOEXEC=1 ${process.env.SYSLOG_FILE ? 'X86_SYSLOG=1 ' : ''}HOME=/tmp PATH=${R}/usr/bin:/usr/local/bin:/usr/bin:/bin`;
+     const run = `env ${env} timeout ${WINE_S} ${pre} ${R}/usr/bin/wine ${WINE_CMD}`;
+     await sleep(3000);
+     const base = rss();
+     info(`${way}: browser RSS before, MB`, base);
+     const t2 = Date.now();
+     await p.evaluate(() => term.clear());
+-    // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
++    const ps = "ps -o args | grep -c '^[^ ]*[i]nkwasi /tmp/wr\\|^[^ ]*[q]emu-x86_64\\|^/tmp/wr'";
+     await p.evaluate(
++      // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
+       (c) => send(c),
+       `cd /tmp; (su -s /bin/sh $(awk -F: '$3==${U}{print $1;exit}' /etc/passwd) -c '${run} > /tmp/w.log 2>&1; echo C=$? > /tmp/w.end') & ` +
+-        `while [ ! -e /tmp/w.end ]; do echo PS $(ps -o args | grep -c '^[^ ]*[i]nkwasi /tmp/wr\\|^[^ ]*[q]emu-x86_64\\|^/tmp/wr'); sleep 2; done; cat /tmp/w.end; free -m | sed -n 2p; echo WINE""-END\r`,
++        `while [ ! -e /tmp/w.end ]; do echo PS $(${ps}); sleep 2; done; cat /tmp/w.end; free -m | sed -n 2p; echo WINE""-END\r`,
+     );
+     let peak = base,
+       maxP = 0,
+@@ -201,11 +229,18 @@ if (TAR && !crashed) {
+     }
+     const secs = ((Date.now() - t2) / 1000).toFixed(0);
+     const fr = out.match(/Mem:.*/)?.[0]?.replace(/\s+/g, ' ') || '?';
+-    const log = await sh('echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20', 60000);
++    const log = await sh(
++      'echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20',
++      60000,
++    );
+     const ok = /HELLO=[1-9]/.test(log || '');
+-    rows.push(`| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/C=\d+/)?.[0] || 'no end'} |`);
++    rows.push(
++      `| ${way}: \`wine ${WINE_CMD}\` | ${ok ? 'OK' : 'STOP'} | ${secs} s, ${out.match(/C=\d+/)?.[0] || 'no end'} |`,
++    );
+     if (!ok) {
+-      const stop = (log || '').split('\n').filter((l) => /^(wine|wineserver|sock_init|x86run)[:\w ]*:|err:/.test(l.trim()));
++      const stop = (log || '')
++        .split('\n')
++        .filter((l) => /^(wine|wineserver|sock_init|x86run)[:\w ]*:|err:/.test(l.trim()));
+       info(`${way}: Wine's last lines`, stop.slice(-3).join(' // ') || 'none');
+     }
+     info(`${way}: browser RSS peak, MB (lower = better)`, `${peak} (+${peak - base})`);
+@@ -241,21 +276,24 @@ if (TAR && !crashed) {
+ const HH = process.env.HOLD_H ?? HS,
+   N = +(process.env.HOLD_N || 24);
+ if (N > 0 && !crashed) {
+-  const tag = HH !== '0' ? `X86_WINE_H=${HH}` : 'H default (2047 MB)';
++  const tag = HH === 'off' ? 'mode off (flat window)' : HH !== '0' ? `X86_WINE_H=${HH}` : 'H default (2047 MB)';
+   await sh('pkill -f "inkwasi /tmp/wr"; rm -rf /tmp/wr; rm -f /tmp/h*.txt; echo ok', 60000);
+   await sleep(4000);
+   const before = rss();
++  const modeEnv = HH === 'off' ? '' : `X86_MEM=wine ${HH !== '0' ? `X86_WINE_H=${HH} ` : ''}`;
+   let ready = 0,
+     fail = '';
+   for (let i = 1; i <= N && !crashed; i++) {
+     const o = await sh(
+-      `(X86_MEM=wine ${HH !== '0' ? `X86_WINE_H=${HH} ` : ''}x86run /tmp/winepage-x86 hold 600 > /tmp/h${i}.txt 2>&1 &); ` +
++      `(${modeEnv}x86run /tmp/winepage-x86 hold 600 > /tmp/h${i}.txt 2>&1 &); ` +
+         `n=0; while [ $n -lt 60 ] && ! grep -q . /tmp/h${i}.txt 2>/dev/null; do sleep 0.5; n=$((n+1)); done; echo GOT=$(cat /tmp/h${i}.txt)`,
+       60000,
+     );
+     const got = [...(o || '').matchAll(/GOT=(.*)/g)].pop()?.[1] || '';
+-    if (/hold: ready/.test(got)) ready = i;
+-    else {
++    if (/hold: ready/.test(got)) {
++      ready = i;
++      console.log(`hold ${i} ready, RSS ${rss()} MB, ${new Date().toISOString().slice(11, 19)}`);
++    } else {
+       fail = crashed ? 'the page crashed' : got.trim().slice(0, 160) || 'no answer in 30 s';
+       break;
+     }
+@@ -267,7 +305,9 @@ if (N > 0 && !crashed) {
+   );
+   if (!crashed) await sh('pkill -f "winepage-x86 hold"; sleep 3; echo done', 60000);
+ }
+-console.log(`\n=== SUMMARY ===\n${engine.name()} ${b.version()}: X86-WINE-PAGE step 4\n| check | result | note |\n|---|---|---|`);
++console.log(
++  `\n=== SUMMARY ===\n${engine.name()} ${b.version()}: X86-WINE-PAGE step 4\n| check | result | note |\n|---|---|---|`,
++);
+ console.log(rows.join('\n'));
+ console.log(fails.length ? 'FAIL: ' + fails.join(' / ') : 'OK');
+ await b.close();
+diff --git a/x86jit/tests/winepage-x86.c b/x86jit/tests/winepage-x86.c
+index 13f1522b..3d0cdc53 100644
+--- a/x86jit/tests/winepage-x86.c
++++ b/x86jit/tests/winepage-x86.c
+@@ -41,9 +41,9 @@ int main(int argc, char **argv) {
+     /* hold S: a Wine-sized live process (KUSER at 0x7ffe0000, 20 MB touched in an mmap(NULL) view) for S seconds */
+     char *ku = mmap((void *)0x7ffe0000UL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0);
+     char *v = mmap(0, 20 << 20, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+-    if (ku == MAP_FAILED || v == MAP_FAILED) return printf("hold: map failed\n"), 1;
++    if (v == MAP_FAILED) return printf("hold: map failed\n"), 1;
+     memset(v, 1, 20 << 20);
+-    ku[0] = 1;
++    if (ku != MAP_FAILED) ku[0] = 1; /* the flat layout (mode off) has no 0x7ffe0000: the view only */
+     printf("hold: ready\n");
+     fflush(stdout);
+     sleep(atoi(argv[2]));

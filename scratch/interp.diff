@@ -1,0 +1,29 @@
+diff --git a/x86jit/cpu/interp.mjs b/x86jit/cpu/interp.mjs
+index c3e1ae65..8c17d299 100644
+--- a/x86jit/cpu/interp.mjs
++++ b/x86jit/cpu/interp.mjs
+@@ -39,12 +39,13 @@ export function resetCaches() {
+   icache.clear();
+ }
+ 
+-export function iAddr(m, o) {
++// lea passes noSeg: an effective address never includes the fs/gs base (only memory accesses add it)
++export function iAddr(m, o, noSeg) {
+   let a = o.disp;
+   if (o.base >= 0) a += m.q[o.base];
+   if (o.idx >= 0) a += m.q[o.idx] * BigInt(o.sc);
+   if (o.a32) a = BigInt.asUintN(32, a);
+-  if (o.seg) a += m.q[o.seg];
++  if (o.seg && !noSeg) a += m.q[o.seg];
+   return BigInt.asUintN(64, a);
+ }
+ export const mget = (m, a, w) => {
+@@ -167,7 +168,7 @@ function step(m, I) {
+       iWrite(m, I.d, w, BigInt.asUintN(64, sx(iRead(m, I.s, I.sw), I.sw)));
+       return;
+     case 'lea':
+-      iWrite(m, I.d, w, iAddr(m, I.s));
++      iWrite(m, I.d, w, iAddr(m, I.s, true));
+       return;
+     case 'add':
+     case 'sub':

@@ -1,0 +1,10 @@
+gate passed 11:47:35 load 0.89
+[1s] [page error] /challenges.cloudflare.com" from accessing a frame with origin "http://localhost:8136".  The frame requesting access has a protocol of "https", the frame being accessed has a protocol of "http". Protocols must match.
+
+[6s] [container-WebKit] 1: boot 5304 ms, nproc 1, DEF_CPUS 4, MemAvailable 978 MB, PSS 868 MB
+[51s] [container-WebKit] 1: single {"awk":8629,"gzip":3509,"shloop":4279}
+[58s] [container-WebKit] 1: 2 x gzip at once 7210 ms, speedup 0.97x
+[121s] [container-WebKit] 1: 7zz b -md18 Tot rating -mmt1 509, -mmt1 509
+=== SUMMARY ===
+[container-WebKit] saved 1 -> 1 CPU: boot 5304 ms; PSS boot 868 / peak 931 MB; MemAvailable 978 MB; awk 8629 ms, gzip 3509 ms, sh loop 4279 ms; 2 x gzip 7210 ms = 0.97x; 7zz Tot -mmt1 509, -mmt1 509
+[container-WebKit] RESULT OK (host cores 4, mem 1024 MB, reps 1)

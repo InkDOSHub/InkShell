@@ -1,0 +1,71 @@
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 9.2 MB accessible
+--- off
+
+~ ⇒ cd /tmp && x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m2""-END
+probe: x86jit=1 wine=0
+maps: kuser FAIL, reserve FAIL, view ok, commit FAIL
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+fork + execve: exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+posix_spawn: err 0 exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+vfork + execve: exit 126
+forkwait: 10/10, 8999 us per fork
+
+--- wine
+
+/tmp ⇒ cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m3""-END
+probe: x86jit=1 wine=1
+maps: kuser ok, reserve ok, view ok, commit ok
+fork: child sees the maps yes, parent keeps its own yes
+probe: x86jit=1 wine=1
+fork + execve: exit 0
+probe: x86jit=1 wine=1
+posix_spawn: err 0 exit 0
+probe: x86jit=1 wine=1
+vfork + execve: exit 0
+forkwait: 10/10, 18400 us per fork
+
+hold 1 ready, RSS 804 MB
+hold 2 ready, RSS 834 MB
+hold 3 ready, RSS 869 MB
+hold 4 ready, RSS 902 MB
+hold 5 ready, RSS 937 MB
+hold 6 ready, RSS 970 MB
+hold 7 ready, RSS 1004 MB
+hold 8 ready, RSS 1038 MB
+hold 9 ready, RSS 1073 MB
+[page does not answer: counted as crashed]
+
+=== SUMMARY ===
+chromium 159.0.8154.112: X86-WINE-PAGE step 4
+| check | result | note |
+|---|---|---|
+| page booted | INFO | 9 s, 737 MB |
+| off: probe = x86jit, flat layout | OK |  |
+| off: maps (0x7ffe0000 is outside the flat window) | OK |  |
+| off: exec of an x86 ELF goes to the kernel (binfmt), as before | OK |  |
+| wine: probe = x86jit, Wine layout | OK |  |
+| wine: KUSER 0x7ffe0000, 1 GB low reserve, view, commit | OK |  |
+| wine: fork copies the maps, parent keeps its own | OK |  |
+| wine: fork + execve of an x86 ELF stays on x86jit in Wine mode | OK |  |
+| wine: posix_spawn of an x86 ELF, same | OK |  |
+| wine: vfork + execve of an x86 ELF, same | OK |  |
+| wine: 10 forks + exit + wait | OK | 18400 us per fork |
+| off: 10 forks + exit + wait | INFO | 10/10, 8999 us per fork |
+| mode off (flat window): Wine-mode processes alive at once (KUSER + 20 MB each), started one by one | INFO | 9 ready, #10: the page crashed; RSS 791 -> ? MB |
+OK

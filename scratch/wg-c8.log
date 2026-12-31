@@ -1,0 +1,161 @@
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 9.2 MB accessible
+--- off
+
+~ ⇒ cd /tmp && x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m2""-END
+probe: x86jit=1 wine=0
+maps: kuser FAIL, reserve FAIL, view ok, commit FAIL
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+fork + execve: exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+posix_spawn: err 0 exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+vfork + execve: exit 126
+forkwait: 10/10, 11600 us per fork
+
+--- wine
+
+/tmp ⇒ cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m3""-END
+probe: x86jit=1 wine=1
+maps: kuser ok, reserve ok, view ok, commit ok
+fork: child sees the maps yes, parent keeps its own yes
+probe: x86jit=1 wine=1
+fork + execve: exit 0
+probe: x86jit=1 wine=1
+posix_spawn: err 0 exit 0
+probe: x86jit=1 wine=1
+vfork + execve: exit 0
+forkwait: 10/10, 18300 us per fork
+
+[console] x86run wine-mode: /tmp/wr/usr/lib/wine/../../bin/wineserver made 9.6 MB accessible
+[console] x86run wine-mode: /tmp/wr/usr/bin/wine made 21.7 MB accessible
+--- x86run, X86_MEM=wine log
+
+/tmp ⇒ echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20; echo m6""-END
+HELLO=0
+Warning: could not find DOS drive for current working directory '/tmp', starting in the Windows directory.
+0024:err:virtual:virtual_init_user_shared_data failed to remap the process USD: 0
+/tmp/.wine-1000:
+total 0
+drwx------    3 user     user            60 Dec 28 05:40 .
+drwxrwxrwt    5 root     root           160 Dec 28 05:41 ..
+drwx------    2 user     user            80 Dec 28 05:40 server-19-3c3
+
+/tmp/pfx:
+total 0
+drwxr-xr-x    4 user     root            80 Dec 28 05:40 .
+drwxrwxrwt    5 root     root           160 Dec 28 05:41 ..
+drwxr-xr-x    2 user     user            40 Dec 28 05:40 dosdevices
+drwxr-xr-x    3 user     user            60 Dec 28 05:40 drive_c
+m6-END
+/tmp ⇒ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+[console] x86run wine-mode: /tmp/wr/usr/lib/wine/../../bin/wineserver made 9.6 MB accessible
+[console] x86run wine-mode: /tmp/wr/usr/bin/wine made 21.7 MB accessible
+--- x86run, X86_MEM=wine X86_WINE_H=256 log
+
+/tmp ⇒ echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20; echo m9""-END
+HELLO=0
+Warning: could not find DOS drive for current working directory '/tmp', starting in the Windows directory.
+0024:err:virtual:virtual_init_user_shared_data failed to remap the process USD: 0
+/tmp/.wine-1000:
+total 0
+drwx------    3 user     user            60 Dec 28 05:41 .
+drwxrwxrwt    5 root     root           160 Dec 28 05:41 ..
+drwx------    2 user     user            80 Dec 28 05:41 server-19-3d2
+
+/tmp/pfx:
+total 0
+drwxr-xr-x    4 user     root            80 Dec 28 05:41 .
+drwxrwxrwt    5 root     root           160 Dec 28 05:41 ..
+drwxr-xr-x    2 user     user            40 Dec 28 05:41 dosdevices
+drwxr-xr-x    3 user     user            60 Dec 28 05:41 drive_c
+m9-END
+/tmp ⇒ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+=== SUMMARY ===
+chromium 159.0.8154.112: X86-WINE-PAGE step 4
+| check | result | note |
+|---|---|---|
+| page booted | INFO | 10 s, 741 MB |
+| off: probe = x86jit, flat layout | OK |  |
+| off: maps (0x7ffe0000 is outside the flat window) | OK |  |
+| off: exec of an x86 ELF goes to the kernel (binfmt), as before | OK |  |
+| wine: probe = x86jit, Wine layout | OK |  |
+| wine: KUSER 0x7ffe0000, 1 GB low reserve, view, commit | OK |  |
+| wine: fork copies the maps, parent keeps its own | OK |  |
+| wine: fork + execve of an x86 ELF stays on x86jit in Wine mode | OK |  |
+| wine: posix_spawn of an x86 ELF, same | OK |  |
+| wine: vfork + execve of an x86 ELF, same | OK |  |
+| wine: 10 forks + exit + wait | OK | 18300 us per fork |
+| off: 10 forks + exit + wait | INFO | 10/10, 11600 us per fork |
+| Wine sysroot in the guest | OK | 8 s, 262 MB |
+| accessible memory, part 1 processes (Wine mode) | INFO | /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 made 8.1 MB accessible ; /tmp/winepage-x86 made 8.1 MB accessible ; /tmp/winepage-x86 made 8.1 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 made 9.2 MB accessible |
+| x86run, X86_MEM=wine: browser RSS before, MB | INFO | 1401 |
+| x86run, X86_MEM=wine: `wine cmd /c echo hello-page` | STOP | 6 s, C=1 |
+| x86run, X86_MEM=wine: Wine's last lines | INFO | 0024:err:virtual:virtual_init_user_shared_data failed to remap the process USD: 0 |
+| x86run, X86_MEM=wine: browser RSS peak, MB (lower = better) | INFO | 1521 (+120) |
+| x86run, X86_MEM=wine: most x86 processes at once (ps every 2 s) | INFO | 2 |
+| x86run, X86_MEM=wine: guest free -m at the end | INFO | Mem: 3013 11 2731 266 272 2721 |
+| Wine processes that ended (x86-worker.js) | INFO | 2 |
+| accessible memory | INFO | /tmp/wr/usr/lib/wine/../../bin/wineserver made 9.6 MB accessible |
+| accessible memory | INFO | /tmp/wr/usr/bin/wine made 21.7 MB accessible |
+| x86run, X86_MEM=wine X86_WINE_H=256: browser RSS before, MB | INFO | 1250 |
+| x86run, X86_MEM=wine X86_WINE_H=256: `wine cmd /c echo hello-page` | STOP | 6 s, C=1 |
+| x86run, X86_MEM=wine X86_WINE_H=256: Wine's last lines | INFO | 0024:err:virtual:virtual_init_user_shared_data failed to remap the process USD: 0 |
+| x86run, X86_MEM=wine X86_WINE_H=256: browser RSS peak, MB (lower = better) | INFO | 1310 (+60) |
+| x86run, X86_MEM=wine X86_WINE_H=256: most x86 processes at once (ps every 2 s) | INFO | 3 |
+| x86run, X86_MEM=wine X86_WINE_H=256: guest free -m at the end | INFO | Mem: 3013 11 2731 266 272 2721 |
+| accessible memory | INFO | /tmp/wr/usr/lib/wine/../../bin/wineserver made 9.6 MB accessible |
+| accessible memory | INFO | /tmp/wr/usr/bin/wine made 21.7 MB accessible |
+OK

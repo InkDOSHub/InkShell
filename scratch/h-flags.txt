@@ -1,0 +1,8 @@
+// What: lazy flags in JIT code: set the lazy state, carry-in, conditions (with static fast paths), flag liveness.
+// Next: jit/helpers.mjs flags() computes RFLAGS from the lazy state at run time; cpu/flags.mjs is the same in JS.
+// MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
+
+import { K_ADD, K_DEC, K_EXPL, K_INC, K_LOGIC, K_SUB } from '../cpu/consts.mjs?v=2';
+import { FLAGFN, LF } from './emit.mjs?v=1';
+import { OP } from './wasm.mjs?v=1';
+

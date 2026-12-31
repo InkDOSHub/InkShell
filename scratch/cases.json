@@ -1,0 +1,234 @@
+[
+ {
+  "ops": [
+   "nop"
+  ],
+  "body": "",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "add",
+   "sub",
+   "cmp",
+   "and",
+   "or",
+   "xor",
+   "test"
+  ],
+  "body": "  const a = x.t64(),\n    b = x.t64(),\n    r = x.t64();\n  read(x, I.d, w);\n  x.s(a);\n  read(x, I.s, w);\n  x.s(b);\n  x.g(a);\n  x.g(b);\n  x.c.push(\n    OP[\n      {\n        add: 'i64add',\n        sub: 'i64sub',\n        cmp: 'i64sub',\n        and: 'i64and',\n        or: 'i64or',\n        xor: 'i64xor',\n        test: 'i64and',\n      }[I.op]\n    ],\n  );\n  if (w !== 4 || !ZX) mask(x, w); // 32-bit: write(x) masks, the flag code ignores the upper half\n  x.s(r);\n  const kind = I.op === 'add' ? K_ADD : I.op === 'sub' || I.op === 'cmp' ? K_SUB : K_LOGIC;\n  if (x.need[i]) {\n    x.i32(kind * 16 + w);\n    x.s(LF.fk);\n    x.g(a);\n    x.s(LF.fa);\n    x.g(b);\n    x.s(LF.fb);\n    x.g(r);\n    x.s(LF.fr);\n    x.known = { kind, w };\n  }\n  if (I.op !== 'cmp' && I.op !== 'test') write(x, I.d, w, r);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "inc",
+   "dec"
+  ],
+  "body": "  const a = x.t64(),\n    r = x.t64();\n  if (x.needCf[i]) {\n    carryIn(x, x.known);\n    x.s(LF.fc);\n  }\n  read(x, I.d, w);\n  x.s(a);\n  x.g(a);\n  x.i64(1);\n  x.c.push(I.op === 'inc' ? OP.i64add : OP.i64sub);\n  mask(x, w);\n  x.s(r);\n  if (x.need[i]) {\n    const kind = I.op === 'inc' ? K_INC : K_DEC;\n    x.i32(kind * 16 + w);\n    x.s(LF.fk);\n    x.g(a);\n    x.s(LF.fa);\n    x.i64(1);\n    x.s(LF.fb);\n    x.g(r);\n    x.s(LF.fr);\n    x.known = { kind, w };\n  }\n  write(x, I.d, w, r);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "push"
+  ],
+  "body": "  const v = x.t64();\n  x.g(RL(I.s.r));\n  x.s(v);\n  x.g(RL(4));\n  x.i64(8);\n  x.c.push(OP.i64sub);\n  x.s(RL(4));\n  memOp(x, { k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'st', v);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "pop"
+  ],
+  "body": "  const v = x.t64();\n  memOp(x, { k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'ld');\n  x.s(v);\n  x.g(RL(4));\n  x.i64(8);\n  x.c.push(OP.i64add);\n  x.s(RL(4));\n  x.g(v);\n  x.s(RL(I.d.r));",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "jcc"
+  ],
+  "body": "  condExpr(x, I.cc, x.known);\n  x.c.push(OP.if, 0x40);\n  x.depth++;\n  goStatic(x, x.k, I.target);\n  x.depth--;\n  x.c.push(OP.end);\n  if (i === x.list.length - 1) goStatic(x, x.k, I.next, true); // else fall through into the rest of the superblock",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "jmp"
+  ],
+  "body": "  goStatic(x, x.k, I.target, true);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "call"
+  ],
+  "body": "  const v = x.t64();\n  x.i64(I.next);\n  x.s(v);\n  x.g(RL(4));\n  x.i64(8);\n  x.c.push(OP.i64sub);\n  x.s(RL(4));\n  memOp(x, { k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'st', v);\n  if (!I.inl) goStatic(x, x.k, I.target);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "ret"
+  ],
+  "body": "  const v = x.t64();\n  memOp(x, { k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'ld');\n  x.s(v);\n  x.g(RL(4));\n  x.i64(8);\n  x.c.push(OP.i64add);\n  x.s(RL(4));\n  if (I.inlRet !== undefined) {\n    x.g(v);\n    x.i64(I.inlRet);\n    x.c.push(OP.i64ne, OP.if, 0x40);\n    x.depth++;\n    goDynamic(x, x.k, v);\n    x.depth--;\n    x.c.push(OP.end);\n    goStatic(x, x.k, I.inlRet, true);\n  } else goDynamic(x, x.k, v);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "syscall"
+  ],
+  "body": "  x.i64(I.next);\n  x.s(x.NRIP);\n  x.i32(1);\n  x.s(x.REASON);\n  x.c.push(OP.br);\n  uleb(x.c, depthX(x, x.k));",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "movzx",
+   "movsx"
+  ],
+  "body": "  const v = x.t64();\n  read(x, I.s, I.sw);\n  if (I.op === 'movsx') x.c.push(I.sw === 1 ? OP.ext8s : I.sw === 2 ? OP.ext16s : OP.ext32s);\n  x.s(v);\n  write(x, I.d, w, v, I.op === 'movzx');",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "neg",
+   "not"
+  ],
+  "body": "  const a = x.t64(),\n    r = x.t64();\n  read(x, I.d, w);\n  x.s(a);\n  if (I.op === 'neg') {\n    x.i64(0);\n    x.g(a);\n    x.c.push(OP.i64sub);\n  } else {\n    x.g(a);\n    x.i64(-1);\n    x.c.push(OP.i64xor);\n  }\n  mask(x, w);\n  x.s(r);\n  if (I.op === 'neg' && x.need[i]) {\n    setLazy(x, \n      K_SUB,\n      w,\n      () => x.i64(0),\n      () => x.g(a),\n      () => x.g(r),\n    );\n    x.known = { kind: K_SUB, w };\n  }\n  write(x, I.d, w, r);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "adc",
+   "sbb"
+  ],
+  "body": "  const a = x.t64(),\n    b = x.t64(),\n    r = x.t64(),\n    ci = x.t64();\n  carryIn(x, x.known);\n  x.s(ci);\n  read(x, I.d, w);\n  x.s(a);\n  read(x, I.s, w);\n  x.s(b);\n  x.g(a);\n  x.g(b);\n  x.c.push(I.op === 'adc' ? OP.i64add : OP.i64sub);\n  x.g(ci);\n  x.c.push(I.op === 'adc' ? OP.i64add : OP.i64sub);\n  mask(x, w);\n  x.s(r);\n  if (x.need[i]) {\n    setLazy(x, \n      I.op === 'adc' ? K_ADC : K_SBB,\n      w,\n      () => x.g(a),\n      () => x.g(b),\n      () => x.g(r),\n    );\n    x.g(ci);\n    x.s(LF.fc);\n    x.known = { kind: K_EXPL, w };\n  }\n  write(x, I.d, w, r);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "shl",
+   "shr",
+   "sar"
+  ],
+  "body": "  const a = x.t64(),\n    cn = x.t64(),\n    r = x.t64(),\n    cm = w === 8 ? 63n : 31n;\n  if (I.s.k === 'i' && !(I.s.v & cm)) {\n    if (w === 4 && I.d.k === 'r') {\n      x.g(RL(I.d.r));\n      x.i64(0xffffffff);\n      x.c.push(OP.i64and);\n      x.s(RL(I.d.r));\n    }\n    return;\n  }\n  read(x, I.d, w);\n  x.s(a);\n  if (I.s.k === 'i') x.i64(I.s.v & cm);\n  else {\n    x.g(RL(1));\n    x.i64(cm);\n    x.c.push(OP.i64and);\n  }\n  x.s(cn);\n  if (I.op === 'sar' && w < 8) {\n    x.g(a);\n    x.c.push(w === 4 ? OP.ext32s : OP.ext16s);\n  } else x.g(a);\n  x.g(cn);\n  x.c.push(I.op === 'shl' ? OP.i64shl : I.op === 'shr' ? OP.i64shru : OP.i64shrs);\n  mask(x, w);\n  x.s(r);\n  const kind = I.op === 'shl' ? K_SHL : I.op === 'shr' ? K_SHR : K_SAR;\n  if (x.need[i]) {\n    if (I.s.k === 'i')\n      setLazy(x, \n        kind,\n        w,\n        () => x.g(a),\n        () => x.g(cn),\n        () => x.g(r),\n      );\n    else {\n      // count 0 keeps the old flag state\n      const nz = () => {\n        x.g(cn);\n        x.c.push(OP.i64eqz, OP.i32eqz);\n      };\n      x.i32(kind * 16 + w);\n      x.g(LF.fk);\n      nz();\n      x.c.push(OP.select);\n      x.s(LF.fk);\n      for (const [l, v] of [\n        [LF.fa, a],\n        [LF.fb, cn],\n        [LF.fr, r],\n      ]) {\n        x.g(v);\n        x.g(l);\n        nz();\n        x.c.push(OP.select);\n        x.s(l);\n      }\n    }\n    x.known = I.s.k === 'i' ? { kind, w } : null;\n  }\n  write(x, I.d, w, r);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "rol",
+   "ror"
+  ],
+  "body": "  const a = x.t64(),\n    cn = x.t64(),\n    r = x.t64(),\n    f = x.t32(),\n    cm = w === 8 ? 63n : 31n,\n    B = w * 8;\n  if (I.s.k === 'i' && !(I.s.v & cm)) {\n    if (w === 4 && I.d.k === 'r') {\n      x.g(RL(I.d.r));\n      x.i64(0xffffffff);\n      x.c.push(OP.i64and);\n      x.s(RL(I.d.r));\n    }\n    return;\n  }\n  read(x, I.d, w);\n  x.s(a);\n  if (I.s.k === 'i') x.i64(I.s.v & cm);\n  else {\n    x.g(RL(1));\n    x.i64(cm);\n    x.c.push(OP.i64and);\n  }\n  x.s(cn);\n  if (w === 8) {\n    x.g(a);\n    x.g(cn);\n    x.c.push(I.op === 'rol' ? OP.i64rotl : OP.i64rotr);\n  } else {\n    x.g(a);\n    x.c.push(OP.wrap);\n    x.g(cn);\n    x.c.push(OP.wrap, I.op === 'rol' ? OP.i32rotl : OP.i32rotr, OP.extu);\n  }\n  x.s(r);\n  if (x.need[i]) {\n    // CF/OF from the result; the other flags keep their value; count 0 changes nothing\n    const bitAt = (n) => {\n      x.g(r);\n      x.i64(n);\n      x.c.push(OP.i64shru);\n      x.i64(1);\n      x.c.push(OP.i64and, OP.wrap);\n    };\n    if (I.op === 'rol') {\n      bitAt(0);\n      bitAt(0);\n      bitAt(B - 1);\n      x.c.push(OP.i32xor);\n    } else {\n      bitAt(B - 1);\n      bitAt(B - 1);\n      bitAt(B - 2);\n      x.c.push(OP.i32xor);\n    }\n    x.i32(11);\n    x.c.push(OP.i32shl, OP.i32or);\n    x.s(f);\n    flagsNow(x);\n    x.i32(~0x801);\n    x.c.push(OP.i32and);\n    x.g(f);\n    x.c.push(OP.i32or);\n    x.s(f);\n    const nz = () => {\n      x.g(cn);\n      x.c.push(OP.i64eqz, OP.i32eqz);\n    };\n    x.i32(K_EXPL * 16 + 8);\n    x.g(LF.fk);\n    nz();\n    x.c.push(OP.select);\n    x.s(LF.fk);\n    x.g(f);\n    x.c.push(OP.extu);\n    x.g(LF.fr);\n    nz();\n    x.c.push(OP.select);\n    x.s(LF.fr);\n    x.known = null;\n  }\n  write(x, I.d, w, r);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "cmov"
+  ],
+  "body": "  const v = x.t64(),\n    d = x.t64();\n  read(x, I.s, w);\n  x.s(v);\n  read(x, I.d, w);\n  x.s(d);\n  x.g(v);\n  x.g(d);\n  condExpr(x, I.cc, x.known);\n  x.c.push(OP.select);\n  x.s(v);\n  write(x, I.d, w, v);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "setcc"
+  ],
+  "body": "  const v = x.t64();\n  condExpr(x, I.cc, x.known);\n  x.c.push(OP.extu);\n  x.s(v);\n  write(x, I.d, 1, v);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "imul2",
+   "imul3"
+  ],
+  "body": "  const a = x.t64(),\n    b = x.t64(),\n    p = x.t64(),\n    r = x.t64();\n  read(x, I.op === 'imul2' ? I.d : I.s, w);\n  x.s(a);\n  read(x, I.op === 'imul2' ? I.s : I.s2, w);\n  x.s(b);\n  if (w === 4) {\n    x.g(a);\n    x.c.push(OP.ext32s);\n    x.g(b);\n    x.c.push(OP.ext32s);\n    x.c.push(OP.i64mul);\n    x.s(p);\n    x.g(p);\n    mask(x, 4);\n    x.s(r);\n  } else {\n    x.g(a);\n    x.g(b);\n    x.c.push(OP.i64mul);\n    x.s(r);\n  }\n  if (x.need[i]) {\n    // K_MUL: fa = overflow (CF = OF), fr = low result\n    if (w === 4) {\n      x.g(p);\n      x.g(p);\n      x.c.push(OP.ext32s, OP.i64ne, OP.extu);\n    } else {\n      x.g(a);\n      x.g(b);\n      x.c.push(OP.call, 1);\n      x.c.push(OP.extu);\n    }\n    x.s(LF.fc);\n    x.i32(K_MUL * 16 + w);\n    x.s(LF.fk);\n    x.i64(0);\n    x.s(LF.fa);\n    x.i64(0);\n    x.s(LF.fb);\n    x.g(r);\n    x.s(LF.fr);\n    x.known = { kind: K_EXPL, w };\n  }\n  write(x, I.d, w, r);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "callr"
+  ],
+  "body": "  const t = x.t64(),\n    v = x.t64();\n  read(x, I.d, 8);\n  x.s(t);\n  x.i64(I.next);\n  x.s(v);\n  x.g(RL(4));\n  x.i64(8);\n  x.c.push(OP.i64sub);\n  x.s(RL(4));\n  memOp(x, { k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'st', v);\n  goDynamic(x, x.k, t);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "jmpr"
+  ],
+  "body": "  const t = x.t64();\n  read(x, I.d, 8);\n  x.s(t);\n  goDynamic(x, x.k, t);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "movx"
+  ],
+  "body": "  vload(x, I.s);\n  vstore(x, I.d);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "sse"
+  ],
+  "body": "  const [opc, swap] = SIMD[I.sop];\n  if (swap) {\n    vload(x, I.s);\n    vload(x, I.d);\n  } else {\n    vload(x, I.d);\n    vload(x, I.s);\n  }\n  simd(x, opc);\n  vstore(x, I.d);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "pmovmskb"
+  ],
+  "body": "  const v = x.t64();\n  vload(x, I.s);\n  simd(x, 0x64);\n  x.c.push(OP.extu);\n  x.s(v);\n  write(x, I.d, 4, v);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "movd_to"
+  ],
+  "body": "  const v = x.t64();\n  read(x, I.s, I.w);\n  x.s(v);\n  vzero(x);\n  x.g(v);\n  simd(x, 0x1e);\n  x.c.push(0);\n  vstore(x, I.d);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "movd_from"
+  ],
+  "body": "  const v = x.t64();\n  vload(x, I.s);\n  simd(x, 0x1d);\n  x.c.push(0);\n  mask(x, I.w);\n  x.s(v);\n  write(x, I.d, I.w, v);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "movq_x"
+  ],
+  "body": "  const v = x.t64();\n  if (I.d.k === 'm') {\n    vload(x, I.s);\n    simd(x, 0x1d);\n    x.c.push(0);\n    x.s(v);\n    write(x, I.d, 8, v);\n    return;\n  }\n  if (I.s.k === 'm') read(x, I.s, 8);\n  else {\n    vload(x, I.s);\n    simd(x, 0x1d);\n    x.c.push(0);\n  }\n  x.s(v);\n  vzero(x);\n  x.g(v);\n  simd(x, 0x1e);\n  x.c.push(0);\n  vstore(x, I.d);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "movlp",
+   "movhp"
+  ],
+  "body": "  const lane = I.op === 'movhp' ? 1 : 0,\n    v = x.t64();\n  if (I.d.k === 'm') {\n    vload(x, I.s);\n    simd(x, 0x1d);\n    x.c.push(lane);\n    x.s(v);\n    write(x, I.d, 8, v);\n    return;\n  }\n  read(x, I.s, 8);\n  x.s(v);\n  vload(x, I.d);\n  x.g(v);\n  simd(x, 0x1e);\n  x.c.push(lane);\n  vstore(x, I.d);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "bsf"
+  ],
+  "body": "  // ZF = (src == 0); the other flags keep their value; dest unchanged when src == 0\n  const v = x.t64(),\n    f = x.t32(),\n    d = x.t64();\n  read(x, I.s, w);\n  x.s(v);\n  read(x, I.d, w);\n  x.s(d);\n  flagsNow(x);\n  x.i32(~0x40);\n  x.c.push(OP.i32and);\n  x.g(v);\n  x.c.push(OP.i64eqz);\n  x.i32(6);\n  x.c.push(OP.i32shl, OP.i32or);\n  x.s(f);\n  x.i32(K_EXPL * 16 + 8);\n  x.s(LF.fk);\n  x.g(f);\n  x.c.push(OP.extu);\n  x.s(LF.fr);\n  x.known = { kind: K_EXPL, w: 8 };\n  if (I.d.k === 'r') {\n    x.g(RL(I.d.r));\n    x.s(d);\n  } // src == 0 keeps the whole register (also the upper half for 32-bit)\n  x.g(v);\n  x.c.push(OP.i64ctz);\n  x.g(d);\n  x.g(v);\n  x.c.push(OP.i64eqz, OP.i32eqz, OP.select);\n  x.s(v);\n  write(x, I.d, I.d.k === 'r' ? 8 : w, v);",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "bt"
+  ],
+  "body": "  // CF = bit; the other flags keep their value\n  const v = x.t64(),\n    f = x.t32();\n  read(x, I.d, w);\n  if (I.s.k === 'i') x.i64(I.s.v & BigInt(w * 8 - 1));\n  else {\n    read(x, I.s, w);\n    x.i64(w * 8 - 1);\n    x.c.push(OP.i64and);\n  }\n  x.c.push(OP.i64shru);\n  x.i64(1);\n  x.c.push(OP.i64and, OP.wrap);\n  x.s(f);\n  flagsNow(x);\n  x.i32(~1);\n  x.c.push(OP.i32and);\n  x.g(f);\n  x.c.push(OP.i32or);\n  x.s(f);\n  x.i32(K_EXPL * 16 + 8);\n  x.s(LF.fk);\n  x.g(f);\n  x.c.push(OP.extu);\n  x.s(LF.fr);\n  x.known = { kind: K_EXPL, w: 8 };",
+  "tail": ""
+ },
+ {
+  "ops": [
+   "mov"
+  ],
+  "body": "  const v = x.t64();\n  read(x, I.s, w);\n  x.s(v);\n  write(x, I.d, w, v, w === 4);",
+  "tail": "// read(x) of 4 bytes is zero-extended"
+ },
+ {
+  "ops": [
+   "lea"
+  ],
+  "body": "  const v = x.t64();\n  addr(x, I.s);\n  x.s(v);\n  write(x, I.d, w, v);",
+  "tail": ""
+ }
+]

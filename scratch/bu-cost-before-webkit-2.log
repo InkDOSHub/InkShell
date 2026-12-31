@@ -1,0 +1,26 @@
+QEMU=$(command -v qemu-x86_64) $(qemu-x86_64 --version 2>&1 | head -1); echo m2""-END
+native fork                   OK 7 ms  child exit 42
+x86run fork                   OK 424 ms  child exit 42
+
+| test | native | x86run |
+|---|---|---|
+| fork | OK (7 ms)  | OK (424 ms)  |
+
+ns per call, mean of N calls (lower = better)
+| path | N | getppid | fcntl(F_GETFD) |
+|---|---|---|---|
+| native | 200000 | 111 | 108 |
+| x86run | 2000 | 18000 | 154499 |
+
+ns per round trip, mean of N (lower = better)
+| path | N | pipe | socketpair |
+|---|---|---|---|
+| native | 200000 | 382 | 607 |
+| x86run | 1000 | 407000 | -1 |
+
+=== SUMMARY ===
+native: 1/1 OK
+x86run: 1/1 OK
+browser: webkit 26.6
+x86run round trip ns: pipe 407000, socketpair -1
+RESULT OK (OK = the native reference passed every test; the page columns are findings, not gates)

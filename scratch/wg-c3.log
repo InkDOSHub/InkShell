@@ -1,0 +1,165 @@
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 8.1 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 (fork) made 9.2 MB accessible
+[console] x86run wine-mode: /tmp/winepage-x86 made 9.2 MB accessible
+--- off
+
+~ ⇒ cd /tmp && x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m2""-END
+probe: x86jit=1 wine=0
+maps: kuser FAIL, reserve FAIL, view ok, commit FAIL
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+fork + execve: exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+posix_spawn: err 0 exit 126
+/tmp/winepage-x86: x86_64 binary, needs qemu-x86_64 (sudo apk add qemu-x86_64)
+vfork + execve: exit 126
+forkwait: 10/10, 18800 us per fork
+
+--- wine
+
+/tmp ⇒ cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?; echo m3""-END
+probe: x86jit=1 wine=1
+maps: kuser ok, reserve ok, view ok, commit ok
+fork: child sees the maps yes, parent keeps its own yes
+probe: x86jit=1 wine=1
+fork + execve: exit 0
+probe: x86jit=1 wine=1
+posix_spawn: err 0 exit 0
+probe: x86jit=1 wine=1
+vfork + execve: exit 0
+forkwait: 10/10, 20300 us per fork
+
+[console] x86run wine-mode: /tmp/wr/usr/lib/wine/../../bin/wineserver (fork) made 9.6 MB accessible
+[console] x86run wine-mode: /tmp/wr/usr/lib/wine/../../bin/wineserver made 9.6 MB accessible
+[console] x86run wine-mode: /tmp/wr/usr/bin/wine made 21.7 MB accessible
+--- x86run, X86_MEM=wine log
+
+/tmp ⇒ echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20; echo m6""-END
+HELLO=0
+sock_init: ERROR in sock_check_pollhup()
+wineserver: socket: Function not implemented
+/tmp/.wine-1000:
+total 0
+drwx------    3 user     user            60 Dec 28 02:11 .
+drwxrwxrwt    5 root     root           160 Dec 28 02:11 ..
+drwx------    2 user     user            60 Dec 28 02:11 server-19-3c3
+
+/tmp/pfx:
+total 0
+drwxr-xr-x    4 user     root            80 Dec 28 02:11 .
+drwxrwxrwt    5 root     root           160 Dec 28 02:11 ..
+drwxr-xr-x    2 user     user            40 Dec 28 02:11 dosdevices
+drwxr-xr-x    2 user     user            40 Dec 28 02:11 drive_c
+m6-END
+/tmp ⇒ 
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+--- qemu-x86_64 log
+
+/tmp ⇒ echo HELLO=$(grep -c "^hello-page" /tmp/w.log); tail -25 /tmp/w.log; ls -la /tmp/pfx /tmp/.wine-* 2>&1 | head -20; echo m11""-END
+HELLO=1
+002c:err:setupapi:SetupDiInstallDevice Failed to control service L"winebth" for device L"ROOT\\WINE\\winebth", error 1062.
+002c:err:setupapi:do_file_copyW Unsupported style(s) 0x10
+0108:err:seh:segv_handler Got unexpected trap -1
+0108:err:virtual:virtual_setup_exception nested exception on signal stack addr 0x1 stack 0xffffec55f390
+00bc:err:service:process_send_start_message service L"Winedevice3" failed to start
+002c:err:setupapi:SetupDiInstallDevice Failed to start service L"winebus" for device L"ROOT\\WINE\\winebus", error 1053.
+002c:err:setupapi:SetupDiInstallDevice Failed to control service L"winebus" for device L"ROOT\\WINE\\winebus", error 1062.
+002c:err:setupapi:do_file_copyW Unsupported style(s) 0x10
+011c:err:wineusb:DriverEntry Failed to initialize Unix library, status 0xc0000135.
+011c:err:ntoskrnl:ZwLoadDriver failed to create driver L"\\Registry\\Machine\\System\\CurrentControlSet\\Services\\wineusb": c0000135
+002c:err:setupapi:SetupDiInstallDevice Failed to start service L"wineusb" for device L"ROOT\\WINE\\wineusb", error 126.
+002c:err:setupapi:SetupDiInstallDevice Failed to control service L"wineusb" for device L"ROOT\\WINE\\wineusb", error 1062.
+Wine cannot find the FreeType font library.  To enable Wine to
+use TrueType fonts please install a version of FreeType greater than
+or equal to 2.0.5.
+http://www.freetype.org
+Wine cannot find the FreeType font library.  To enable Wine to
+use TrueType fonts please install a version of FreeType greater than
+or equal to 2.0.5.
+http://www.freetype.org
+Wine cannot find the FreeType font library.  To enable Wine to
+use TrueType fonts please install a version of FreeType greater than
+or equal to 2.0.5.
+http://www.freetype.org
+hello-page
+/tmp/.wine-1000:
+total 0
+drwx------    3 user     user            60 Dec 28 02:12 .
+drwxrwxrwt    5 root     root           180 Dec 28 02:15 ..
+drwx------    2 user     user            80 Dec 28 02:12 server-19-3cd
+
+/tmp/pfx:
+total 1784
+drwxr-xr-x    4 user     root           160 Dec 28 02:15 .
+drwxrwxrwt    5 root     root           180 Dec 28 02:15 ..
+-rw-r--r--    1 user     user            12 Dec 28 02:12 .update-timestamp
+drwxr-xr-x    2 user     user            80 Dec 28 02:12 dosdevices
+drwxr-xr-x    7 user     user           140 Dec 28 02:14 drive_c
+-rw-r--r--    1 user     user       1802193 Dec 28 02:15 system.reg
+-rw-r--r--    1 user     user         16211 Dec 28 02:15 user.reg
+-rw-r--r--    1 user     user          4026 Dec 28 02:14 userdef.reg
+m11-END
+/tmp ⇒ 
+
+=== SUMMARY ===
+chromium 159.0.8154.112: X86-WINE-PAGE step 4
+| check | result | note |
+|---|---|---|
+| page booted | INFO | 10 s, 738 MB |
+| off: probe = x86jit, flat layout | OK |  |
+| off: maps (0x7ffe0000 is outside the flat window) | OK |  |
+| off: exec of an x86 ELF goes to the kernel (binfmt), as before | OK |  |
+| wine: probe = x86jit, Wine layout | OK |  |
+| wine: KUSER 0x7ffe0000, 1 GB low reserve, view, commit | OK |  |
+| wine: fork copies the maps, parent keeps its own | OK |  |
+| wine: fork + execve of an x86 ELF stays on x86jit in Wine mode | OK |  |
+| wine: posix_spawn of an x86 ELF, same | OK |  |
+| wine: vfork + execve of an x86 ELF, same | OK |  |
+| wine: 10 forks + exit + wait | OK | 20300 us per fork |
+| off: 10 forks + exit + wait | INFO | 10/10, 18800 us per fork |
+| Wine sysroot in the guest | OK | 11 s, 262 MB |
+| accessible memory, part 1 processes (Wine mode) | INFO | /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 made 8.1 MB accessible ; /tmp/winepage-x86 made 8.1 MB accessible ; /tmp/winepage-x86 made 8.1 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 (fork) made 9.2 MB accessible ; /tmp/winepage-x86 made 9.2 MB accessible |
+| x86run, X86_MEM=wine: browser RSS before, MB | INFO | 1408 |
+| x86run, X86_MEM=wine: `wine cmd /c echo hello-page` | STOP | 6 s, C=1 |
+| x86run, X86_MEM=wine: browser RSS peak, MB (lower = better) | INFO | 1520 (+112) |
+| x86run, X86_MEM=wine: most x86 processes at once (ps every 2 s) | INFO | 1 |
+| x86run, X86_MEM=wine: guest free -m at the end | INFO | Mem: 3013 10 2732 266 272 2721 |
+| Wine processes that ended (x86-worker.js) | INFO | 3 |
+| accessible memory | INFO | /tmp/wr/usr/lib/wine/../../bin/wineserver (fork) made 9.6 MB accessible |
+| accessible memory | INFO | /tmp/wr/usr/lib/wine/../../bin/wineserver made 9.6 MB accessible |
+| accessible memory | INFO | /tmp/wr/usr/bin/wine made 21.7 MB accessible |
+| qemu-x86_64: browser RSS before, MB | INFO | 1350 |
+| qemu-x86_64: `wine cmd /c echo hello-page` | OK | 219 s, C=1 |
+| qemu-x86_64: browser RSS peak, MB (lower = better) | INFO | 1544 (+194) |
+| qemu-x86_64: most x86 processes at once (ps every 2 s) | INFO | 2 |
+| qemu-x86_64: guest free -m at the end | INFO | Mem: 3013 75 2419 512 519 2410 |
+OK

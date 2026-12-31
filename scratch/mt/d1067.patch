@@ -1,0 +1,1984 @@
+diff --git a/SERVED.sha256 b/SERVED.sha256
+index 4923b771..de9e8683 100644
+--- a/SERVED.sha256
++++ b/SERVED.sha256
+@@ -1,6 +1,6 @@
+ # SEC-INVENTORY: SHA-256 of every served file (check: sha256sum -c SERVED.sha256). Rewrite: node tools/check-versions.mjs --write-served
+ # relay/worker.js is deployed to Cloudflare, not GitHub Pages: compare its line with the deployed script
+-cb3c222757b1eb79336014fc99650ac53e93dbc0a5784f6c184b2ece3480a531  app.js
++cdb926a87aa700a461c4bf448705783e13935e35ce02eede7ff296150e50aac5  app.js
+ bda9aad03526d1bca57401529fb62e6bcd231b372b49153f641b0017dee98040  app/erase.js
+ 92f00fdecc149ab1f6a815662b220de157a94787e98ca2ed8ce27551c7c2b440  app/file-transfer.js
+ 20b5310d2a44494969d16fe98e0a10eb22d626e8c0c420420c4ecdc98dade4ca  app/files.css
+@@ -112,7 +112,7 @@ c6257ba6eb10da037bebc19223d4ac4ca7fa62a82848b8979773af4e55a4fb32  hub/barra.css
+ c9ddba415f9c6b1cae589ad7a9473bd622dd8df231e4e345d4a34ad0e6521007  hub/icones.js
+ a13d73fd2516e28c2e838c7c7433deda150ffa9a984a822888456cfca3d6e0dd  hub/inkos-bridge.js
+ fba5c64e42bf6fd9fbfb8a6656693a64e2e7f3d885f667d1a22f11eb7cbd45f3  hub/tema.js
+-45ef328e03bea61224fa35af171da29456be46a5783777f160f2e52e7e946602  index.html
++41dac7fa5678bf612829a8919c4910f5d2e538823208e244ea63a84b1f201bcd  index.html
+ 41f02241c32303300eafda6b7baffe9312cc5bc0b6f3589d7d7c5297ba8dd3bb  inktools/index.html
+ ff71406dca030dd308fce5368f4eeba94ffb7e302a900bc46328a8f99c189c7f  inktools/inktools-core.js
+ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inktools-worker.js
+@@ -127,12 +127,12 @@ a4acbd284c7db8703656ebbd48cded02ff77eac39e1a3590c8f31c4cb53a884b  inktools/inkto
+ 6c042f0d726b7657d45150153a78edba75dabc476816df28b3df1746999b49bd  inkwasi-link.js
+ 82a156cf73cce5230ba647154fe343105cf93de450910a9dd0aaec967f9a8ff3  inkwasi-module.js
+ 1b976a3ce3c082c55cf8ebb9a4da413efc677bbd6c624dfc24c9f5e2f16e8444  inkwasi-prof.js
+-1abd09418ba1b0f7cab0df0fa78ab22bf0812a366f41085b172dd822fe1bce6d  inkwasi-program.js
+-e991593eeb5b1b738068ee20a0c288a884f6176c1b7a7f2890b542ba785a52cb  inkwasi-run.js
++2a91957cb4ea1fe3c644ec6d09823ff41b85e138972ae3fa101c9c99ef27afc2  inkwasi-program.js
++6afd51f4533b2cc76558a148719d3f4f655d8ab808c5f861f1c9888e3c8fe481  inkwasi-run.js
+ f991d5a60e0e1e9dcf215b54c62ea3bd2efe116241556d00bd144fdc7edddc47  inkwasi-start.js
+ 36736cdb2a85ff26be311f8374962213eda58790a815cab49692de15f3dfe0d3  inkwasi-sw.js
+ 4fb8462220d67a2a47bba712796bb5788d9260e73666aef73e5113bdbf74b7b6  inkwasi-worker.js
+-dd8e276114415c6017a2171734d0a89e4ee49f2c2f1b067bc36d593f9acb3d66  inkwasi.js
++931fb76907206ed0df8911037c63b96eaa99f3fd0ed3e4542dba63b77c9e4352  inkwasi.js
+ 41a7a89bd649473be014be4696b3a174425f7a7357498ba3108642142964adf5  js-modules.js
+ 7412a21d05f0a63b78962db73a3457bc8d50636f695a25b0ab0b87d17f6eb697  js.js
+ e6ba2d80f897467db4c93ebf277ae30ccb4a1420b08c844fd886178b37bb6a12  lab.js
+@@ -156,11 +156,11 @@ fb1e5da18467769a35c04965f8f74dd259339889b1ae16c4ae5133fde10d7a4f  uk-files.js
+ 02718c113b190b9fdf98799f6c2a76cc50466cc4a82dbded04497ba5622943c7  uk-graphics.js
+ 9ef0d34c538bf3e80c91c1345c29c4a03f4b8bdbb0b9efec94dd2699af5e0f3d  uk-kernel.js
+ 487af597608eb9389c2cd4e3f19362631e53217c601bfb70dd3924d49ef621d5  uk-measure.js
+-3d069e38ab5c54f3185f2df2676e9d242cf5f893835de567b8b8f4c2dd30f791  uk-programs.js
++ad03023262afbfeb6816b47b079c2f7caca57eab5b7e8924d31c5ca125fb2fd2  uk-programs.js
+ d6b4ad168d1f155d9a947dc4d864b93468d46df5fe751dc214cec3902512589d  uk-relay.js
+ b179cebac61e556cb93b22dcbf7f342dc6da76fba7382bb6218af0e4bd49ce6c  uk-session.js
+ e28fd987085dba1c46d9a29fc1f3c806ec0672f3c3f65d85a1c52a03bcde3e4d  uk-worker-text.js
+-2c814c550497d689c5f5335d3a83792fe942aef528f2feeb5bf3723ee979f11f  unkernel.js
++a4bb08477b76face307cb576b215eaa0ba5de0b496e33763ac6b47b52471871f  unkernel.js
+ e5aec0527a04120a5354d38928c1e5af8b307a61c0043cf07c61cf639f646d74  vendor/kwvk-icd/libvulkan_kw.so.gz
+ ea3213a4d66b81b3d601ab153b430623655d2e841880f04fcbeda9439727e633  vendor/unkernel-jit2/unkernel.wasm
+ cbe78d9093b1c720a83c14fd35d6424c135a33c26566e4730d991689f108b689  vendor/unkernel/_chunks/client.mjs
+@@ -199,4 +199,4 @@ de4043c8b73c5418f1510f77da98de6f0d886af2f5622063a79315ea7dc62e88  wasi-spawn.js
+ 6927cd505071bc7dd80e19f4c79f7b5a8a11519999c25d701256d0cb53b38c1a  wasi-worker.js
+ 556d0ccb6680b96b98fb92e48ae353aca9d39ad270dc3a5605bc9905dc65e9fe  wasi.js
+ dacfe349457fa29a52a67cf2c077bf1b336c27668717b0d967353ec1137bccf0  wl.js
+-b4ffe43f31cd190e7c653d8076bcd721e0b91fa89b0bc47712b84f794d2cb176  x86-worker.js
++5e35d4716349982c119b69bd59324ce12dfd2e714529302e871abdede96ef82b  x86-worker.js
+diff --git a/app.js b/app.js
+index 3fe44091..7e80196b 100644
+--- a/app.js
++++ b/app.js
+@@ -51,7 +51,7 @@ function ukEngine() {
+     },
+     { once: true },
+   );
+-  import('./unkernel.js?v=414').then(
++  import('./unkernel.js?v=415').then(
+     async (mod) => {
+       ss((s) => s.removeItem('uk-import-retry'));
+       const t = dead ? null : await tails.start();
+diff --git a/docs/ARCHITECTURE.md b/docs/ARCHITECTURE.md
+index 581f1ae5..177836cc 100644
+--- a/docs/ARCHITECTURE.md
++++ b/docs/ARCHITECTURE.md
+@@ -4,7 +4,6 @@ Item DOC3, 2026-12-03; storage updated 2026-12-06 (DATA-OPFS, DATA-OPFS2). This
+ 
+ **Rule of this document:** every number comes from `ROADMAP.md` (and its history file), `docs/*.md` or a merged PR, with its tag. If something was never measured, the text says **not measured**.
+ 
+-
+ Tags: **[CI-WebKit]** = Playwright WebKit on a Linux GitHub runner (WebKit 27.2 unless another version is written); **[CI-Chromium]** = Playwright Chromium on a runner (140 unless written); **[CI-Node]** = Node 24 on a runner; **[CI-Safari-macOS]** = real Safari 27.2 on a macOS runner; **[dev machine]** = a developer computer. **None of these is a real iPad.** A real iPad was measured only by the owner by hand, and those results are not in the repository as numbers.
+ 
+ Contents: 1 Goal · 2 The machine · 3 JIT · 4 Speed · 5 Memory · 6 Storage · 7 Network · 8 Testing and licenses.
+@@ -17,14 +16,14 @@ Contents: 1 Goal · 2 The machine · 3 JIT · 4 Speed · 5 Memory · 6 Storage 
+ 
+ Why not a normal app? On iPhone and iPad the rules of the platform shape every decision:
+ 
+-| Rule of the platform | Consequence for InkShell |
+-|---|---|
+-| Every browser on iOS and iPadOS uses WebKit (Safari's engine). | There is one engine to target. Chrome-only features do not exist there. Example measured in the CI: WebKit has no `showDirectoryPicker` (M8, B1). |
+-| No native app for us, no sideloading: the user opens a web page. | Everything must be a web page: HTML, JavaScript, WebAssembly. Nothing to install. |
+-| Just-in-time (JIT) compilation of machine code is allowed only inside WebKit (and Safari); an app or a page cannot generate its own machine code. | An emulator cannot make its own native code. The only JIT it can use is WebKit's WebAssembly compiler. See section 3. |
+-| Memory limits: the system ends a tab that uses too much. | The design budget is about 1 GB for the whole tab (section 5). The owner's goal is a page peak under 1000 MB. |
+-| Site data can be erased by the browser after a period without use (about 7 days in Safari). | Export/Import, "open it from the home screen", and a clear warning in the README. |
+-| Only WebKit APIs: no raw TCP sockets, no way to write back to a user-chosen folder. | A relay for the network (section 7) and an overlay plus "Save changes" for device folders (section 6). |
++| Rule of the platform                                                                                                                              | Consequence for InkShell                                                                                                                          |
++| ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
++| Every browser on iOS and iPadOS uses WebKit (Safari's engine).                                                                                    | There is one engine to target. Chrome-only features do not exist there. Example measured in the CI: WebKit has no `showDirectoryPicker` (M8, B1). |
++| No native app for us, no sideloading: the user opens a web page.                                                                                  | Everything must be a web page: HTML, JavaScript, WebAssembly. Nothing to install.                                                                 |
++| Just-in-time (JIT) compilation of machine code is allowed only inside WebKit (and Safari); an app or a page cannot generate its own machine code. | An emulator cannot make its own native code. The only JIT it can use is WebKit's WebAssembly compiler. See section 3.                             |
++| Memory limits: the system ends a tab that uses too much.                                                                                          | The design budget is about 1 GB for the whole tab (section 5). The owner's goal is a page peak under 1000 MB.                                     |
++| Site data can be erased by the browser after a period without use (about 7 days in Safari).                                                       | Export/Import, "open it from the home screen", and a clear warning in the README.                                                                 |
++| Only WebKit APIs: no raw TCP sockets, no way to write back to a user-chosen folder.                                                               | A relay for the network (section 7) and an overlay plus "Save changes" for device folders (section 6).                                            |
+ 
+ Offline matters because the target use is a tablet used away from a desk: after the first load the page, the kernel, the Alpine image and installed programs come from the browser's storage. Since item OFFLINE1 (2026-12-06) the service worker `sw.js` keeps every same-site file whose URL has a version (`?v=N`: kernel, Alpine image, `overlay.tar`, scripts) or a content hash (`?sha=`: big catalog modules behind apk stubs, such as python3) in the Cache API, served cache-first (byte ranges cut from the cached copy); other small files (the page) are network-first with the cached copy offline. Installed programs and your files live on `/data` (OPFS or IndexedDB). A new version of a file always comes with a new `?v=`, so updates are fetched once. A newer page comes only when the person asks: Settings > Update > "Update now", or `inkupdate` typed in the shell (item INK-UPDATE-OSC: at every start the page makes a 128-bit code kept in `/run/inksoc-updkey`, root only (0600, tmpfs), written by `unkernel.js`; the command sends it back in an OSC 1337 `InkUpdate` sequence, compared in constant time and replaced after each use, so an escape sequence in printed text gets silence; only to a different `app.js?v=`, at most once per 10 min, same origin only; from a shell that is not the console (SSH, upterm, no terminal) the sequence goes to `/dev/hvc0`, never to that shell, and the page's answer comes back in `/run/inksoc-updres`, tagged with the start of the used code (D547 INKUPDATE-SSH); test `tests/ink-update.mjs`). Update knob (owner exception 26/12, "no taps on the iPad"): `sw.js` holds `const UPD_MIN`; an installed copy older than that build is refreshed once when the new `sw.js` installs (all files or none, no-store, offline keeps the old copy, no skipWaiting), so reload 1 installs `sw.js` and reload 2 serves the new build; at `UPD_MIN` or newer nothing is fetched. G may raise `UPD_MIN` to update the devices; otherwise BOOT-INSTALLED (owner 10/12) holds.
+ 
+@@ -85,12 +84,12 @@ flowchart TB
+ 
+ **WASI bridge and the WASM catalog.** Many programs come as separate WebAssembly files (python3, git, clang, vim, jq, sqlite, ripgrep, OpenSSL, ffmpeg and more; the full list is in `overlay/etc/inksoc/wasm-catalog`). `apk add NAME` installs the WASM build; `apk add --native NAME` installs the Alpine aarch64 package instead. Catalog lines hold name, url, sha256, size, license, files, description. The bridge keeps InkShell's own `wasi.js` (the unkernel's own WASI host refused imports outside WASI, which vim and nano need, and owns the fd table; M3) and replaces only the layer below it:
+ 
+-| Piece | What it does |
+-|---|---|
+-| `inkwasi` in the guest (own C code, MIT, 7 KB aarch64, no libc) | registered by `binfmt_misc`; when the shell runs a `.wasm` file it makes the Linux calls the bridge asks for (x86-64 call numbers translated to aarch64; a fork becomes a new vsock connection) |
+-| `inkwasi.js` and `inkwasi-*.js` on the host (the list is at the top of `inkwasi.js`) | compiles the module once per file version, reuses Workers, talks over a `SharedArrayBuffer` channel or, on a page without cross-origin isolation, through `wasi-worker.js` and the service worker `sw.js` |
+-| `wasi.js` (start and end of a program), `wasi-*.js` (its calls, by subject), `wasi-worker.js` | the WASI calls for the program (files, pipes, tty, `/mnt`, cwd) |
+-| `inksoc-uk-setup` | installs the overlay into the guest at boot |
++| Piece                                                                                         | What it does                                                                                                                                                                                              |
++| --------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| `inkwasi` in the guest (own C code, MIT, 7 KB aarch64, no libc)                               | registered by `binfmt_misc`; when the shell runs a `.wasm` file it makes the Linux calls the bridge asks for (x86-64 call numbers translated to aarch64; a fork becomes a new vsock connection)           |
++| `inkwasi.js` and `inkwasi-*.js` on the host (the list is at the top of `inkwasi.js`)          | compiles the module once per file version, reuses Workers, talks over a `SharedArrayBuffer` channel or, on a page without cross-origin isolation, through `wasi-worker.js` and the service worker `sw.js` |
++| `wasi.js` (start and end of a program), `wasi-*.js` (its calls, by subject), `wasi-worker.js` | the WASI calls for the program (files, pipes, tty, `/mnt`, cwd)                                                                                                                                           |
++| `inksoc-uk-setup`                                                                             | installs the overlay into the guest at boot                                                                                                                                                               |
+ 
+ Measured: `python3 -c pass` takes 110 ms median in the guest [CI-Node] (M9; 85 ms in the first M3 test); nearly all of it, about 73 ms, is Python itself running in WebAssembly. The first run, which has to compile and send a 31 MB module, takes 315 ms [CI-Node].
+ 
+@@ -162,6 +161,7 @@ An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qem
+ - In the Worker, x86jit runs the program in its own memory window (flat mode). `x86jit/remote.mjs` sends the file, pipe, terminal and cwd calls to the stub over the same SharedArrayBuffer channel and wire format as WebAssembly programs (x86-64 numbers; pointers copied through the stub's buffer). So the program's files and terminal are the guest Linux's. Memory, brk/mmap, FS base, clocks and exit stay inside x86jit.
+ - Dynamic ELFs (X86-M4a): the PT_INTERP interpreter (e.g. musl's `ld-musl-x86_64.so.1`) is read through the stub from the user's x86-64 sysroot, `$X86_ROOT` (default `/usr/x86_64-alpine`, then `/`), and `LD_LIBRARY_PATH` points at its `lib` and `usr/lib`. `x86setup [PKG...]` (overlay script, X86-ROOT-SETUP) makes that sysroot in one command: Alpine's x86-64 `musl`, `libgcc`, `libstdc++` and `gcompat` (glibc-built programs) plus any PKG, via `apk --root --arch x86_64 --initdb --no-scripts`, with this Linux's repositories and the `alpine-keys` x86_64 keys; a second run reads apk's installed list and writes nothing; offline it says so and removes a sysroot it started. glibc-built programs (X86-GLIBC): their interpreter `/lib64/ld-linux-x86-64.so.2` is gcompat's loader, a small program that execve's the absolute `/lib/ld-musl-x86_64.so.1`, which from x86run is the guest's aarch64 `/lib`; so `x86-worker.js` does what it does inside the sysroot: `ld-musl-x86_64.so.1` is the interpreter and `lib/libgcompat.so.0` is preloaded (`libc.so.6` and friends link to it), with `/usr/lib/inksoc/x86/libinkglibc.so` (overlay, InkShell's own, source `x86jit/shim/inkglibc.c`, 5 KB, no libc) for what gcompat lacks (`pthread_attr_setaffinity_np`, which 7zz calls); as with the loader's `--preload`, its children get the shell's `LD_PRELOAD` back (`remote.mjs` `envSwap`), so `system()`'s aarch64 `/bin/sh` loads no x86-64 library. The general option (run a missing absolute execve path from the sysroot) is not enough: the loader's `--preload /lib/libgcompat.so.0` and every other absolute open would still name the guest's `/lib`. `x86run` passes the program's real path and `x86-worker.js` makes any relative one absolute, so `readlink /proc/self/exe` is absolute as on Linux (glibc's `$ORIGIN` asserts it; D547 X86-RELPATH); argv[0] and AT_EXECFN stay as typed. Test: `x86jit/x86-setup.mjs` (7zz `i`, also as `./7zz`, and an `a`/`x` round trip are gates). File `mmap` is a private copy (zeroed pages filled by pread through the stub); a shared writable file mapping gets `ENODEV`, because it cannot stay in step with the file from here.
+ - Spawn and exec (X86-M4b): `clone(CLONE_VM|CLONE_VFORK)`/`vfork`, as musl's `posix_spawn` and `system()` use them, run the child in place: its registers are saved, its dup2 (onto 0-2), close and chdir are recorded, and its `execve` becomes one SPAWN-FAST call (nr 1001) in the stub; then the parent goes on with the pid. A plain `execve` replaces the stub with the new program. A real `fork` (X86-M5) copies the memory. `x86jit` (`forkSnapshot`) takes only the used parts of the window plus the 64 KB CPU state. `remote.mjs` forks the stub (nr 57), and the child stub connects again (CHILD). `x86-worker.js` posts the snapshot (transferred) to the page. There `inkwasi-run.js` (`runKid`) starts another x86 Worker from it (`restoreFork`, rax = 0); that Worker's calls go to the child's pid. One program and its forks share a count of live forks, at most 8: past that, `fork` gives `EAGAIN` after waiting up to 200 ms for a place. The page counts a fork out once, at its exit_group or at any other end (its stub killed, or its Worker failed). Each fork is a Worker with its own window: there is no copy-on-write, no signals between machines, and no threads. X86-FORK-POOL: the page keeps one spare x86 Worker with x86jit loaded (`inkwasi-run.js` `x86Worker`/`parkX86`); a fork that ends by itself gives its Worker back as the spare (its decoded code dropped, `resetCaches`), so fork + exit + wait loops start no Worker. A spare holds no window (each run makes its own machine), goes after 30 s unused and on low memory (trim). `window.__uk.inkwasi.fork` sums where the forks' time went.
++- Memory per x86 Worker in WebKit (X86-WEBKIT-MEM, `docs/briefs/X86-WEBKIT-MEM.md`): JavaScriptCore counts the Worker's wasm memory as live heap and let JS garbage grow to about its size (256 MB machine: ~0.3-0.5 GB resident per process; V8 ~30 MB). The interpreter runs `rep stos`/`rep movs` in one typed-array call (no BigInt per element), and an opt-in GC nudge (`X86_GC_NUDGE=50`, off by default until python3 in WebKit is measured, owner 28/12) drops an untouched 32 MB ArrayBuffer every 50 ms so JavaScriptCore collects sooner. Live `x86run` with 20 MB and the nudge on: 565 -> 34 MB per process [container-WebKit 26.6]. Tests: `x86jit/tests/x86run-mem.mjs`, `worker-mem.mjs`, `rep-bulk.mjs`.
+ - Needs SharedArrayBuffer (cross-origin isolated page, the default). Not yet: fork, signals, threads, shared writable file mappings. Test: `x86jit/m3-inkshell.mjs` (CI `x86-m3.yml`).
+ - arm64 glibc programs (STEAMSETUP): Valve's arm64 `steamcmd` runs natively (aarch64), with Ubuntu's arm64 glibc beside musl. `steamsetup` (overlay script) downloads `libc6` 2.39 (pinned sha256), unpacks only `usr/lib/aarch64-linux-gnu` (the `.deb` is read as an ar archive with `tail`/`head`, its `data.tar.zst` through `zstd`) into `/usr/lib/aarch64-linux-gnu` next to Mesa's `dri/`, lists each added file in `.inkshell-libc6` (sha256 first) and links `/lib/ld-linux-aarch64.so.1`; musl never reads these paths. Valve's bootstrapper (pinned sha256) goes into `~/.local/share/steamcmd` (the user's, because steamcmd updates itself there). The `steamcmd` wrapper sets `CPU_MHZ` and `LD_LIBRARY_PATH` and reruns on exit 42 (self-update); it never prints or keeps its arguments. Alpine's `gcompat` cannot run it (`pthread_rwlockattr_setkind_np` missing). Test: `tests/steamsetup.mjs` (page, CI relay, anonymous app 1007); native reference: `tests/steamcmd-arm64/run.sh`.
+ 
+@@ -169,14 +169,14 @@ An x86-64 file run in the shell goes to `qemu-x86_64` (binfmt_misc, `/etc/kw-qem
+ 
+ InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits a WebAssembly module per region once a block has run `HOT` times. Work done (CI numbers from the item rows):
+ 
+-| Item | Result |
+-|---|---|
+-| 46 | fib(32): native 3.74 ms; first run 138 to 140 ms (37x); steady **14.5x** native; fib(42) 6.3 s against 438 ms (14.4x). Warm-up is 62% of the first run (Rust translation, `new Module`, V8 lazy compile). 28 regions held only 32 unique blocks (88% were copies) |
+-| 48 and 52 | Sweep of `HOT` and region size. Default raised from 40 to **500** (region 16 blocks). [CI-WebKit 18.2] python3 x86 second `-c pass`: 1956 to 1124 ms (-43%); fewer and larger modules also cut WebKit's compile time (it is about 4x more expensive than V8) |
+-| 49 | Region without copies: **travado**, a regression of more than 5% (sort +5.5%, python +6.3%) even though python start fell 20% |
+-| 54 | After HOT 500 and x.init 2 ms: page to prompt 290 ms [CI-Chromium 131] and 347 ms [CI-WebKit 18.2] (was 634 and 779) |
+-| 55 | Measuring JIT compile cost in WebKit against Chromium: travado, partial data only |
+-| 59, 60, 63, 66 | calls-faster work and measurements; 66 travado |
++| Item           | Result                                                                                                                                                                                                                                                            |
++| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| 46             | fib(32): native 3.74 ms; first run 138 to 140 ms (37x); steady **14.5x** native; fib(42) 6.3 s against 438 ms (14.4x). Warm-up is 62% of the first run (Rust translation, `new Module`, V8 lazy compile). 28 regions held only 32 unique blocks (88% were copies) |
++| 48 and 52      | Sweep of `HOT` and region size. Default raised from 40 to **500** (region 16 blocks). [CI-WebKit 18.2] python3 x86 second `-c pass`: 1956 to 1124 ms (-43%); fewer and larger modules also cut WebKit's compile time (it is about 4x more expensive than V8)      |
++| 49             | Region without copies: **travado**, a regression of more than 5% (sort +5.5%, python +6.3%) even though python start fell 20%                                                                                                                                     |
++| 54             | After HOT 500 and x.init 2 ms: page to prompt 290 ms [CI-Chromium 131] and 347 ms [CI-WebKit 18.2] (was 634 and 779)                                                                                                                                              |
++| 55             | Measuring JIT compile cost in WebKit against Chromium: travado, partial data only                                                                                                                                                                                 |
++| 59, 60, 63, 66 | calls-faster work and measurements; 66 travado                                                                                                                                                                                                                    |
+ 
+ **Why it is frozen.** The owner froze x86 speed on 26/11 ("Velocidade do motor x86 CONGELADA", `CLAUDE.md`): the gains were small against the cost, and the unkernel replaced the engine as the main one. The x86 engine receives only bug fixes. Dedicated tests: `bench.yml`.
+ 
+@@ -186,27 +186,27 @@ InkSoC had its own JIT: it groups hot x86 basic blocks into "regions" and emits
+ 
+ **Not measured:** the unkernel against real native hardware; any test on a real iPad of the speed numbers (the iPad was used by the owner by hand only); the Hub's own commands against native.
+ 
+-| What | Number | Tag and item |
+-|---|---|---|
+-| InkSoC x86, steady fib(32) against native | **14.5x** slower | CI, item 46 |
+-| InkSoC x86 `cpubench` total against native | 6.2x (Chromium 131), 7.6x (WebKit 18.2) | CI, item 58 |
+-| InkSoC x86 against v86 (same job) | v86 1.7x slower on total (Chromium), 1.3x (WebKit); v86 wins on short calls (cold code) | CI, item 58 |
+-| python3 `-c pass` second run, x86 against WASM, Chromium to WebKit | x86 496 to 1384 ms; WASM 65 to 105 ms | CI, item 47, [CI-Chromium 131] to [CI-WebKit 18.2] |
+-| python3 loop 1M, x86 against WASM, Chromium to WebKit | x86 1747 to 3282 ms; WASM 436 to 365 ms | CI, item 47 |
+-| python3 `-c pass` on the unkernel, WASM catalog, median of 20 | **110 ms** | [CI-Node], M9 |
+-| `b.py` L1+L2 (the "daily commands" script), unkernel against InkSoC | 33.2 against 25.9 s (+28.4%) | [CI-Chromium 140], M12 |
+-| same script | 40.2 against 39.4 s (+2%) | [CI-WebKit], M6 |
+-| busybox `true` start | 1.7 / 1.3 ms (unkernel) against 1.3 / 1.3 ms (x86), first 30 / again | [CI-Chromium], M18 |
+-| WASM program start, old measurement | 42 to 75 ms per start against busybox 1.3 to 2 ms | [CI-Chromium 131], M9 |
+-| pipe of two WASM programs, 10 MB | 5.46 MB/s [CI-Chromium], 6.99 MB/s [CI-WebKit]; busybox pipe 29.4 MB/s [CI-Chromium] | M19, M18 |
+-| reading `/mnt`, sequential 64 MB, in the guest | 409 MB/s | [CI-Node], M4 |
+-| swap disk, 539 MB written out (compressible data, zram-assisted) | 261 MB/s, about 2.6x slower than RAM | [CI-WebKit], S3 |
+-| swap disk (OPFS), incompressible data, zram off, 492 MB program | 164 MB/s swapped (340 MB out); with zram on: 220 MB/s incompressible, 157 MB/s compressible. The 261 MB/s above was zram-assisted | [CI-WebKit], DISK1 |
+-| `/data` file write, batched fsync, 512 MB incompressible | 1004 MB/s write, 1024 MB/s read back: an SDK write-back cache on a CI runner (`/data` was IndexedDB then), not a disk speed | [CI-WebKit], DISK1 |
+-| `/data` in OPFS (WebKit default since DATA-OPFS2), 1 GB written to `~` by `head /dev/urandom` | 18-31 MB/s write, sha256 32-145 MB/s, page memory 0.7-1.0 GB; IndexedDB before: 2-3.5 MB/s and 4.1-5.6 GB | [CI-WebKit], STAB-BIG, DATA-OPFS |
+-| iPad: `memtest 3G`, write / read back, zram 120 MB, swap disk 3379 MB | OK, 221 MB/s / 95 MB/s | [iPad-real], owner 3/12 |
+-| `bench` on an iPad (A16), BusyBox vs the faster installed versions (WASM catalog), 6/12 | grep 32 MB 9650 -> 20 ms (480x), awk loop 3390 -> 60 ms (WASM awk; mawk 210 ms), sort 300k lines 14010 -> 280 ms (50x), gzip 32 MB 11630 -> 1000 ms (12x), wc -l 770 -> 110 ms (7x), sha256 460 -> 180 ms (2.5x); total 40.8 s -> 2.5 s; shell loop 20k steps 810 ms (no WASM shell) | [iPad-real], BENCH-WASM |
+-| 385 MB install estimate | network 3 MB/s [iPad-real] = 128 s + disk 1.7 s at 221 MB/s: about 130 s, the network is the limit | DISK1 |
++| What                                                                                          | Number                                                                                                                                                                                                                                                                               | Tag and item                                       |
++| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
++| InkSoC x86, steady fib(32) against native                                                     | **14.5x** slower                                                                                                                                                                                                                                                                     | CI, item 46                                        |
++| InkSoC x86 `cpubench` total against native                                                    | 6.2x (Chromium 131), 7.6x (WebKit 18.2)                                                                                                                                                                                                                                              | CI, item 58                                        |
++| InkSoC x86 against v86 (same job)                                                             | v86 1.7x slower on total (Chromium), 1.3x (WebKit); v86 wins on short calls (cold code)                                                                                                                                                                                              | CI, item 58                                        |
++| python3 `-c pass` second run, x86 against WASM, Chromium to WebKit                            | x86 496 to 1384 ms; WASM 65 to 105 ms                                                                                                                                                                                                                                                | CI, item 47, [CI-Chromium 131] to [CI-WebKit 18.2] |
++| python3 loop 1M, x86 against WASM, Chromium to WebKit                                         | x86 1747 to 3282 ms; WASM 436 to 365 ms                                                                                                                                                                                                                                              | CI, item 47                                        |
++| python3 `-c pass` on the unkernel, WASM catalog, median of 20                                 | **110 ms**                                                                                                                                                                                                                                                                           | [CI-Node], M9                                      |
++| `b.py` L1+L2 (the "daily commands" script), unkernel against InkSoC                           | 33.2 against 25.9 s (+28.4%)                                                                                                                                                                                                                                                         | [CI-Chromium 140], M12                             |
++| same script                                                                                   | 40.2 against 39.4 s (+2%)                                                                                                                                                                                                                                                            | [CI-WebKit], M6                                    |
++| busybox `true` start                                                                          | 1.7 / 1.3 ms (unkernel) against 1.3 / 1.3 ms (x86), first 30 / again                                                                                                                                                                                                                 | [CI-Chromium], M18                                 |
++| WASM program start, old measurement                                                           | 42 to 75 ms per start against busybox 1.3 to 2 ms                                                                                                                                                                                                                                    | [CI-Chromium 131], M9                              |
++| pipe of two WASM programs, 10 MB                                                              | 5.46 MB/s [CI-Chromium], 6.99 MB/s [CI-WebKit]; busybox pipe 29.4 MB/s [CI-Chromium]                                                                                                                                                                                                 | M19, M18                                           |
++| reading `/mnt`, sequential 64 MB, in the guest                                                | 409 MB/s                                                                                                                                                                                                                                                                             | [CI-Node], M4                                      |
++| swap disk, 539 MB written out (compressible data, zram-assisted)                              | 261 MB/s, about 2.6x slower than RAM                                                                                                                                                                                                                                                 | [CI-WebKit], S3                                    |
++| swap disk (OPFS), incompressible data, zram off, 492 MB program                               | 164 MB/s swapped (340 MB out); with zram on: 220 MB/s incompressible, 157 MB/s compressible. The 261 MB/s above was zram-assisted                                                                                                                                                    | [CI-WebKit], DISK1                                 |
++| `/data` file write, batched fsync, 512 MB incompressible                                      | 1004 MB/s write, 1024 MB/s read back: an SDK write-back cache on a CI runner (`/data` was IndexedDB then), not a disk speed                                                                                                                                                          | [CI-WebKit], DISK1                                 |
++| `/data` in OPFS (WebKit default since DATA-OPFS2), 1 GB written to `~` by `head /dev/urandom` | 18-31 MB/s write, sha256 32-145 MB/s, page memory 0.7-1.0 GB; IndexedDB before: 2-3.5 MB/s and 4.1-5.6 GB                                                                                                                                                                            | [CI-WebKit], STAB-BIG, DATA-OPFS                   |
++| iPad: `memtest 3G`, write / read back, zram 120 MB, swap disk 3379 MB                         | OK, 221 MB/s / 95 MB/s                                                                                                                                                                                                                                                               | [iPad-real], owner 3/12                            |
++| `bench` on an iPad (A16), BusyBox vs the faster installed versions (WASM catalog), 6/12       | grep 32 MB 9650 -> 20 ms (480x), awk loop 3390 -> 60 ms (WASM awk; mawk 210 ms), sort 300k lines 14010 -> 280 ms (50x), gzip 32 MB 11630 -> 1000 ms (12x), wc -l 770 -> 110 ms (7x), sha256 460 -> 180 ms (2.5x); total 40.8 s -> 2.5 s; shell loop 20k steps 810 ms (no WASM shell) | [iPad-real], BENCH-WASM                            |
++| 385 MB install estimate                                                                       | network 3 MB/s [iPad-real] = 128 s + disk 1.7 s at 221 MB/s: about 130 s, the network is the limit                                                                                                                                                                                   | DISK1                                              |
+ 
+ **Honest gaps.**
+ 
+@@ -226,20 +226,20 @@ The owner reports that iOS ends the tab near 1 GB (a page that touches that much
+ 
+ ### 5.2 Findings
+ 
+-| Item | Finding |
+-|---|---|
++| Item            | Finding                                                                                                                                                                                                                                                                                                                                                                                                                   |
++| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+ | **MEM1** (#249) | [CI-WebKit] peak PSS **1370 MB** in one realistic sequence (boot, `apk add python3`, 60 MB `wget`, `apk add --native nodejs`, `memtest 512M`): JS heap and other anonymous memory 736 MB (54%), guest WebAssembly memory 360 MB (26%), files 143, net and UI 100, code 30. WebKit's garbage collector (GC) ran fully once near **750 MB** anonymous memory (743 down to 391). Network garbage 3.2 bytes per byte received |
+-| **M10** (#156) | PSS by part at `?mem=384`: blank page 274 MB; after boot 487 MB; after `apk add --native python3` 843 MB (the biggest step, +356); `?mem` 192 instead of 384 saves only 10 to 16 MB [CI-WebKit] |
+-| **M11, M11c** | The step is not the JIT (`?ukjit=0`: +307 against +334), not IndexedDB, not `?mem`; it is **garbage from every byte that enters the guest** through the SDK host channels (about 2 to 3 bytes left per byte). Copying the file from a mirror into the guest made it worse (+80 MB). Forced GC nudge in the page: no gain |
+-| **M16** | WebKit keeps about 1 byte of PSS per byte allocated in short-lived typed arrays until a rare full GC; the channels allocate 2 to 4 buffers per byte (Wisp TCP 3.74 B/B) |
+-| **M11d** (#176) | Keep big `.wasm` out of the guest: peak PSS 949 to 642 MB (-307 MB) |
+-| **M17** | Zero-copy receive in the SDK: only -20 MB; travado |
+-| **F1** | Fewer JS copies in the Wisp path: garbage 3.4 to 1.8 bytes per byte, and the whole-sequence peak did **not** fall (1098-1118 to 1153-1169 MB) because WebKit's natural GC near 750 MB anonymous sets the ceiling. travado |
+-| **F2 and F2b** | Forced GC bursts by received volume: F2's hook never fired (socket is in the Worker); F2b bursts fired but the peak got **worse** (off 1100-1114, burst 1279-1291 MB). descartado |
+-| **F3** (#267) | The swap-disk write path leaves almost no garbage: **0.05 MB of anonymous memory per MB swapped** (about 680 MB swapped). The 20x lower figure than MEM1's estimate; no fix needed |
+-| **F4** (#264) | Guest RAM default in WebKit **256 MB** (was 384): s3 test on 256 gave page **peak PSS 815 MB** (at 384 on the same day: 946 to 1009), a program sized to the quota ran with rc 0 |
+-| **S3** | Idle base 816 MB; `memtest` of 820 MB on 384 MB RAM rc 0, 539 MB out at 261 MB/s, peak PSS 937 MB; about **+65 MB PSS per GB swapped** |
+-| **D2** | `dl` adds web PSS +158 to +290 MB per 34 MB download with range pieces: retained JS garbage of the fetch and bridge copies |
++| **M10** (#156)  | PSS by part at `?mem=384`: blank page 274 MB; after boot 487 MB; after `apk add --native python3` 843 MB (the biggest step, +356); `?mem` 192 instead of 384 saves only 10 to 16 MB [CI-WebKit]                                                                                                                                                                                                                           |
++| **M11, M11c**   | The step is not the JIT (`?ukjit=0`: +307 against +334), not IndexedDB, not `?mem`; it is **garbage from every byte that enters the guest** through the SDK host channels (about 2 to 3 bytes left per byte). Copying the file from a mirror into the guest made it worse (+80 MB). Forced GC nudge in the page: no gain                                                                                                  |
++| **M16**         | WebKit keeps about 1 byte of PSS per byte allocated in short-lived typed arrays until a rare full GC; the channels allocate 2 to 4 buffers per byte (Wisp TCP 3.74 B/B)                                                                                                                                                                                                                                                   |
++| **M11d** (#176) | Keep big `.wasm` out of the guest: peak PSS 949 to 642 MB (-307 MB)                                                                                                                                                                                                                                                                                                                                                       |
++| **M17**         | Zero-copy receive in the SDK: only -20 MB; travado                                                                                                                                                                                                                                                                                                                                                                        |
++| **F1**          | Fewer JS copies in the Wisp path: garbage 3.4 to 1.8 bytes per byte, and the whole-sequence peak did **not** fall (1098-1118 to 1153-1169 MB) because WebKit's natural GC near 750 MB anonymous sets the ceiling. travado                                                                                                                                                                                                 |
++| **F2 and F2b**  | Forced GC bursts by received volume: F2's hook never fired (socket is in the Worker); F2b bursts fired but the peak got **worse** (off 1100-1114, burst 1279-1291 MB). descartado                                                                                                                                                                                                                                         |
++| **F3** (#267)   | The swap-disk write path leaves almost no garbage: **0.05 MB of anonymous memory per MB swapped** (about 680 MB swapped). The 20x lower figure than MEM1's estimate; no fix needed                                                                                                                                                                                                                                        |
++| **F4** (#264)   | Guest RAM default in WebKit **256 MB** (was 384): s3 test on 256 gave page **peak PSS 815 MB** (at 384 on the same day: 946 to 1009), a program sized to the quota ran with rc 0                                                                                                                                                                                                                                          |
++| **S3**          | Idle base 816 MB; `memtest` of 820 MB on 384 MB RAM rc 0, 539 MB out at 261 MB/s, peak PSS 937 MB; about **+65 MB PSS per GB swapped**                                                                                                                                                                                                                                                                                    |
++| **D2**          | `dl` adds web PSS +158 to +290 MB per 34 MB download with range pieces: retained JS garbage of the fetch and bridge copies                                                                                                                                                                                                                                                                                                |
+ 
+ Measurement lesson: **less garbage does not lower the peak** when WebKit's GC fires near 750 MB anyway. The levers that worked: keep bytes out of the guest (M11d), fewer guest and swap pages in RAM (F4, zram, disk swap).
+ 
+@@ -288,19 +288,19 @@ Measured examples against the budget: s3 test on 256 MB RAM peak 815 MB; same on
+ 
+ ## 6. Storage and persistence
+ 
+-| Place | What | How it is kept |
+-|---|---|---|
+-| `/data` | the user's home and installed programs | the SDK data disk, with a lock (one tab owns it; a second tab gets an in-memory copy). WebKit: OPFS (`kwdisk/kwdata-v1`, written by the kernel Worker, no page copy of written blocks; DATA-OPFS/DATA-OPFS2); other browsers: IndexedDB. A saved IndexedDB disk is moved to OPFS at the first start (the SDK's `migrateDataDisk`, 4 MiB batches, quota checked first; the IndexedDB blocks are removed after a good boot). The disk size is a Settings slider |
+-| OPFS swap disk | swap pages only | private browser storage, deleted at boot and on `pagehide` (S4) |
+-| `/mnt/NAME` | a folder of the device | read in 1 MB pieces with `File.slice`, one LRU cache of at most 16 MB, read-ahead of 4 pieces; never the whole file in RAM |
+-| `/mnt/browser` | writable, a **copy** in OPFS | exists only if a write probe passes; otherwise it is empty and read-only and the message says to use Export/Import (M14b) |
+-| Export / Import | a file or folder (as `.tar`) to and from the device | reuse the Files panel and the sliced upload |
++| Place           | What                                                | How it is kept                                                                                                                                                                                                                                                                                                                                                                                                                                                |
++| --------------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
++| `/data`         | the user's home and installed programs              | the SDK data disk, with a lock (one tab owns it; a second tab gets an in-memory copy). WebKit: OPFS (`kwdisk/kwdata-v1`, written by the kernel Worker, no page copy of written blocks; DATA-OPFS/DATA-OPFS2); other browsers: IndexedDB. A saved IndexedDB disk is moved to OPFS at the first start (the SDK's `migrateDataDisk`, 4 MiB batches, quota checked first; the IndexedDB blocks are removed after a good boot). The disk size is a Settings slider |
++| OPFS swap disk  | swap pages only                                     | private browser storage, deleted at boot and on `pagehide` (S4)                                                                                                                                                                                                                                                                                                                                                                                               |
++| `/mnt/NAME`     | a folder of the device                              | read in 1 MB pieces with `File.slice`, one LRU cache of at most 16 MB, read-ahead of 4 pieces; never the whole file in RAM                                                                                                                                                                                                                                                                                                                                    |
++| `/mnt/browser`  | writable, a **copy** in OPFS                        | exists only if a write probe passes; otherwise it is empty and read-only and the message says to use Export/Import (M14b)                                                                                                                                                                                                                                                                                                                                     |
++| Export / Import | a file or folder (as `.tar`) to and from the device | reuse the Files panel and the sliced upload                                                                                                                                                                                                                                                                                                                                                                                                                   |
+ 
+ **The browser's quota decides the real room.** The disk says 4 GB, but the browser may let the site keep less (CI WebKit: about 1 GB in all, 362 MB left for `/data`). Past it, a write failed with `QuotaExceededError` and ext4 remounted `/data` read-only (STAB-BIG). Now the page sends the room (quota - usage - the swap disk - a margin) to the guest, and `inksoc-uk-setup` holds the rest in a `fallocate` reserve file (`/data/.inksoc-reserve`, no data written, costs nothing in the browser): a big write ends with `No space left on device` and `/data` stays writable. `cat /run/inksoc-room` shows the room. Measured [CI-WebKit]: 1 GB in `~` on OPFS = page memory 0.7-1.0 GB (IndexedDB: 4.1-5.6 GB), write 18-31 MB/s (IndexedDB 2-3.5), 4-14 MB/s near the room; a 16 MB disk moved in under a second.
+ 
+ **Why Safari cannot write back.** WebKit has no `showDirectoryPicker`, gives no writable handle for a chosen folder, and OPFS is private. A read-write bridge is **impossible** in plain Safari (B1, `docs/MNT-BRIDGE.md`). So on WebKit the mount is a lazy read-only view; changes are written into an overlay and a banner lists them; **Save changes** hands them over through the Share sheet or a download. Desktop Chromium and the XeOS host (which adds its own picker) get the real folder: dirty 64 KB extents are written back. Measured [CI-Node]: a 4.5 GiB virtual file read by `dd` and `sha256sum` without loading it, only about 6 MB read from the host per `dd` call (M4).
+ 
+-**What survives.** Closing or reloading the tab keeps files in `/data`, installed packages and settings. A killed tab (for example by low memory) loses the **running session**: programs, shell, anything in RAM. Safari may erase all site data after about 7 days unused: Export often. **Reminder (C2):** when the page is not a Home Screen app (`navigator.standalone` and `display-mode: standalone` both false), not inside the Hub (`?inkos=1`), the home folder has a non-hidden file and the last Export (a time kept in `localStorage`) is older than 3 days or missing, a small non-blocking banner offers *Export now* or *Later* (snooze 3 days). Settings > Memory shows `navigator.storage.persisted()` ("Storage kept: yes/no").
++**What survives.** Closing or reloading the tab keeps files in `/data`, installed packages and settings. A killed tab (for example by low memory) loses the **running session**: programs, shell, anything in RAM. Safari may erase all site data after about 7 days unused: Export often. **Reminder (C2):** when the page is not a Home Screen app (`navigator.standalone` and `display-mode: standalone` both false), not inside the Hub (`?inkos=1`), the home folder has a non-hidden file and the last Export (a time kept in `localStorage`) is older than 3 days or missing, a small non-blocking banner offers _Export now_ or _Later_ (snooze 3 days). Settings > Memory shows `navigator.storage.persisted()` ("Storage kept: yes/no").
+ 
+ **How the user uses it.** Open the menu: Files to upload and download; Mount to pick a folder (`/mnt`); Export to keep a backup; Settings > Memory for swap and RAM; `memtest 3G` in the terminal to prove a device handles big memory.
+ 
+@@ -326,17 +326,17 @@ A browser page cannot open a raw TCP or UDP socket. It has `fetch` and WebSocket
+ 
+ ### 7.3 Measured speed
+ 
+-| Path | Number | Item |
+-|---|---|---|
+-| Raw Wisp client, 1 stream, 24 MB http file, from the runner | mercurywork 0.48, anura 33, curl direct 377 MB/s [CI-WebKit runner] | N3 round 1 |
+-| Own relay (R1), 24.4 MB http file | raw Wisp client 17.4 MB/s, **guest `wget` 16.8 MB/s** [CI-WebKit 27.2]; anura guest 36, raw 109 (N3 round 2) | R1, N3 |
+-| Own relay after R2/R3 (live, 2 CI runs, R2b), 24.4 MB | raw 14.50 (3 reps) and 10.38 MB/s (5 reps, 2.9 to 12.5), guest `wget` 13.75 and 12.07 MB/s [CI-WebKit 27.2]: lower than R1 (regression likely, cause not proven) | R2b |
+-| **Real iPad** (Safari, home Wi-Fi, 3/12, live R3 relay): `apk add --native python3` 7.1 MB in 2.5 s, `apk fix python3` 8.3 MB in 2.5 s, `apk add htop` 434 KB in 1.0 s | **2.8, 3.2 and 0.4 MB/s** (the last is latency-bound) [iPad-real]; about 4 to 5x below CI; cause (Wi-Fi/ISP versus relay distance) unknown | R2b |
+-| Page JavaScript WebSocket alone | 237 MB/s (local relay), 199 MB/s (public) [CI-WebKit] | N1 |
+-| Guest `wget` through a local relay | 53 (cold) to 105 (warm) MB/s [CI-WebKit] | N1 |
+-| Guest `wget` through the public relay | **0.57 to 1.24 MB/s** [CI-WebKit]; page idle 99.6 to 99.8% | N1, N1b, N2 |
+-| Public relay on a dev machine, **per WebSocket** | 0.46 MB/s with 1 or 4 streams alike; 4 sockets together 1.86 MB/s; another candidate (anura) 1.5 MB/s | N2, [dev machine] |
+-| Gaps between messages | one message of about 62 KB every 131 ms, regular; the guest's TCP window never zero (0 of 977 packets) | N1b |
++| Path                                                                                                                                                                   | Number                                                                                                                                                           | Item              |
++| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------- |
++| Raw Wisp client, 1 stream, 24 MB http file, from the runner                                                                                                            | mercurywork 0.48, anura 33, curl direct 377 MB/s [CI-WebKit runner]                                                                                              | N3 round 1        |
++| Own relay (R1), 24.4 MB http file                                                                                                                                      | raw Wisp client 17.4 MB/s, **guest `wget` 16.8 MB/s** [CI-WebKit 27.2]; anura guest 36, raw 109 (N3 round 2)                                                     | R1, N3            |
++| Own relay after R2/R3 (live, 2 CI runs, R2b), 24.4 MB                                                                                                                  | raw 14.50 (3 reps) and 10.38 MB/s (5 reps, 2.9 to 12.5), guest `wget` 13.75 and 12.07 MB/s [CI-WebKit 27.2]: lower than R1 (regression likely, cause not proven) | R2b               |
++| **Real iPad** (Safari, home Wi-Fi, 3/12, live R3 relay): `apk add --native python3` 7.1 MB in 2.5 s, `apk fix python3` 8.3 MB in 2.5 s, `apk add htop` 434 KB in 1.0 s | **2.8, 3.2 and 0.4 MB/s** (the last is latency-bound) [iPad-real]; about 4 to 5x below CI; cause (Wi-Fi/ISP versus relay distance) unknown                       | R2b               |
++| Page JavaScript WebSocket alone                                                                                                                                        | 237 MB/s (local relay), 199 MB/s (public) [CI-WebKit]                                                                                                            | N1                |
++| Guest `wget` through a local relay                                                                                                                                     | 53 (cold) to 105 (warm) MB/s [CI-WebKit]                                                                                                                         | N1                |
++| Guest `wget` through the public relay                                                                                                                                  | **0.57 to 1.24 MB/s** [CI-WebKit]; page idle 99.6 to 99.8%                                                                                                       | N1, N1b, N2       |
++| Public relay on a dev machine, **per WebSocket**                                                                                                                       | 0.46 MB/s with 1 or 4 streams alike; 4 sockets together 1.86 MB/s; another candidate (anura) 1.5 MB/s                                                            | N2, [dev machine] |
++| Gaps between messages                                                                                                                                                  | one message of about 62 KB every 131 ms, regular; the guest's TCP window never zero (0 of 977 packets)                                                           | N1b               |
+ 
+ Reading: the slowness is on the relay side (pacing per WebSocket), medium confidence (N1b's control run failed). It is not the page, not the SDK copies, not the disk (41 MB/s `dd`, N1b).
+ 
+@@ -396,13 +396,13 @@ sequenceDiagram
+ 
+ ### 8.2 Licenses
+ 
+-| Part | License |
+-|---|---|
+-| InkShell's own code: page, bridge, catalog tooling, scripts | MIT |
+-| unkernel SDK | MIT |
+-| unkernel kernel (`unkernel.wasm`) | GPL-2.0, a separate piece; source: the pithings/unkernel repository at the version used |
+-| Catalog programs | each their own (GPL, LGPL, BSD, Apache and others); GPL programs are separate `.wasm` files downloaded on demand, with source and patches published |
+-| Alpine Linux, busybox | per package; busybox GPL-2.0 |
++| Part                                                        | License                                                                                                                                             |
++| ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
++| InkShell's own code: page, bridge, catalog tooling, scripts | MIT                                                                                                                                                 |
++| unkernel SDK                                                | MIT                                                                                                                                                 |
++| unkernel kernel (`unkernel.wasm`)                           | GPL-2.0, a separate piece; source: the pithings/unkernel repository at the version used                                                             |
++| Catalog programs                                            | each their own (GPL, LGPL, BSD, Apache and others); GPL programs are separate `.wasm` files downloaded on demand, with source and patches published |
++| Alpine Linux, busybox                                       | per package; busybox GPL-2.0                                                                                                                        |
+ 
+ Rule of the project (`CLAUDE.md`): GPL code never enters the page, the worker or the bridge. The owner authorized the GPL-2.0 kernel as the engine on 29/11. Full inventory: [THIRD_PARTY_LICENSES.md](../THIRD_PARTY_LICENSES.md).
+ 
+diff --git a/docs/briefs/X86-WEBKIT-MEM.md b/docs/briefs/X86-WEBKIT-MEM.md
+new file mode 100644
+index 00000000..7d6f0170
+--- /dev/null
++++ b/docs/briefs/X86-WEBKIT-MEM.md
+@@ -0,0 +1,117 @@
++# X86-WEBKIT-MEM: why one x86run process cost ~0.6 GB in WebKit, and the fix
++
++Finding that opened the item (X86-WINE-PAGE step 4, PR #1062): in [container-WebKit 26.6] each live x86run process
++(flat mode, a small program holding 20 MB) added ~591 MB to the browser's RSS, ~1,100 MB in `X86_MEM=wine` mode, while
++[container-Chromium] added ~34 MB. A bare 4 GB wasm memory with 20 MB touched cost only ~20-40 MB in the same WebKit.
++Safari's tab limit on iPhone/iPad is about 2 GB, so this matters for every x86 program there.
++
++## Cause (measured)
++
++**JavaScriptCore counts a Worker's wasm memory as live heap and lets JS garbage grow to about that size before it
++collects; that garbage stays resident.** x86jit makes garbage (BigInts) in its interpreter, compiler and dispatcher,
++and each x86run Worker owns a 256 MB machine (4 GB in Wine mode), so each Worker kept ~256-530 MB of garbage.
++
++Tools: `x86jit/tests/worker-mem.mjs` (K Workers in one cross-origin isolated page, each building one scenario of
++`worker-mem-w.mjs`, browser RSS/PSS per process kind from /proc) and `x86jit/tests/x86run-mem.mjs` (the real page:
++K live `x86run memhold-x86 20 600`, program `x86jit/tests/memhold-x86.c`). All RSS below = whole browser tree, MB
++added per Worker or process, lower = better; network/GPU processes moved by 0-1 MB in every row (all in the web process).
++
++Worker probe, [container-WebKit 26.6] (Chromium for contrast where measured; taken on main b103b0ce, before #1048-#1051
++were merged; the before/after numbers further down are on main 5316f835):
++
++| scenario (one Worker holds...)                                                 | WebKit                   | Chromium 159 |
++| ------------------------------------------------------------------------------ | ------------------------ | ------------ |
++| nothing                                                                        | 2.4                      | 3.4          |
++| x86jit imported                                                                | 6.1                      | 4.7          |
++| + its machine (256 MB memory, untouched)                                       | 7.1                      | -            |
++| + 20 MB of the window touched                                                  | 27                       | 27           |
++| bare 256 MB wasm memory, 20 MB touched (non-shared or shared)                  | 22.5 / 22.4              | 23.6         |
++| 200 tiny modules + instances on an imported memory / each with its own memory  | 26.8 / 26.7              | 26.8         |
++| 1,000 copies of one region: Modules only / Instances of one Module only        | +8 / +5 over the machine | -            |
++| 1,000 regions through `compileRegion` (JS compiler + Module + Instance)        | +209 over the machine    | +11          |
++| 10 M 64-bit BigInt ops, no buffer in the Worker                                | 10                       | 9            |
++| the same with a 256 MB wasm memory alive (or a 256 MB ArrayBuffer, or shared)  | **273**                  | -            |
++| the same with a 64 MB wasm memory                                              | 74                       | -            |
++| the same, 40 M ops (256 MB memory)                                             | 272 (capped)             | -            |
++| the same, memory made by the page and posted (shared)                          | 536                      | -            |
++| `memhold-x86 20` run (main before the fix: musl memset/memcpy = rep stos/movs) | **433**                  | -            |
++
++So: modules, instances, tables and memory reservations are cheap in both engines; what costs is JS garbage, and in
++JSC the garbage allowed scales with the wasm memory alive in the same Worker (none without it, ~1x the memory with
++it). That also explains the Wine-mode number (4 GB memory: ~1.1 GB per process). Not from the GPU or network
++process. JSC options (BBQ/OMG tiers) are not settable from a page and were not needed to explain the numbers.
++
++## Fix (two parts, the program's results unchanged)
++
++1. **Bulk rep stos / rep movs** (`cpu/interp.mjs` `repBulk`): musl's memset/memcpy are `rep stosq`/`rep movsq`,
++   which the interpreter ran as one BigInt step per element (~5 BigInts each: a 20 MB memset made ~400 MB of
++   garbage). Now one `fill`/`copyWithin` per instruction. Same results as the loop: forward only (std is not
++   decoded), rcx/rsi/rdi/icount as after the last element; falls back to the loop when a range leaves the window (the
++   loop faults at the same element) or when movs overlaps forward (dst inside (src, src+n): the loop repeats a
++   pattern). Proof: `tests/rep-bulk.mjs` (5,000 random cases, every width, rep/repne, counts 0..5000 and huge,
++   overlap both ways, window end: registers, rip, icount, error and bytes equal to the loop; two deliberate bugs were
++   caught) and 13 new native-checked cases in `tests/gen-insn.mjs` (overlapping movs, longer stos):
++   `run-insn` native = interpreter = JIT. No compiled code changes: the region compiler is untouched, and `tests/region-hash.mjs run-node.mjs 7zzs i`
++   gives the same 42 modules, 422,071 bytes, sha256 57353a01... before and after. NOREPBULK=1 in Node turns it off.
++2. **GC nudge under JavaScriptCore** (`core.mjs` `gcNudge`): every 50 ms of the driver loop (checked each 1,024
++   iterations) an untouched 32 MB ArrayBuffer is allocated and dropped. It counts toward JSC's allocation budget, so
++   JSC collects long before the garbage reaches the memory's size; untouched, it costs no resident memory. **Off by
++   default** (owner 28/12: an optimization not yet measured on every program stays off; python3 in WebKit is not
++   measured yet, so the default is reconsidered after that measure). V8 does not need it and paid for it (below).
++   `X86_GC_NUDGE=50` in an x86run program's environment turns it on, `NUDGE=50` for run-node.
++
++Not done (not needed by the numbers, or no gain measured): fewer/larger modules, a shared table, reusing instances,
++shared or differently declared memory (shared memory gave the same 273 MB; a page-made memory doubled it).
++
++## After (measured)
++
++Real page, `x86run memhold-x86 20 600` x6 live, `?mem=3072` (MB per process, lower = better):
++
++| browser                  | before (main 5316f835) | after                 |
++| ------------------------ | ---------------------- | --------------------- |
++| [container-WebKit 26.6]  | 565 (946 -> 4,338)     | **34** (963 -> 1,167) |
++| [container-Chromium 159] | 31                     | 30                    |
++
++7-Zip `7zzs b 1 -mmt1 -md18` in one probe Worker (`worker-mem.mjs jit`, PROG=7zzs): RSS the Worker adds after the run
++(lower = better) and 7-Zip's total rating (MIPS, higher = better), 5 paired rounds, before/after alternating, final code.
++The container is shared with other jobs, so single ratings swing by +-10%; compare the means.
++
++| browser                  | RSS before -> after, MB    | rating before (mean) | rating after (mean)                      |
++| ------------------------ | -------------------------- | -------------------- | ---------------------------------------- |
++| [container-WebKit 26.6]  | 346-353 -> **107-191**     | 1,797                | 1,792 (-0.3%)                            |
++| [container-Chromium 159] | 52-95 -> 52-96 (nudge off) | 1,553                | 1,483 (pairs -134, -119, -141, +22, +22) |
++
++Chromium has the nudge off, so only `repBulk` differs there. The pairs always ran "before" first; 4 more pairs ran
++"before" first again (-190, -208, -59, -48) and then 4 with "after" first (+115, +224, +354, -114): the first run of a
++pair is favoured, so the per-pair sign is mostly order. Over the 17 Chromium pairs there is no regression beyond that.
++Node (V8, `run-node 7zzs b 1 -mmt1 -md18`, 4 rounds, main bfac26d1 / this branch with NOREPBULK=1 / this branch):
++mean rating 1,552 / 1,622 / 1,650 (higher = better). CI, X86-M3 at this PR's first head f024e683 against main bfac26d1
++(one run each, different runners): x86run rating [CI-WebKit] 2,193 -> 2,974, [CI-Chromium] 2,079 -> 1,894; main's own
++runs swing more than that (1,362-2,079 on Chromium at 5316f835 and bfac26d1).
++Choosing the period (WebKit, same code, 6 paired rounds: nudge off / 20 ms / 50 ms): RSS 348 / 96-165 / 104-113 MB,
++rating mean 1,781 / 1,730 / 1,789. 50 ms keeps the memory gain with no measured cost; 20 ms looked ~3% slower.
++Before the JSC-only default, the nudge was on everywhere: Chromium rating -6% and RSS +38 MB, which is why V8 has it off.
++
++python3 start (`run-node /usr/bin/python3 -c 'print(1)'`, [Node 22] = V8, nudge off, 10 paired rounds, lower = better):
++median 3,960 ms before, 3,906 ms after (pair median -32 ms): no change beyond noise. WebKit python3 was not measured
++(it needs the x86 sysroot's files; the probe Worker has none).
++
++## Device check (owner, later; not run)
++
++In InkShell's terminal on the iPad/iPhone (Safari), after this is on the page:
++
++```
++wget -qO /tmp/mh https://inkterminal.github.io/InkShell/x86jit/tests/bin/memhold-x86 && chmod +x /tmp/mh && for i in 1 2 3 4 5 6 7 8 9 10 11 12; do X86_GC_NUDGE=50 x86run /tmp/mh 20 600 > /tmp/mh$i.txt 2>&1 & sleep 4; done; sleep 5; echo READY=$(cat /tmp/mh*.txt | grep -c ready)
++```
++
++`READY=12` with the tab alive = 12 x86 processes fit (before the fix that was ~7 GB in container WebKit). Repeat without
++`X86_GC_NUDGE=50` (the default, off) to see the nudge's share. Safari gives a page no memory number, so the count is the
++measure. `pkill -f /tmp/mh` ends them.
++
++## Left
++
++- The JS garbage itself: the interpreter and the region compiler still make BigInts (1,000 compiles ~ 200 MB of
++  garbage); the nudge bounds what stays, a garbage-free hot path would remove the cause (bigger change).
++- Wine mode (`X86_MEM=wine`, PR #1062, not on main) gets both parts through `core.mjs`/`interp.mjs` once merged; its
++  per-process number was not re-measured here.
++- iOS Safari is not measured (no device run); WPE's JSC is the same engine, not the same memory limits.
+diff --git a/index.html b/index.html
+index 57f65d1d..2d60708c 100644
+--- a/index.html
++++ b/index.html
+@@ -435,7 +435,7 @@
+ <script src="app/store.js?v=2"></script>
+ <script src="app/mounts.js?v=3"></script>
+ <script src="app/mount-changes.js?v=3"></script>
+-<script src="app.js?v=587"></script>
++<script src="app.js?v=588"></script>
+ <script src="monitor.js?v=17"></script>
+ </body>
+ </html>
+diff --git a/inkwasi-program.js b/inkwasi-program.js
+index 4a58bb88..c1a5a7e5 100644
+--- a/inkwasi-program.js
++++ b/inkwasi-program.js
+@@ -1,6 +1,6 @@
+ // A running program of inkwasi.js: its Linux processes, its calls, its Worker and how it ends.
+ import { profEnd, profOfWorker } from './inkwasi-prof.js?v=1';
+-import { reusable, runKid, runShared } from './inkwasi-run.js?v=36';
++import { reusable, runKid, runShared } from './inkwasi-run.js?v=37';
+ import { runViaServiceWorker } from './inkwasi-sw.js?v=6';
+ 
+ /** A program: its main process and the forks it drives. */
+diff --git a/inkwasi-run.js b/inkwasi-run.js
+index 15969ce3..0c89a89b 100644
+--- a/inkwasi-run.js
++++ b/inkwasi-run.js
+@@ -6,7 +6,7 @@ const HDR = 128;
+ export const isNode =
+   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof window === 'undefined';
+ 
+-const X86_WORKER_URL = new URL('./x86-worker.js?v=31', import.meta.url); // X86-M3
++const X86_WORKER_URL = new URL('./x86-worker.js?v=32', import.meta.url); // X86-M3
+ let nodeWorker = null; // node:worker_threads' Worker, loaded once
+ 
+ /** WASM-MANY: a Worker ends after this many programs. The memory of an ended program (8 MB for a small one) stays with its Worker until that
+diff --git a/inkwasi.js b/inkwasi.js
+index 5502b413..fd456d8a 100644
+--- a/inkwasi.js
++++ b/inkwasi.js
+@@ -19,8 +19,8 @@ import { runBusybox } from './inkwasi-busybox.js?v=3';
+ import { Link, Reader } from './inkwasi-link.js?v=2';
+ import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=7';
+ import { profStart } from './inkwasi-prof.js?v=1';
+-import { Program } from './inkwasi-program.js?v=39';
+-import { dropX86Spare, isNode } from './inkwasi-run.js?v=36';
++import { Program } from './inkwasi-program.js?v=40';
++import { dropX86Spare, isNode } from './inkwasi-run.js?v=37';
+ import { listenServiceWorker } from './inkwasi-sw.js?v=6';
+ 
+ export const INKWASI_PORT = 1031;
+diff --git a/uk-programs.js b/uk-programs.js
+index 1bdedae7..2a852379 100644
+--- a/uk-programs.js
++++ b/uk-programs.js
+@@ -6,7 +6,7 @@ const OVERLAY = new URL('overlay.tar?v=216', location.href).href;
+ const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
+ 
+ /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
+-const loadBridge = () => import('./inkwasi.js?v=106');
++const loadBridge = () => import('./inkwasi.js?v=107');
+ 
+ /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
+ async function mirrorList() {
+diff --git a/unkernel.js b/unkernel.js
+index 20edd929..c5a6edbe 100644
+--- a/unkernel.js
++++ b/unkernel.js
+@@ -34,7 +34,7 @@ import { mountFolder, fileJob } from './uk-files.js?v=12';
+ import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=17';
+ import { findDistro, bootKernel } from './uk-kernel.js?v=18';
+ import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=10';
+-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=65';
++import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=66';
+ import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
+ import { dropOldSession } from './uk-session.js?v=11';
+ 
+diff --git a/x86-worker.js b/x86-worker.js
+index 8c173dd1..8845cdb4 100644
+--- a/x86-worker.js
++++ b/x86-worker.js
+@@ -7,8 +7,8 @@
+ // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
+ // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
+ // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
+-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=29';
+-import { remoteBackend } from './x86jit/remote.mjs?v=25';
++import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches } from './x86jit/core.mjs?v=31';
++import { remoteBackend } from './x86jit/remote.mjs?v=26';
+ 
+ const node =
+   typeof process !== 'undefined' && !!(process.versions && process.versions.node) && typeof self === 'undefined';
+@@ -188,7 +188,9 @@ onMsg((m) => {
+     loadElf(mach, m.bytes, args.length ? args : [path], envs, interp);
+     mach.remote = remote;
+     mach.mmapFile = remote.mmapFile;
+-    run(mach, { mode: 'jit', tlb: false });
++    // X86-WEBKIT-MEM: X86_GC_NUDGE=ms in the program's environment sets the GC nudge period (off by default; 50 measured; x86jit/core.mjs)
++    const nudge = envs.find((e) => e.startsWith('X86_GC_NUDGE='));
++    run(mach, { mode: 'jit', tlb: false, ...(nudge ? { nudgeMs: +nudge.slice(13) || 0 } : {}) });
+     code = mach.exited ?? 134;
+   } catch (e) {
+     say('x86run: ' + ((e && e.message) || e));
+diff --git a/x86jit/bench.mjs b/x86jit/bench.mjs
+index f25fabd4..e43e13e3 100644
+--- a/x86jit/bench.mjs
++++ b/x86jit/bench.mjs
+@@ -1,7 +1,7 @@
+ // M1 bench, shared by Node (bench-node.mjs) and the browser page (page.html).
+ // For each test: interpreter on N=1e7, JIT flat and JIT TLB on N=1e7 and N=1e9.
+ // Guest instruction counts come from the interpreter (exact on 1e3 and 1e7, linear for 1e9).
+-import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs?v=29';
++import { makeMachine, loadElf, run, regsOf, resetCaches } from './core.mjs?v=31';
+ export const TESTS = ['sum_reg', 'sum_mem', 'sum_call'];
+ const MASK = 0x8d5; // CF PF AF ZF SF OF
+ 
+diff --git a/x86jit/core.mjs b/x86jit/core.mjs
+index db1da0a7..ec7db320 100644
+--- a/x86jit/core.mjs
++++ b/x86jit/core.mjs
+@@ -5,23 +5,23 @@
+ 
+ import { RNAMES } from './cpu/consts.mjs?v=3';
+ import { rflags } from './cpu/flags.mjs?v=3';
+-import { getIns, interpBlock } from './cpu/interp.mjs?v=17';
++import { getIns, interpBlock } from './cpu/interp.mjs?v=18';
+ import { jitable, setM1Only } from './jit/ops.mjs?v=4';
+-import { compileRegion, setCountJit } from './jit/region.mjs?v=19';
++import { compileRegion, setCountJit } from './jit/region.mjs?v=20';
+ import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
+-import { doSyscall, sayErr } from './os/syscalls.mjs?v=17';
+-import { preempt } from './os/threads.mjs?v=16';
++import { doSyscall, sayErr } from './os/syscalls.mjs?v=18';
++import { preempt } from './os/threads.mjs?v=17';
+ export { exportFiles } from './os/files.mjs?v=5';
+ export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=4';
+ export { BASE } from './cpu/consts.mjs?v=3';
+ export { makeMachine } from './cpu/machine.mjs?v=3';
+-export { loadElf, elfInterp } from './cpu/elf.mjs?v=17';
++export { loadElf, elfInterp } from './cpu/elf.mjs?v=18';
+ export { decode } from './cpu/decode.mjs?v=9';
+-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=17';
+-export { doSyscall } from './os/syscalls.mjs?v=17';
++export { resetCaches, interpBlock, setRepBulk } from './cpu/interp.mjs?v=18';
++export { doSyscall } from './os/syscalls.mjs?v=18';
+ export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
+ export { setM1Only, jitable } from './jit/ops.mjs?v=4';
+-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=19';
++export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=20';
+ 
+ // ---------------------------------------------------------------- driver
+ // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
+@@ -38,6 +38,35 @@ export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from
+ //   128 KB   964 MB     ~650 MB   ~930         ~1800
+ // 192 KB keeps most of the memory gain for ~5% of 7-Zip compression. Plain regions (MAXB blocks) stay under ~115 KB.
+ export const MERGE_BYTES = 192 << 10;
++// X86-WEBKIT-MEM: JavaScriptCore counts a Worker's wasm memory as live heap and lets garbage grow to about that size
++// before it collects (and keeps that memory resident after). One 256 MB machine left 270 MB of BigInt garbage in a
++// container WebKit Worker (V8: ~10 MB). Allocating and dropping an untouched ArrayBuffer of nudgeMb every nudgeMs
++// counts toward JSC's allocation budget, so it collects sooner; untouched, it costs no resident memory. No effect on
++// the program's results. Off by default (owner 28/12: an optimization not yet measured on every program stays off; python3
++// in WebKit is not measured yet). Useful only under JavaScriptCore: V8 needs no nudge and paid for it (container
++// Chromium 7-Zip rating -6%, RSS +38 MB). A number turns it on (run-node NUDGE=ms, x86run X86_GC_NUDGE=ms, 50 measured).
++const ua = globalThis.navigator?.userAgent || '';
++export const JSC = /AppleWebKit/.test(ua) && !/Chrome\//.test(ua);
++let sink = null;
++export function gcNudge(mb) {
++  sink = new ArrayBuffer(mb << 20);
++  sink = null;
++}
++// a function for the driver loop: every 1,024 calls, a nudge if ms have passed since the last (null when ms = 0)
++function nudger(ms, mb) {
++  if (!ms) return null;
++  let spins = 0,
++    at = performance.now();
++  return () => {
++    if (++spins < 1024) return;
++    spins = 0;
++    const t = performance.now();
++    if (t - at >= ms) {
++      at = t;
++      gcNudge(mb);
++    }
++  };
++}
+ export function run(
+   m,
+   {
+@@ -54,6 +83,8 @@ export function run(
+     log = () => {},
+     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
+     chain = !globalThis.process?.env?.NOCHAIN, // X86-RUNLOOP: region-to-region jumps stay in wasm (jit/chain.mjs)
++    nudgeMs = +(globalThis.process?.env?.NUDGE ?? 0),
++    nudgeMb = 32,
+   } = {},
+ ) {
+   setM1Only(jitOps === 'm1');
+@@ -113,7 +144,9 @@ export function run(
+     // the merged function is about the sum of the two (each module also has ~1 KB of fixed parts)
+     return starts.length <= maxMerge && a.size + b.size <= maxMergeBytes && !!compile(starts, maxMergeBytes);
+   };
++  const nudge = nudger(nudgeMs, nudgeMb);
+   while (m.exited === null) {
++    if (nudge) nudge();
+     const rip = q[16],
+       key = Number(rip),
+       at = where.get(key);
+diff --git a/x86jit/cpu/elf.mjs b/x86jit/cpu/elf.mjs
+index 4aa0f3d4..1d8d02b7 100644
+--- a/x86jit/cpu/elf.mjs
++++ b/x86jit/cpu/elf.mjs
+@@ -4,7 +4,7 @@
+ 
+ import { PIE_BIAS, STACK_TOP, XMM } from './consts.mjs?v=3';
+ import { lin, page } from './machine.mjs?v=3';
+-import { mmapAlloc } from '../os/syscalls.mjs?v=17';
++import { mmapAlloc } from '../os/syscalls.mjs?v=18';
+ 
+ // ELF64 loader: static ET_EXEC, or PIE/dynamic (ET_DYN at PIE_BIAS, PT_INTERP: the interpreter's bytes in `interp`,
+ // loaded below the stack like an mmap, X86-M4). Copies PT_LOAD, zeroes BSS, builds the stack (argv, envp, auxv; rsp 16-byte aligned).
+diff --git a/x86jit/cpu/fpstate.mjs b/x86jit/cpu/fpstate.mjs
+index a67803c5..9896e84a 100644
+--- a/x86jit/cpu/fpstate.mjs
++++ b/x86jit/cpu/fpstate.mjs
+@@ -4,9 +4,9 @@
+ // MIT, clean room: written from the public Intel/AMD manuals (Intel SDM vol. 2 CMPPS/CMPSD, FXSAVE table 3-53).
+ 
+ import { XMM } from './consts.mjs?v=3';
+-import { iAddr, mset, xget, xset } from './interp.mjs?v=17';
++import { iAddr, mset, xget, xset } from './interp.mjs?v=18';
+ import { lin } from './machine.mjs?v=3';
+-import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=14';
++import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=15';
+ 
+ export const MXCSR = 200; // q[25] of the CPU state (jit/region.mjs JCOUNT is q[24])
+ // MXCSR is kept XOR its reset value 0x1f80 (all exceptions masked, round to nearest): loadElf zeroes the CPU state at
+diff --git a/x86jit/cpu/interp.mjs b/x86jit/cpu/interp.mjs
+index 762407bf..16d56517 100644
+--- a/x86jit/cpu/interp.mjs
++++ b/x86jit/cpu/interp.mjs
+@@ -20,10 +20,10 @@ import {
+ import { decode } from './decode.mjs?v=9';
+ import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
+ import { lin } from './machine.mjs?v=3';
+-import { sse } from './sse.mjs?v=17';
+-import { fpstate } from './fpstate.mjs?v=15';
+-import { x87 } from './x87.mjs?v=14';
+-import { doSyscall } from '../os/syscalls.mjs?v=17';
++import { sse } from './sse.mjs?v=18';
++import { fpstate } from './fpstate.mjs?v=16';
++import { x87 } from './x87.mjs?v=15';
++import { doSyscall } from '../os/syscalls.mjs?v=18';
+ 
+ // ---------------------------------------------------------------- interpreter
+ // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
+@@ -605,6 +605,8 @@ function stringOp(m, I) {
+     W = BigInt(w),
+     rep = I.rep;
+   if (rep && q[1] === 0n) return;
++  // short ones (under 16 elements) stay on the loop: the range checks would cost more than they save
++  if (rep && REP_BULK && q[1] >= 16n && (I.op === 'stos' || I.op === 'movs') && repBulk(m, I.op, w, W)) return;
+   for (;;) {
+     switch (I.op) {
+       case 'movs':
+@@ -647,6 +649,52 @@ function stringOp(m, I) {
+   }
+ }
+ 
++// X86-WEBKIT-MEM: rep stos / rep movs (musl's memset and memcpy) done in one typed-array call instead of one BigInt
++// step per element. The element loop above made ~5 BigInts per element: a 20 MB memset left ~300 MB of garbage that
++// JavaScriptCore kept as the Worker's resident memory (container WebKit, x86jit/tests/worker-mem.mjs). Same results
++// as the loop (forward only: std is not decoded; rcx/rsi/rdi/icount as after the last element). Falls back to the loop
++// (returns false) when a range leaves the window (the loop faults at the same element) or when movs overlaps forward
++// (dst inside (src, src + n): the loop repeats a pattern there, copyWithin would not).
++let REP_BULK = !globalThis.process?.env?.NOREPBULK;
++/** tests (tests/rep-bulk.mjs): false = the element loop only, as before X86-WEBKIT-MEM */
++export const setRepBulk = (v) => {
++  REP_BULK = v;
++};
++function repBulk(m, op, w, W) {
++  const q = m.q,
++    n = q[1],
++    bytes = n * W;
++  if (bytes > 1n << 32n) return false;
++  const nb = Number(bytes),
++    d0 = q[7];
++  let dl, sl;
++  try {
++    dl = lin(d0);
++    if (lin(d0 + bytes - 1n) !== dl + nb - 1) return false;
++    if (op === 'movs') {
++      sl = lin(q[6]);
++      if (lin(q[6] + bytes - 1n) !== sl + nb - 1) return false;
++      if (dl > sl && dl < sl + nb) return false;
++    }
++  } catch {
++    return false;
++  }
++  const u8 = m.u8;
++  if (op === 'movs') {
++    u8.copyWithin(dl, sl, sl + nb);
++    q[6] += bytes;
++  } else {
++    let v = q[0] & MASK[w];
++    for (let i = 0; i < w; i++, v >>= 8n) u8[dl + i] = Number(v & 0xffn);
++    // pattern doubling: each copy is from earlier, already written bytes and never overlaps its source
++    for (let have = w; have < nb; have *= 2) u8.copyWithin(dl + have, dl, dl + Math.min(have, nb - have));
++  }
++  q[7] += bytes;
++  q[1] = 0n;
++  m.icount += Number(n);
++  return true;
++}
++
+ // CPUID: a plain x86-64 CPU up to SSE2 (spec 1, rule 4).
+ function cpuid(m) {
+   const q = m.q,
+diff --git a/x86jit/cpu/sse.mjs b/x86jit/cpu/sse.mjs
+index bd97c868..2b05027d 100644
+--- a/x86jit/cpu/sse.mjs
++++ b/x86jit/cpu/sse.mjs
+@@ -4,9 +4,9 @@
+ 
+ import { MASK, XMM } from './consts.mjs?v=3';
+ import { setExpl } from './flags.mjs?v=3';
+-import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=17';
++import { iAddr, iRead, iWrite, mset, sx, xget, xset } from './interp.mjs?v=18';
+ import { lin } from './machine.mjs?v=3';
+-import { ssex } from './ssex.mjs?v=4';
++import { ssex } from './ssex.mjs?v=5';
+ 
+ // SSE2 integer ops on 16-byte lanes.
+ export function sse(m, I) {
+diff --git a/x86jit/cpu/ssex.mjs b/x86jit/cpu/ssex.mjs
+index 338648e6..b22dfa97 100644
+--- a/x86jit/cpu/ssex.mjs
++++ b/x86jit/cpu/ssex.mjs
+@@ -9,8 +9,8 @@
+ // MIT, clean room: written from the public Intel/AMD manuals.
+ 
+ import { rflags, setExpl } from './flags.mjs?v=3';
+-import { mxcsr } from './fpstate.mjs?v=15';
+-import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=17';
++import { mxcsr } from './fpstate.mjs?v=16';
++import { iAddr, iRead, iWrite, xget, xset } from './interp.mjs?v=18';
+ import { lin } from './machine.mjs?v=3';
+ 
+ // the source operand as 16 bytes: an xmm register, or n bytes of memory (the rest 0)
+diff --git a/x86jit/cpu/x87.mjs b/x86jit/cpu/x87.mjs
+index fd5a1992..90860fbb 100644
+--- a/x86jit/cpu/x87.mjs
++++ b/x86jit/cpu/x87.mjs
+@@ -8,7 +8,7 @@
+ // between them) are exact. Exception flags are not kept and no #MF is raised (every exception is masked on Linux).
+ 
+ import { rflags, setExpl } from './flags.mjs?v=3';
+-import { iAddr } from './interp.mjs?v=17';
++import { iAddr } from './interp.mjs?v=18';
+ import { lin } from './machine.mjs?v=3';
+ 
+ // Bytes 512..663 of the CPU state (cpu/consts.mjs: free after xmm); exec zeroes them, so each field reads 0 as its reset value
+diff --git a/x86jit/jit/region.mjs b/x86jit/jit/region.mjs
+index 4c6d0715..e75d5027 100644
+--- a/x86jit/jit/region.mjs
++++ b/x86jit/jit/region.mjs
+@@ -29,7 +29,7 @@ import {
+   XMM,
+ } from '../cpu/consts.mjs?v=3';
+ import { ENDS } from '../cpu/decode.mjs?v=9';
+-import { getIns } from '../cpu/interp.mjs?v=17';
++import { getIns } from '../cpu/interp.mjs?v=18';
+ import { lin } from '../cpu/machine.mjs?v=3';
+ import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
+ import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
+diff --git a/x86jit/os/fdio.mjs b/x86jit/os/fdio.mjs
+index 1bbdbd1b..8f4c977f 100644
+--- a/x86jit/os/fdio.mjs
++++ b/x86jit/os/fdio.mjs
+@@ -5,7 +5,7 @@
+ 
+ import { lin } from '../cpu/machine.mjs?v=3';
+ import { writeStat } from './files.mjs?v=5';
+-import { blockOn } from './threads.mjs?v=16';
++import { blockOn } from './threads.mjs?v=17';
+ 
+ const EBADF = -9,
+   EAGAIN = -11,
+diff --git a/x86jit/os/signals.mjs b/x86jit/os/signals.mjs
+index 27725ac6..f9799a28 100644
+--- a/x86jit/os/signals.mjs
++++ b/x86jit/os/signals.mjs
+@@ -3,7 +3,7 @@
+ // guest stack with sa_restorer as its return address; rt_sigreturn then puts the saved CPU state back.
+ // Why: busybox ash's `wait` does wait4(-1, WNOHANG) and then sleeps in rt_sigsuspend until its SIGCHLD handler ran.
+ // MIT, clean room: from the Linux man pages (sigaction(2), sigreturn(2), sigsuspend(2)) and the x86-64 SysV ABI.
+-import { mget, mset } from '../cpu/interp.mjs?v=17';
++import { mget, mset } from '../cpu/interp.mjs?v=18';
+ import { lin } from '../cpu/machine.mjs?v=3';
+ 
+ const SA_RESTORER = 0x04000000n,
+diff --git a/x86jit/os/syscalls.mjs b/x86jit/os/syscalls.mjs
+index d4a02e98..95a8705b 100644
+--- a/x86jit/os/syscalls.mjs
++++ b/x86jit/os/syscalls.mjs
+@@ -4,9 +4,9 @@
+ 
+ import { M64 } from '../cpu/consts.mjs?v=3';
+ import { rflags } from '../cpu/flags.mjs?v=3';
+-import { mget, mset } from '../cpu/interp.mjs?v=17';
++import { mget, mset } from '../cpu/interp.mjs?v=18';
+ import { lin, page } from '../cpu/machine.mjs?v=3';
+-import { fdSys } from './fdio.mjs?v=5';
++import { fdSys } from './fdio.mjs?v=6';
+ import {
+   cstr,
+   devRead,
+@@ -22,8 +22,8 @@ import {
+   truncate,
+   writeStat,
+ } from './files.mjs?v=5';
+-import { sigaction, sigreturn } from './signals.mjs?v=8';
+-import { threadSys } from './threads.mjs?v=16';
++import { sigaction, sigreturn } from './signals.mjs?v=9';
++import { threadSys } from './threads.mjs?v=17';
+ 
+ export function mmapAlloc(m, len) {
+   const at = (m.mmapTop - page(len)) & ~4095n;
+diff --git a/x86jit/os/threads.mjs b/x86jit/os/threads.mjs
+index 2afc4cf6..e7cae0cf 100644
+--- a/x86jit/os/threads.mjs
++++ b/x86jit/os/threads.mjs
+@@ -4,9 +4,9 @@
+ // MIT, clean room: written from the Linux man pages clone(2), futex(2), set_tid_address(2) and pthreads(7).
+ 
+ import { XMM } from '../cpu/consts.mjs?v=3';
+-import { X87, X87_SIZE } from '../cpu/x87.mjs?v=14';
++import { X87, X87_SIZE } from '../cpu/x87.mjs?v=15';
+ import { lin } from '../cpu/machine.mjs?v=3';
+-import { MXCSR } from '../cpu/fpstate.mjs?v=15';
++import { MXCSR } from '../cpu/fpstate.mjs?v=16';
+ 
+ const ENOSYS = -38,
+   EAGAIN = -11,
+diff --git a/x86jit/page.html b/x86jit/page.html
+index abc010fc..85e594b2 100644
+--- a/x86jit/page.html
++++ b/x86jit/page.html
+@@ -7,7 +7,7 @@
+ <p><button id="go">Run</button> <label><input type="checkbox" id="big" checked> N=1e9 runs</label></p>
+ <pre id="log"></pre>
+ <script type="module">
+-import { bench } from './bench.mjs?v=29';
++import { bench } from './bench.mjs?v=30';
+ const out = document.getElementById('log');
+ const log = (s) => { out.textContent += s + '\n'; };
+ async function go() {
+diff --git a/x86jit/remote.mjs b/x86jit/remote.mjs
+index 11eaa76e..2ba49faf 100644
+--- a/x86jit/remote.mjs
++++ b/x86jit/remote.mjs
+@@ -7,8 +7,8 @@
+ // (a short read/write is legal; libc loops).
+ //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
+ //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
+-import { lin, forkSnapshot } from './x86.mjs?v=26';
+-import { chldInfo, deliver } from './os/signals.mjs?v=8';
++import { lin, forkSnapshot } from './x86.mjs?v=27';
++import { chldInfo, deliver } from './os/signals.mjs?v=9';
+ 
+ const AT_FDCWD = -100,
+   ENOSYS = -38,
+diff --git a/x86jit/tests/bin/memhold-x86 b/x86jit/tests/bin/memhold-x86
+new file mode 100755
+index 0000000000000000000000000000000000000000..5b938b27993da16d66f410cd66521fc544060a4a
+GIT binary patch
+literal 30104
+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
+Si~hUXn16kCW!5;e`ab|E2E~W~
+
+literal 0
+HcmV?d00001
+
+diff --git a/x86jit/tests/build.sh b/x86jit/tests/build.sh
+index 01fe900a..6090d79f 100755
+--- a/x86jit/tests/build.sh
++++ b/x86jit/tests/build.sh
+@@ -26,4 +26,5 @@ command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -Wl,-Ttext-segment=0x1
+ gcc -O2 -s -o bin/sys-glibc sys-glibc.c # X86-GLIBC: glibc-built dynamic program (interpreter /lib64/ld-linux-x86-64.so.2), run through gcompat
+ # X86-THREADS: pthreads (green threads); the same source as musl static and glibc dynamic (glibc tries clone3 first)
+ command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/threads-x86 threads-x86.c
++command -v musl-gcc >/dev/null && musl-gcc -O2 -s -static -o bin/memhold-x86 memhold-x86.c # X86-WEBKIT-MEM: browser memory per x86 process
+ gcc -O2 -s -o bin/threads-glibc threads-x86.c -lpthread
+diff --git a/x86jit/tests/gen-insn.mjs b/x86jit/tests/gen-insn.mjs
+index 99fa3647..6b51472c 100644
+--- a/x86jit/tests/gen-insn.mjs
++++ b/x86jit/tests/gen-insn.mjs
+@@ -810,6 +810,13 @@ for (const [A, B, P] of [W.q, W.d]) {
+   add(`shrd ${P} ptr [r13], ${B}, 9`, F_NOAF & ~0x800, { n: 3 });
+   add(`shld ${A}, ${A}, 13`, F_NOAF & ~0x800, { n: 3 });
+ }
++// X86-WEBKIT-MEM: rep movs that overlap (forward: the pattern repeats; backward) and longer rep stos, against native
++add('rep movsb', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 1]', c: [5n, 9n, 15n], n: 3 });
++add('rep movsb', F_ALL, { pre: 'lea rsi, [r13 + 9]\n  lea rdi, [r13 + 2]', c: [7n, 20n], n: 2 });
++add('rep movsq', F_ALL, { pre: 'lea rsi, [r13 + 8]\n  lea rdi, [r13]', c: [2n, 3n], n: 2 });
++add('rep movsd', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 4]', c: [3n, 5n], n: 2 });
++add('rep stosw', F_ALL, { pre: 'lea rdi, [r13 + 16]', c: [5n, 9n], n: 2 });
++add('rep stosd', F_ALL, { pre: 'lea rdi, [r13 + 12]', c: [3n, 7n], n: 2 });
+ const hex = (v) => '0x' + v.toString(16);
+ // X86-V2: lahf/sahf (x86-64-v2), cmc/clc/stc, alone and next to ops whose flags the JIT keeps lazily. Appended last.
+ for (const s of [
+diff --git a/x86jit/tests/memhold-x86.c b/x86jit/tests/memhold-x86.c
+new file mode 100644
+index 00000000..acb53065
+--- /dev/null
++++ b/x86jit/tests/memhold-x86.c
+@@ -0,0 +1,22 @@
++/* X86-WEBKIT-MEM: a live x86 process of a given size, for the browser memory tests (tests/x86run-mem.mjs, worker-mem.mjs).
++   memhold MB S: maps MB megabytes, fills them (musl memset: rep stosq), copies the first half onto the second (memcpy:
++   rep movsq), prints "memhold: ready" and sleeps S seconds. MIT. */
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <unistd.h>
++
++int main(int argc, char **argv) {
++  size_t mb = argc > 1 ? (size_t)atoi(argv[1]) : 20;
++  int s = argc > 2 ? atoi(argv[2]) : 0;
++  size_t n = mb << 20;
++  char *v = mmap(0, n, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++  if (v == MAP_FAILED) return printf("memhold: map failed\n"), 1;
++  memset(v, 1, n);
++  memcpy(v + n / 2, v, n / 2);
++  printf("memhold: ready %zu MB, sum %d\n", mb, v[0] + v[n - 1]);
++  fflush(stdout);
++  if (s) sleep(s);
++  return 0;
++}
+diff --git a/x86jit/tests/remote-node.mjs b/x86jit/tests/remote-node.mjs
+index 5c08090d..84ae07b5 100644
+--- a/x86jit/tests/remote-node.mjs
++++ b/x86jit/tests/remote-node.mjs
+@@ -3,9 +3,9 @@
+ // flat JIT mode with m.remote set and checks their output. Ends with === SUMMARY ===.
+ import fs from 'node:fs';
+ import cp from 'node:child_process';
+-import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=29';
+-import { lin } from '../x86.mjs?v=26';
+-import { remoteBackend } from '../remote.mjs?v=25';
++import { makeMachine, loadElf, run, resetCaches, restoreFork, forkBytes } from '../core.mjs?v=31';
++import { lin } from '../x86.mjs?v=27';
++import { remoteBackend } from '../remote.mjs?v=26';
+ const dir = new URL('./bin/', import.meta.url).pathname,
+   BASE = 0x7f0000000000,
+   SIZE = 1 << 20,
+diff --git a/x86jit/tests/rep-bulk.mjs b/x86jit/tests/rep-bulk.mjs
+new file mode 100644
+index 00000000..44d5621c
+--- /dev/null
++++ b/x86jit/tests/rep-bulk.mjs
+@@ -0,0 +1,113 @@
++// X86-WEBKIT-MEM: the interpreter's bulk rep stos / rep movs (cpu/interp.mjs repBulk) against the element loop it
++// replaces, on random cases: every width, rep and repne, counts 0..5000 and huge, overlapping and disjoint movs both
++// ways, ranges that end at or cross the window's end (fault). Compares registers, rip, icount, the error and the bytes.
++// usage: node x86jit/tests/rep-bulk.mjs [cases]   Ends with === SUMMARY ===.
++import { makeMachine, interpBlock, setRepBulk, BASE } from '../core.mjs';
++
++const WIN = 65536,
++  WIN_SIZE = 256 << 20; // cpu/consts.mjs
++
++const N = +(process.argv[2] || 3000);
++let seed = 12345;
++const rnd = (n) => {
++  seed = (seed * 1103515245 + 12345) >>> 0;
++  return Math.floor((seed / 2 ** 32) * n);
++};
++const OPS = [
++  ['stosb', [0xaa], 1],
++  ['stosw', [0x66, 0xab], 2],
++  ['stosd', [0xab], 4],
++  ['stosq', [0x48, 0xab], 8],
++  ['movsb', [0xa4], 1],
++  ['movsw', [0x66, 0xa5], 2],
++  ['movsd', [0xa5], 4],
++  ['movsq', [0x48, 0xa5], 8],
++];
++const CODE = BASE + 0x1000n,
++  D1 = BASE + 0x200000n, // a data area well inside the window
++  END = BASE + BigInt(WIN_SIZE); // first address past the window
++const ms = [makeMachine(), makeMachine()];
++// code: op k with prefix p at CODE + (k * 2 + p) * 16, then jmp $ (ends the block)
++for (const m of ms)
++  OPS.forEach(([, enc], k) =>
++    [0xf3, 0xf2].forEach((pre, p) => {
++      const at = Number(CODE - BASE) + WIN + (k * 2 + p) * 16;
++      m.u8.set([pre, ...enc, 0xeb, 0xfe], at);
++    }),
++  );
++const AREA = 1 << 17; // bytes compared around each range
++let fails = 0;
++const t = [0, 0];
++// huge counts only near the window's end (the loop then faults after a few thousand elements)
++const counts = (nearEnd) => {
++  const r = rnd(nearEnd ? 10 : 9);
++  if (r === 0) return BigInt(rnd(3));
++  if (r < 6) return BigInt(rnd(64));
++  if (r < 9) return BigInt(rnd(5000));
++  return [1n << 40n, (1n << 64n) - 1n, 1n << 61n][rnd(3)];
++};
++for (let c = 0; c < N; c++) {
++  const k = rnd(OPS.length),
++    p = rnd(2),
++    [name] = OPS[k];
++  // where: inside, or near the window's end (the range may cross it)
++  const nearEnd = rnd(4) === 0,
++    n = counts(nearEnd);
++  const base = nearEnd ? END - BigInt(rnd(4096) + 1) : D1 + BigInt(rnd(4096));
++  const src = base + BigInt(rnd(2) ? rnd(64) - 32 : rnd(20000) - 10000),
++    dst = base;
++  const fill = rnd(256);
++  const lo = Math.max(WIN, Number(dst - BASE) + WIN - AREA / 2),
++    hi = Math.min(WIN + WIN_SIZE, lo + AREA + 4096);
++  const res = [];
++  for (const [i, m] of ms.entries()) {
++    setRepBulk(i === 0);
++    for (let j = lo; j < hi; j++) m.u8[j] = (j * 31 + fill) & 255;
++    const slo = Math.max(WIN, Number(src - BASE) + WIN - 16384),
++      shi = Math.min(WIN + WIN_SIZE, slo + 32768);
++    for (let j = slo; j < shi; j++) m.u8[j] = (j * 31 + fill) & 255;
++    m.q.fill(0n, 0, 17);
++    m.q[0] = 0x0102030405060708n ^ BigInt(fill);
++    m.q[1] = n;
++    m.q[6] = src;
++    m.q[7] = dst;
++    m.q[16] = CODE + BigInt((k * 2 + p) * 16);
++    m.icount = 0;
++    let err = '';
++    const t0 = performance.now();
++    try {
++      interpBlock(m);
++    } catch (e) {
++      err = e.message;
++    }
++    t[i] += performance.now() - t0;
++    res.push({
++      q: [...m.q.slice(0, 17)].join(','),
++      ic: m.icount,
++      err,
++      mem: m.u8.slice(lo, hi),
++      smem: m.u8.slice(slo, shi),
++    });
++  }
++  const [a, b] = res;
++  const same =
++    a.q === b.q &&
++    a.ic === b.ic &&
++    a.err === b.err &&
++    Buffer.compare(a.mem, b.mem) === 0 &&
++    Buffer.compare(a.smem, b.smem) === 0;
++  if (!same) {
++    fails++;
++    if (fails < 10)
++      console.log(
++        `DIFF case ${c}: ${p ? 'repne' : 'rep'} ${name} n=${n} dst=${dst.toString(16)} src=${src.toString(16)} ` +
++          `q ${a.q === b.q} icount ${a.ic}/${b.ic} err '${a.err}'/'${b.err}' mem ${Buffer.compare(a.mem, b.mem) === 0}`,
++      );
++  }
++}
++setRepBulk(true);
++console.log('=== SUMMARY ===');
++console.log(
++  `${fails ? 'FAIL' : 'OK'} rep-bulk: ${N - fails}/${N} cases equal; time bulk ${t[0].toFixed(0)} ms, loop ${t[1].toFixed(0)} ms`,
++);
++process.exit(fails ? 1 : 0);
+diff --git a/x86jit/tests/worker-mem-w.mjs b/x86jit/tests/worker-mem-w.mjs
+new file mode 100644
+index 00000000..d8692635
+--- /dev/null
++++ b/x86jit/tests/worker-mem-w.mjs
+@@ -0,0 +1,199 @@
++// X86-WEBKIT-MEM: one Worker of the memory probe (tests/worker-mem.mjs). It builds what one x86run Worker holds, step by
++// step (scenario in the message), then stays alive holding it, so the driver can read the browser's RSS per Worker.
++// Scenarios: empty | import | mach | touch | interp | jit | regions | regmod | reginst | bare | bareshared | modules | modown
++// N = module count (regions/modules/modown), MB = window megabytes touched (default 20).
++const say = (o) => self.postMessage(o);
++const keep = [];
++self.onmessage = async (e) => {
++  const d = e.data,
++    { s, n = 0, mb = 20, opts = {} } = d;
++  const t0 = performance.now();
++  const info = {};
++  const run = SCEN[s] || x86;
++  try {
++    await run(d, s, n, mb, opts, info);
++    info.ms = Math.round(performance.now() - t0);
++    say({ ok: true, info });
++  } catch (err) {
++    say({ ok: false, err: String((err && err.stack) || err) });
++  }
++};
++
++const SCEN = { empty: async () => {}, garbage, garbagearr: garbage, bare, bareshared: bare, modules, modown: modules };
++for (const k of ['g64', 'g32', 'gread', 'gwrite', 'sread', 'swrite']) SCEN[k] = steps;
++for (const k of ['loopq', 'loopdv', 'loopq2']) SCEN[k] = loops;
++
++async function steps(d, s, n, mb, opts, info) {
++  // n x 10,000 steps: 64-bit BigInt arithmetic only (g64), read q[7] (gread), write q[7] = BigInt (gwrite)
++  // opts.mem: a wasm memory exists in this Worker first (pages), opts.big: as a plain ArrayBuffer instead
++  if (d.pmem) keep.push(d.pmem, new Uint8Array(d.pmem.buffer));
++  if (opts.modmem) {
++    // a memory defined and exported by a module (not new WebAssembly.Memory)
++    const u = [];
++    for (let x = opts.modmem; ; ) {
++      const b = x & 0x7f;
++      x >>>= 7;
++      if (!x) {
++        u.push(b);
++        break;
++      }
++      u.push(b | 0x80);
++    }
++    const mb = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 5, 1 + 1 + u.length, 1, 0, ...u, 7, 5, 1, 1, 0x6d, 2, 0];
++    keep.push(new WebAssembly.Instance(new WebAssembly.Module(new Uint8Array(mb))).exports.m);
++  }
++  if (opts.mem) keep.push(new WebAssembly.Memory({ initial: opts.mem }));
++  if (opts.smem) keep.push(new WebAssembly.Memory({ initial: opts.smem, maximum: opts.smem, shared: true }));
++  if (opts.sab) keep.push(new SharedArrayBuffer(opts.sab << 16));
++  if (opts.big) keep.push(new ArrayBuffer(opts.big << 16));
++  const q = new BigUint64Array(new ArrayBuffer(256));
++  q[7] = s === 'sread' ? 5n : 0xfedcba9876543210n;
++  let x = 0xfedcba9876543210n,
++    y = 0;
++  // opts.nudge: every opts.every steps, allocate and drop an ArrayBuffer of opts.nudge KB (a GC nudge)
++  const every = opts.every || 100000;
++  let nudged = 0;
++  for (let i = 0; i < n * 10000; i++)
++    if (opts.nudge && i % every === 0) nudged += new ArrayBuffer(opts.nudge << 10).byteLength;
++    else if (s === 'g64') x = (x * 3n + BigInt(i)) & 0xffffffffffffffffn;
++    else if (s === 'g32') x = (x + 8n) & 0xffffffn;
++    else if (s === 'gread' || s === 'sread') y ^= Number(q[7] & 1n);
++    else if (s === 'swrite') q[7] = BigInt(i & 0xffffff);
++    else q[7] = BigInt(i) | 0x8000000000000000n;
++  info.x = Number(x & 255n) + y;
++}
++
++async function loops(d, s, n, mb, opts, info) {
++  // n x 10,000 BigInt steps on a typed array / DataView over a wasm memory (as the interpreter's registers)
++  const mem = new WebAssembly.Memory({ initial: 4109 });
++  const q = s === 'loopq2' ? new BigUint64Array(new ArrayBuffer(256)) : new BigUint64Array(mem.buffer, 0, 32),
++    dv = new DataView(mem.buffer);
++  keep.push(mem);
++  for (let i = 0; i < n * 10000; i++)
++    if (s === 'loopdv') dv.setBigUint64(65536 + (i & 0xffff) * 8, BigInt(i) & 0xffffffffn, true);
++    else q[7] += 8n;
++  info.x = Number(q[7] & 255n);
++}
++
++async function garbage(d, s, n, mb, opts, info) {
++  // n x 10,000 short-lived BigInts (or small arrays), nothing kept: does garbage alone stay resident?
++  let x = 1n,
++    a = 0;
++  for (let i = 0; i < n * 10000; i++)
++    if (s === 'garbage') x = (x * 3n + BigInt(i)) & 0xffffffffffffn;
++    else a += [i, i + 1, i + 2].length;
++  info.x = Number(x & 255n) + a;
++}
++
++async function bare(d, s, n, mb, opts, info) {
++  // a wasm memory as large as the machine's (256 MB window + TLB + PROF), mb MB touched; no x86jit
++  const pages = 4096 + 1 + 4 + 8;
++  const mem =
++    s === 'bare'
++      ? new WebAssembly.Memory({ initial: pages })
++      : new WebAssembly.Memory({ initial: pages, maximum: pages, shared: true });
++  new Uint8Array(mem.buffer).fill(1, 65536, 65536 + (mb << 20));
++  keep.push(mem);
++}
++
++async function modules(d, s, n, mb, opts, info) {
++  // n tiny modules, each with its own Instance: imported memory (as x86jit regions) or a 1-page memory of its own
++  const mem = new WebAssembly.Memory({ initial: 4109 });
++  new Uint8Array(mem.buffer).fill(1, 65536, 65536 + (mb << 20));
++  keep.push(mem);
++  for (let i = 0; i < n; i++) {
++    const b = tiny(s === 'modown', i);
++    const mod = new WebAssembly.Module(b);
++    const inst = new WebAssembly.Instance(mod, s === 'modown' ? {} : { e: { mem } });
++    inst.exports.run(i);
++    keep.push(inst);
++  }
++}
++
++async function x86(d, s, n, mb, opts, info) {
++  const { prog = 'sum_reg.10000000', args = [] } = d;
++  const core = await import('../core.mjs?v=31');
++  if (s !== 'import') {
++    const m = core.makeMachine({});
++    keep.push(m);
++    if (s === 'touch') m.u8.fill(1, 65536, 65536 + (mb << 20));
++    if (s === 'interp' || s === 'jit' || s === 'regions' || s === 'regmod' || s === 'reginst') {
++      const bytes = new Uint8Array(await (await fetch('bin/' + prog)).arrayBuffer());
++      core.loadElf(m, bytes, [prog, ...args], []);
++      const entry = m.q[16];
++      const r = core.run(m, { mode: s === 'interp' ? 'interp' : 'jit', tlb: false, ...opts });
++      info.compiles = r.compiles;
++      info.exit = m.exited;
++      info.jsc = core.JSC;
++      // 7-Zip's benchmark: its total rating (Tot: line, last number = rating, MIPS)
++      const tot = m.out.join('').match(/Tot:\s+\d+\s+(\d+)\s+(\d+)/);
++      if (tot) info.rating = +tot[2];
++      m.u8.fill(1, 65536 + (32 << 20), 65536 + (32 << 20) + (mb << 20));
++      if (s === 'regmod' || s === 'reginst') {
++        // one region's bytes (captured from compileRegion), then n Modules of them (regmod), or one Module and
++        // n Instances of it (reginst): which of the two costs memory per region
++        let bytes = null;
++        const M0 = WebAssembly.Module;
++        WebAssembly.Module = function (b) {
++          bytes = b;
++          return new M0(b);
++        };
++        core.compileRegion(m, [entry], false, 'auto');
++        WebAssembly.Module = M0;
++        const imp = { e: { mem: m.memory, tlbfill: () => 0, mulovf: () => 0 } };
++        const one = new M0(bytes);
++        for (let i = 0; i < n; i++) keep.push(s === 'regmod' ? new M0(bytes) : new WebAssembly.Instance(one, imp));
++        info.wasmBytes = bytes.length;
++      }
++      if (s === 'regions') {
++        // n more region modules (Module + Instance each, as a real program's hot code makes them)
++        const regs = [];
++        let bytesTotal = 0;
++        for (let i = 0; i < n; i++) {
++          const reg = core.compileRegion(m, [entry], false, 'auto');
++          bytesTotal += reg.size;
++          regs.push(reg);
++        }
++        keep.push(regs);
++        info.wasmBytes = bytesTotal;
++      }
++    }
++  }
++}
++
++// a tiny module: (func run (param i32) (result i32)) that stores its argument; imports memory e.mem or defines one page
++function tiny(own, salt) {
++  const u = (x) => {
++    const o = [];
++    do {
++      let b = x & 0x7f;
++      x >>>= 7;
++      if (x) b |= 0x80;
++      o.push(b);
++    } while (x);
++    return o;
++  };
++  const sec = (id, body) => [id, ...u(body.length), ...body];
++  const str = (s) => [s.length, ...[...s].map((c) => c.charCodeAt(0))];
++  const body = [0, 0x41, ...sleb(salt * 8), 0x20, 0, 0x36, 2, 0, 0x20, 0, 0x0b];
++  const out = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
++  out.push(...sec(1, [1, 0x60, 1, 0x7f, 1, 0x7f]));
++  if (!own) out.push(...sec(2, [1, ...str('e'), ...str('mem'), 2, 0, ...u(4109)]));
++  out.push(...sec(3, [1, 0]));
++  if (own) out.push(...sec(5, [1, 0, 1]));
++  out.push(...sec(7, [1, ...str('run'), 0, 0]));
++  out.push(...sec(10, [1, ...u(body.length), ...body]));
++  return new Uint8Array(out);
++}
++function sleb(x) {
++  const o = [];
++  for (;;) {
++    const b = x & 0x7f;
++    x >>= 7;
++    if ((x === 0 && !(b & 0x40)) || (x === -1 && b & 0x40)) {
++      o.push(b);
++      return o;
++    }
++    o.push(b | 0x80);
++  }
++}
+diff --git a/x86jit/tests/worker-mem.mjs b/x86jit/tests/worker-mem.mjs
+new file mode 100644
+index 00000000..ab8e7e47
+--- /dev/null
++++ b/x86jit/tests/worker-mem.mjs
+@@ -0,0 +1,166 @@
++// X86-WEBKIT-MEM: browser memory per x86run-like Worker, by what the Worker holds (scenarios in worker-mem-w.mjs).
++// Starts K Workers one at a time in one page (cross-origin isolated, as InkShell's page) and reads the RSS and PSS of
++// every process of the browser (Linux /proc; one line per process kind), before and after each Worker.
++// usage: [BROWSER=webkit] [K=6] [N=200] [MB=20] [PW=playwright] node x86jit/tests/worker-mem.mjs scenario[,scenario...]
++//   scenario: empty import mach touch interp jit regions bare bareshared modules modown (see worker-mem-w.mjs)
++// Lower MB per Worker = better. Ends with === SUMMARY === (OK when every Worker started).
++import { createServer } from 'node:http';
++import { readFile } from 'node:fs/promises';
++import fs from 'node:fs';
++import { join, normalize, extname } from 'node:path';
++import { createRequire } from 'node:module';
++const require = createRequire(import.meta.url);
++const pw = require(process.env.PW || 'playwright');
++const browserName = process.env.BROWSER || 'chromium';
++const K = +(process.env.K || 6),
++  N = +(process.env.N || 200),
++  MB = +(process.env.MB || 20),
++  OPTS = JSON.parse(process.env.OPTS || '{}'),
++  PROG = process.env.PROG || 'sum_reg.10000000',
++  ARGS = (process.env.ARGS || '').split(' ').filter(Boolean);
++const scen = (process.argv[2] || 'empty,import,mach,touch,interp,jit').split(',');
++const root = new URL('..', import.meta.url).pathname; // x86jit/
++const PAGE = `<!doctype html><meta charset="utf-8"><title>worker-mem</title><script>
++const ws = [];
++window.spawn = (msg) => new Promise((ok) => {
++  const w = new Worker('worker-mem-w.mjs', { type: 'module' });
++  ws.push(w);
++  w.onmessage = (e) => ok(e.data);
++  w.onerror = (e) => ok({ ok: false, err: 'worker error ' + (e.message || '') });
++  // opts.pagemem: the page makes a shared wasm memory of that many pages and sends it (msg.pmem)
++  const pm = msg.opts && msg.opts.pagemem;
++  w.postMessage(pm ? { ...msg, pmem: new WebAssembly.Memory({ initial: pm, maximum: pm, shared: true }) } : msg);
++});
++window.isolated = () => self.crossOriginIsolated;
++</script>`;
++const types = { '.html': 'text/html', '.mjs': 'text/javascript', '.js': 'text/javascript' };
++const srv = createServer(async (req, res) => {
++  const h = {
++    'cache-control': 'no-store',
++    'cross-origin-opener-policy': 'same-origin',
++    'cross-origin-embedder-policy': 'require-corp',
++  };
++  const url = req.url.split('?')[0];
++  if (url === '/tests/worker-mem.html') return res.writeHead(200, { ...h, 'content-type': 'text/html' }).end(PAGE);
++  const path = normalize(join(root, decodeURIComponent(url)));
++  if (!path.startsWith(root)) return res.writeHead(403).end();
++  try {
++    const data = await readFile(path);
++    res.writeHead(200, { ...h, 'content-type': types[extname(path)] || 'application/octet-stream' }).end(data);
++  } catch {
++    res.writeHead(404).end();
++  }
++});
++await new Promise((ok) => srv.listen(0, '127.0.0.1', ok));
++const port = srv.address().port;
++
++// every descendant of this process (the browser and its helpers), as { kind, rss, pss } in MB
++function kindOf(cmd) {
++  if (/WebKitWebProcess|WPEWebProcess|WebContent/.test(cmd)) return 'web';
++  if (/WebKitNetworkProcess|WPENetworkProcess/.test(cmd)) return 'network';
++  if (/GPUProcess|WPEGPUProcess/.test(cmd)) return 'gpu';
++  if (/--type=renderer/.test(cmd)) return 'web';
++  if (/--type=gpu-process/.test(cmd)) return 'gpu';
++  if (/--type=utility.*[Nn]etwork/.test(cmd)) return 'network';
++  if (/--type=/.test(cmd)) return 'other';
++  return 'browser';
++}
++function tree() {
++  const kids = new Map();
++  for (const d of fs.readdirSync('/proc')) {
++    if (!/^\d+$/.test(d)) continue;
++    try {
++      const st = fs.readFileSync(`/proc/${d}/stat`, 'utf8');
++      const pp = +st.slice(st.lastIndexOf(')') + 2).split(' ')[1];
++      if (!kids.has(pp)) kids.set(pp, []);
++      kids.get(pp).push(+d);
++    } catch {}
++  }
++  const out = {};
++  const walk = (p) => {
++    for (const c of kids.get(p) || []) {
++      try {
++        const cmd = fs.readFileSync(`/proc/${c}/cmdline`, 'utf8').replace(/\0/g, ' ');
++        const roll = fs.readFileSync(`/proc/${c}/smaps_rollup`, 'utf8');
++        const g = (k) => +((roll.match(new RegExp(`^${k}:\\s+(\\d+)`, 'm')) || [0, 0])[1] / 1024);
++        const k = kindOf(cmd);
++        out[k] = out[k] || { rss: 0, pss: 0 };
++        out[k].rss += g('Rss');
++        out[k].pss += g('Pss');
++      } catch {}
++      walk(c);
++    }
++  };
++  walk(process.pid);
++  let rss = 0,
++    pss = 0;
++  for (const v of Object.values(out)) {
++    rss += v.rss;
++    pss += v.pss;
++  }
++  out.all = { rss, pss };
++  return out;
++}
++const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
++const fmt = (o) =>
++  Object.entries(o)
++    .map(([k, v]) => `${k} ${Math.round(v.rss)}/${Math.round(v.pss)}`)
++    .join(', ');
++
++let ok = true;
++const rows = [];
++const b = await pw[browserName].launch();
++const ver = b.version();
++for (const s of scen) {
++  const ctx = await b.newContext();
++  const p = await ctx.newPage();
++  p.on('console', (m) => console.log('[page]', m.text()));
++  await p.goto(`http://127.0.0.1:${port}/tests/worker-mem.html`);
++  await sleep(1500);
++  const iso = await p.evaluate('isolated()');
++  const t0 = tree();
++  console.log(`--- ${s} (${browserName} ${ver}, isolated ${iso}) before: ${fmt(t0)}`);
++  let last = t0,
++    started = 0,
++    info = null;
++  for (let i = 0; i < K; i++) {
++    const r = await p.evaluate((m) => window.spawn(m), { s, n: N, mb: MB, opts: OPTS, prog: PROG, args: ARGS });
++    if (!r.ok) {
++      console.log(`worker ${i + 1}: FAIL ${r.err}`);
++      ok = false;
++      break;
++    }
++    started++;
++    info = r.info;
++    await sleep(1500);
++    last = tree();
++    console.log(`worker ${i + 1}: ${JSON.stringify(r.info)} -> ${fmt(last)}`);
++  }
++  const per = (k, f) => (started ? ((last[k]?.[f] || 0) - (t0[k]?.[f] || 0)) / started : 0);
++  rows.push({
++    s,
++    started,
++    info,
++    all: per('all', 'rss'),
++    allP: per('all', 'pss'),
++    web: per('web', 'rss'),
++    gpu: per('gpu', 'rss'),
++    net: per('network', 'rss'),
++  });
++  await ctx.close();
++  await sleep(1000);
++}
++await b.close();
++srv.close();
++console.log(`\n[container-${browserName === 'webkit' ? 'WebKit' : 'Chromium'} ${ver}] K=${K} N=${N} MB=${MB}`);
++console.log('| scenario | Workers | MB RSS per Worker (all) | PSS (all) | web | gpu | network | info |');
++console.log('|---|---|---|---|---|---|---|---|');
++for (const r of rows)
++  console.log(
++    `| ${r.s} | ${r.started}/${K} | ` +
++      [r.all, r.allP, r.web, r.gpu, r.net].map((v) => v.toFixed(1)).join(' | ') +
++      ` | ${JSON.stringify(r.info)} |`,
++  );
++console.log('=== SUMMARY ===');
++console.log(`${ok ? 'OK' : 'FAIL'} ${rows.map((r) => `${r.s}=${r.all.toFixed(0)}MB`).join(' ')}`);
++process.exit(ok ? 0 : 1);
+diff --git a/x86jit/tests/x86run-mem.mjs b/x86jit/tests/x86run-mem.mjs
+new file mode 100644
+index 00000000..0e1338f0
+--- /dev/null
++++ b/x86jit/tests/x86run-mem.mjs
+@@ -0,0 +1,205 @@
++// X86-WEBKIT-MEM: browser memory per live x86run process in the InkShell page. Boots the page, copies an x86-64 program
++// into the guest, then starts K copies of `x86run PROG ARGS &` one at a time (each must print READY before the next)
++// and reads the RSS/PSS of every browser process (web, network, gpu, browser) after each. ENVX is put before x86run
++// (e.g. ENVX='X86_JIT=0'). Container/local only (Linux /proc). Lower MB per process = better. Ends with === SUMMARY ===.
++// usage (repository root): [BROWSER=webkit] [K=6] [MEM=3072] [ENVX=...] [PROG=file] [ARGS='20 600'] [READY='memhold: ready']
++//   node x86jit/tests/x86run-mem.mjs
++import http from 'node:http';
++import fs from 'node:fs';
++import path from 'node:path';
++import { createRequire } from 'node:module';
++const pw = createRequire(import.meta.url)(process.env.PW || 'playwright');
++const engine = process.env.BROWSER === 'webkit' ? pw.webkit : pw.chromium;
++const root = process.cwd(),
++  MEM = process.env.MEM || '3072',
++  K = +(process.env.K || 6),
++  ENVX = process.env.ENVX || '',
++  PROG = process.env.PROG || 'x86jit/tests/bin/memhold-x86',
++  ARGS = process.env.ARGS || '20 600',
++  READY = new RegExp(process.env.READY || 'memhold: ready'),
++  SETTLE = +(process.env.SETTLE || 3000);
++const T = {
++  '.html': 'text/html',
++  '.js': 'text/javascript',
++  '.mjs': 'text/javascript',
++  '.css': 'text/css',
++  '.wasm': 'application/wasm',
++};
++const srv = http
++  .createServer((q, r) => {
++    const p = path.join(root, decodeURIComponent(new URL(q.url, 'http://x').pathname));
++    if (!p.startsWith(root) || !fs.existsSync(p) || !fs.statSync(p).isFile()) return r.writeHead(404).end();
++    r.writeHead(200, {
++      'content-type': T[path.extname(p)] || 'application/octet-stream',
++      'cache-control': 'no-store',
++      'cross-origin-opener-policy': 'same-origin',
++      'cross-origin-embedder-policy': 'require-corp',
++      'cross-origin-resource-policy': 'same-origin',
++    });
++    fs.createReadStream(p).pipe(r);
++  })
++  .listen(0);
++await new Promise((ok) => srv.on('listening', ok));
++const PORT = srv.address().port;
++const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
++
++// every process below this Node process (Playwright starts the browser as its child), by kind, { rss, pss } in MB
++function kindOf(pid, cmd) {
++  let comm = '';
++  try {
++    comm = fs.readFileSync(`/proc/${pid}/comm`, 'utf8');
++  } catch {}
++  const s = cmd + ' ' + comm;
++  if (/WebKitWebProces|WPEWebProcess|WebContent|--type=renderer/.test(s)) return 'web';
++  if (/WebKitNetworkPr|WPENetworkProce|--type=utility.*[Nn]etwork/.test(s)) return 'network';
++  if (/GPUProcess|WPEGPUProcess|--type=gpu-process/.test(s)) return 'gpu';
++  if (/--type=/.test(s)) return 'other';
++  return 'browser';
++}
++function tree() {
++  const kids = new Map();
++  for (const d of fs.readdirSync('/proc')) {
++    if (!/^\d+$/.test(d)) continue;
++    try {
++      const st = fs.readFileSync(`/proc/${d}/stat`, 'utf8');
++      const pp = +st.slice(st.lastIndexOf(')') + 2).split(' ')[1];
++      if (!kids.has(pp)) kids.set(pp, []);
++      kids.get(pp).push(+d);
++    } catch {}
++  }
++  const out = { all: { rss: 0, pss: 0 } };
++  const walk = (pp) => {
++    for (const c of kids.get(pp) || []) {
++      try {
++        const cmd = fs.readFileSync(`/proc/${c}/cmdline`, 'utf8').replace(/\0/g, ' ');
++        const roll = fs.readFileSync(`/proc/${c}/smaps_rollup`, 'utf8');
++        const g = (k) => +(roll.match(new RegExp(`^${k}:\\s+(\\d+)`, 'm')) || [0, 0])[1] / 1024;
++        const k = kindOf(c, cmd);
++        out[k] = out[k] || { rss: 0, pss: 0 };
++        for (const o of [out[k], out.all]) {
++          o.rss += g('Rss');
++          o.pss += g('Pss');
++        }
++      } catch {}
++      walk(c);
++    }
++  };
++  walk(process.pid);
++  return out;
++}
++const fmt = (o) =>
++  Object.entries(o)
++    .map(([k, v]) => `${k} ${Math.round(v.rss)}/${Math.round(v.pss)}`)
++    .join(', ');
++
++const b = await engine.launch();
++const p = await b.newPage();
++let crashed = false;
++p.on('crash', () => {
++  crashed = true;
++  console.log('[page crashed]');
++});
++p.on('console', (m) => {
++  const s = m.text();
++  if (/x86|error|memory/i.test(s) && !/^x86 \d+ sys /.test(s)) console.log('[console]', s.slice(0, 200));
++});
++await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
++await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
++const textOf = () =>
++  p.evaluate(() => {
++    const bb = term.buffer.active;
++    let s = '';
++    for (let i = 0; i < bb.length; i++) {
++      const l = bb.getLine(i);
++      if (l) s += (l.isWrapped ? '' : '\n') + l.translateToString(true);
++    }
++    return s;
++  });
++const text = () =>
++  Promise.race([
++    textOf(),
++    sleep(90000).then(() => {
++      crashed = true;
++      return '';
++    }),
++  ]);
++const t00 = Date.now();
++for (; Date.now() - t00 < 300000; await sleep(1000))
++  if (/Alpine Linux[\s\S]*(?:^|\n)[^\n]*[$#⇒](?: |$)/m.test(await text())) break;
++await sleep(3000);
++let k = 0;
++const sh = async (cmd, ms = 300000) => {
++  const id = 'm' + ++k;
++  if (crashed) return null;
++  await p.evaluate(() => term.clear());
++  // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
++  await p.evaluate((c) => send(c), `${cmd}; echo ${id}""-END\r`);
++  for (const e = Date.now(); Date.now() - e < ms; await sleep(50)) {
++    const s = await text();
++    if (crashed) return null;
++    if (s.includes(id + '-END')) return s;
++  }
++  return null;
++};
++const bytes = fs.readFileSync(PROG);
++await p.evaluate(
++  ([b64]) => {
++    // biome-ignore lint/correctness/noUndeclaredVariables: w is the page's unkernel worker
++    w.postMessage({
++      type: 'put',
++      name: '/tmp/prog-x86',
++      file: new File([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], 'x'),
++    });
++  },
++  [bytes.toString('base64')],
++);
++await sh(
++  `while [ "$(wc -c < /tmp/prog-x86 2>/dev/null)" != ${bytes.length} ]; do sleep 1; done; chmod +x /tmp/prog-x86`,
++  60000,
++);
++await sleep(SETTLE);
++const t0 = tree();
++console.log(`before: ${fmt(t0)}`);
++let ready = 0,
++  fail = '',
++  last = t0;
++for (let i = 1; i <= K && !crashed; i++) {
++  const o = await sh(
++    `(${ENVX ? ENVX + ' ' : ''}x86run /tmp/prog-x86 ${ARGS} > /tmp/h${i}.txt 2>&1 &); ` +
++      `n=0; while [ $n -lt 120 ] && ! grep -q . /tmp/h${i}.txt 2>/dev/null; do sleep 0.5; n=$((n+1)); done; echo GOT=$(cat /tmp/h${i}.txt)`,
++    120000,
++  );
++  const got = [...(o || '').matchAll(/GOT=(.*)/g)].pop()?.[1] || '';
++  if (!READY.test(got)) {
++    fail = crashed ? 'the page crashed' : got.trim().slice(0, 160) || 'no answer';
++    break;
++  }
++  ready = i;
++  await sleep(SETTLE);
++  last = tree();
++  console.log(`process ${i}: ${fmt(last)}`);
++}
++const per = (kk, f) => (ready ? ((last[kk]?.[f] || 0) - (t0[kk]?.[f] || 0)) / ready : 0);
++const tag = `container-${engine.name() === 'webkit' ? 'WebKit' : 'Chromium'} ${b.version()}`;
++console.log(`\n=== SUMMARY ===\n[${tag}] x86run ${path.basename(PROG)} ${ARGS}${ENVX ? ` (${ENVX})` : ''}`);
++console.log(
++  `| live processes | RSS all before -> after, MB | MB RSS per process (lower = better) | PSS per process | web | network | gpu | browser |`,
++);
++console.log(
++  `| ${ready}/${K}${fail ? ` (#${ready + 1}: ${fail})` : ''} | ${Math.round(t0.all.rss)} -> ${Math.round(last.all.rss)} | ` +
++    [
++      per('all', 'rss'),
++      per('all', 'pss'),
++      per('web', 'rss'),
++      per('network', 'rss'),
++      per('gpu', 'rss'),
++      per('browser', 'rss'),
++    ]
++      .map((v) => v.toFixed(0))
++      .join(' | ') +
++    ' |',
++);
++console.log(ready === K ? 'OK' : 'FAIL');
++await b.close().catch(() => {});
++srv.close();
++process.exit(ready === K ? 0 : 1);
+diff --git a/x86jit/x86.mjs b/x86jit/x86.mjs
+index 109b5caf..d7af856c 100644
+--- a/x86jit/x86.mjs
++++ b/x86jit/x86.mjs
+@@ -26,10 +26,10 @@ export {
+   RNAMES,
+ } from './cpu/consts.mjs?v=3';
+ export { makeMachine, lin } from './cpu/machine.mjs?v=3';
+-export { elfInterp, loadElf } from './cpu/elf.mjs?v=17';
++export { elfInterp, loadElf } from './cpu/elf.mjs?v=18';
+ export { decode, ENDS } from './cpu/decode.mjs?v=9';
+ export { flagsOf, rflags, cond } from './cpu/flags.mjs?v=3';
+-export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=17';
++export { getIns, resetCaches, iAddr, interpBlock } from './cpu/interp.mjs?v=18';
+ export { exportFiles } from './os/files.mjs?v=5';
+ export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=4';
+-export { doSyscall } from './os/syscalls.mjs?v=17';
++export { doSyscall } from './os/syscalls.mjs?v=18';

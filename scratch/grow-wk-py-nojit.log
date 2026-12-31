@@ -1,0 +1,34 @@
+start    rss 666 pss 571 private 515 (dirty 489) shared 151 anon 482 | workers alive 2 (made 8) {"inkwasi-start.js":2,"x86-worker.js":0}
+run   1   3914 ms rss 727 pss 633 private 576 (dirty 551) shared 151 anon 544 | workers alive 2 (made 9) {"inkwasi-start.js":2,"x86-worker.js":0}
+run   2   3955 ms rss 797 pss 702 private 646 (dirty 620) shared 151 anon 613 | workers alive 2 (made 10) {"inkwasi-start.js":2,"x86-worker.js":0}
+run   3   3956 ms rss 833 pss 739 private 682 (dirty 657) shared 151 anon 650 | workers alive 2 (made 11) {"inkwasi-start.js":2,"x86-worker.js":0}
+run   4   4006 ms rss 911 pss 816 private 760 (dirty 734) shared 151 anon 727 | workers alive 2 (made 12) {"inkwasi-start.js":2,"x86-worker.js":0}
+run   5   4465 ms rss 962 pss 867 private 811 (dirty 785) shared 151 anon 778 | workers alive 2 (made 13) {"inkwasi-start.js":2,"x86-worker.js":0}
+run   6   4424 ms rss 1032 pss 937 private 881 (dirty 855) shared 151 anon 848 | workers alive 1 (made 14) {"inkwasi-start.js":1,"x86-worker.js":0}
+run   7   4426 ms rss 1083 pss 988 private 932 (dirty 906) shared 151 anon 899 | workers alive 2 (made 16) {"inkwasi-start.js":2,"x86-worker.js":0}
+run   8   4430 ms rss 1161 pss 1067 private 1010 (dirty 985) shared 151 anon 978 | workers alive 2 (made 17) {"inkwasi-start.js":2,"x86-worker.js":0}
+run   9   4459 ms rss 1216 pss 1121 private 1065 (dirty 1039) shared 151 anon 1032 | workers alive 2 (made 18) {"inkwasi-start.js":2,"x86-worker.js":0}
+run  10   4590 ms rss 1262 pss 1167 private 1111 (dirty 1085) shared 151 anon 1078 | workers alive 2 (made 19) {"inkwasi-start.js":2,"x86-worker.js":0}
+idle   10 s      rss 1242 pss 1147 private 1091 (dirty 1065) shared 151 anon 1058 | workers alive 2 (made 19) {"inkwasi-start.js":2,"x86-worker.js":0}
+idle   20 s      rss 1241 pss 1146 private 1090 (dirty 1064) shared 151 anon 1057 | workers alive 2 (made 19) {"inkwasi-start.js":2,"x86-worker.js":0}
+mappings whose Rss grew most (start -> end):
+  7f16c1000000-7f16c2951000 rw-p [anon] size 25 MB, rss +25 -> 25 (pss 25) [new]
+  7f2298000000-7f2299c3d000 rw-p [anon] size 28 MB, rss +24 -> 24 (pss 24) [new]
+  7f11b6ed4000-7f11b8cc0000 rw-p [anon] size 30 MB, rss +24 -> 24 (pss 24) [new]
+  7f11b4e59000-7f11b6bbc000 rw-p [anon] size 29 MB, rss +24 -> 24 (pss 24) [new]
+  7f2287aeb000-7f2289020000 rw-p [anon] size 21 MB, rss +17 -> 17 (pss 17) [new]
+  7f2459800000-7f245b039000 rw-p [anon] size 24 MB, rss +16 -> 16 (pss 16) [new]
+
+=== SUMMARY ===
+[container-WebKit 26.6] python3 -c 'print(1)' (X86_JIT=0), 10 runs, web process MB
+| | Rss | Pss | Private | Private_Dirty | Shared | Anonymous |
+|---|---|---|---|---|---|---|
+| start (after 1 warm-up run) | 666 | 571 | 515 | 489 | 151 | 482 |
+| after run 10 | 1262 | 1167 | 1111 | 1085 | 151 | 1078 |
+| idle 10 s | 1242 | 1147 | 1091 | 1065 | 151 | 1058 |
+| idle 20 s | 1241 | 1146 | 1090 | 1064 | 151 | 1057 |
+per run (least squares, lower = better): Rss 60.4, Pss 60.4, Private_Dirty 60.4, Shared 0.0 MB
+kept at the end vs start: Rss 574 MB (57.4 per run); in mappings that existed at the start 1, in new mappings 738
+Workers alive at the end 2 (made 19); max alive after a run 2
+runs with a wrong output 0
+OK

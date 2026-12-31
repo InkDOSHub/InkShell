@@ -1,0 +1,28 @@
+cancelled: INK-UPDATE-OSC inkupdate and sw.js UPD_MIN update the page
+cancelled: XEOS-MEM2
+cancelled: VK-ON guest Vulkan on WebGPU
+cancelled: S4 swap give-back on WebKit
+cancelled: SW-SWITCH the first start after an update that brings a new service worker
+cancelled: APP-PARTS the page's own parts (find bar, failed starts, trace of a dead start, roomtest)
+cancelled: boot4g
+cancelled: CATUP-PAGE
+cancelled: OFFLINE-GREP
+cancelled: RELAY-LOCAL Network through a local relay (WebKit, Chromium)
+cancelled: WASM-MANY hundreds of short programs
+cancelled: DISP-WL Wayland windows (vkcube)
+cancelled: ST1 memory self-test button
+cancelled: DISK-SAFE a start never deletes a saved disk it cannot read
+cancelled: WASI-FREEZE
+cancelled: JITTAIL-IOS tail calls on iPhone/iPad and the way back after a crash
+cancelled: DATA-OPFS ~ on OPFS, 1 GB + move
+cancelled: START-PARTS the engine's start
+cancelled: HOST-TOOLS InkShell tools on the runner (no browser)
+cancelled: BF1 upgrade (saved disk 0.2.0 -> 0.3.0)
+cancelled: NET-AFTER2 relay session
+cancelled: offline1
+cancelled: PAGE-SMALL Small page checks in WebKit
+cancelled: DEV-CHECK inkcheck reliability score on the real page
+cancelled: WORKER-START the programs' Workers start in every browser
+cancelled: S3 big swap on WebKit
+=== SUMMARY ===
+OK   CI-ONLY fe1f73144034e7d36cde6c4786215944dc0a6349: kept Linux test, S3 big swap on WebKit, TIDY, X86-MATRIX real x86-64 programs on x86jit (report-only)

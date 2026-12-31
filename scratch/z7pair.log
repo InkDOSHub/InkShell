@@ -1,0 +1,6 @@
+before | b: x86run rating | yes | 1775 | | b: qemu rating | yes | 237 | 
+InkShell-bs | b: x86run rating | yes | 1407 | | b: qemu rating | yes | 256 | 
+before | b: x86run rating | yes | 1550 | | b: qemu rating | yes | 265 | 
+InkShell-bs | b: x86run rating | yes | 1529 | | b: qemu rating | yes | 238 | 
+InkShell-bs | b: x86run rating | yes | 1236 | | b: qemu rating | yes | 185 | 
+before | b: x86run rating | yes | 1267 | | b: qemu rating | yes | 208 | 

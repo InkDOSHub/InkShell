@@ -1,0 +1,7 @@
+X86-WARMUP2: merge #1054's new head (main a2b6b4d3); only the 10g256 warm-up remains
+
+run() kept at 100 lines: the interpreted-block count lives in the warm-up state (hw.ib, counted in due), same
+order of counting as before; comment moved above due.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01Sq8Xj1CvRBMBL7WMU6g3zE
