@@ -11,7 +11,10 @@ plain accesses. SMP: the granule's two 64-bit words under pair_lock
 (excl.granuleShared). KW_ISA_LRCPC reports LDAPR (HWCAP_LRCPC,
 ID_AA64ISAR1_EL1.LRCPC = 1), which kwemu already ran as LDAR. A kernel patch
 at the end of the series lists them as uscat and lrcpc (kw.isa=-uscat,
--lrcpc turn them off).
+-lrcpc turn them off). A second kernel patch gives a SIGBUS for an alignment
+fault an esr_context record (DFSC 0x21), as arm64 does: Wine needs it to raise
+EXCEPTION_DATATYPE_MISALIGNMENT, which FEX handles for an access that crosses
+16 bytes (x86 code with TSO emulation on).
 ---
 diff --git a/include/kw_emu.h b/include/kw_emu.h
 index 6e6c916..3956485 100644
@@ -38,14 +41,112 @@ index 6e6c916..3956485 100644
  /* The KW_ISA_* features this kwemu build implements. */
  uint64_t kw_isa_supported(void);
 diff --git a/kernel/patches/linux/series b/kernel/patches/linux/series
-index 1600ab5..b04422a 100644
+index 1600ab5..b662d11 100644
 --- a/kernel/patches/linux/series
 +++ b/kernel/patches/linux/series
-@@ -45,3 +45,4 @@ wasm-kwbt-a-Bluetooth-HCI-transport-to-the-JavaScrip.patch
+@@ -45,3 +45,5 @@ wasm-kwbt-a-Bluetooth-HCI-transport-to-the-JavaScrip.patch
  wasm-kwusb-a-USB-host-controller-served-by-the-JavaS.patch
  wasm-add-kw_defconfig.patch
  wasm-yield-the-CPU-after-a-kwemu-spin-wait-stop.patch
 +wasm-report-FEAT_LSE2-and-FEAT_LRCPC-as-uscat-and-lrcpc.patch
++wasm-give-an-alignment-fault-signal-an-ESR-record.patch
+diff --git a/kernel/patches/linux/wasm-give-an-alignment-fault-signal-an-ESR-record.patch b/kernel/patches/linux/wasm-give-an-alignment-fault-signal-an-ESR-record.patch
+new file mode 100644
+index 0000000..4882726
+--- /dev/null
++++ b/kernel/patches/linux/wasm-give-an-alignment-fault-signal-an-ESR-record.patch
+@@ -0,0 +1,91 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: InkShell <noreply@inkdoshub.github.io>
++Date: Thu, 31 Dec 2026 16:00:00 +0000
++Subject: [PATCH] wasm: give an alignment fault's signal frame an ESR record
++
++As arm64 does, a SIGBUS for an alignment fault (BUS_ADRALN) carries an
++esr_context record in __reserved[] after the FPSIMD one: a data abort with
++DFSC 0x21, or a PC alignment fault when the address is the pc. Wine's
++arm64 signal handler raises EXCEPTION_DATATYPE_MISALIGNMENT only from that
++syndrome (else a read access violation), and FEX, Wine's x86 emulator,
++handles that exception by running an atomic access that crosses 16 bytes
++(an x86 load or store with TSO emulation on) without the atomic.
++
++---
++diff --git a/arch/wasm/kernel/signal.c b/arch/wasm/kernel/signal.c
++--- a/arch/wasm/kernel/signal.c
+++++ b/arch/wasm/kernel/signal.c
++@@ -7,8 +7,12 @@
++  * pc and pstate (NZCV, EL0t) and, in __reserved[], an fpsimd_context record
++  * (FPSR, FPCR, V0..V31) followed by the null terminator; above the frame a
++  * frame record {x29, x30} that the handler's x29 points to. There is no SVE,
++- * SME, GCS, POE, TPIDR2 or FPMR state, and no ESR record (kwemu reports no
++- * syndrome). With nothing else in __reserved[] the frame has a fixed size.
+++ * SME, GCS, POE, TPIDR2 or FPMR state. An alignment fault (SIGBUS,
+++ * BUS_ADRALN) also gets an esr_context record, as on arm64, with the syndrome
+++ * of a data abort (DFSC 0x21) or of a PC alignment fault: Wine raises
+++ * EXCEPTION_DATATYPE_MISALIGNMENT only from that, and FEX (its x86 emulator)
+++ * then runs an atomic access that crosses 16 bytes. kwemu reports no other
+++ * syndrome. The frame has a fixed size (sizeof(struct rt_sigframe)).
++  *
++  * There is no vDSO: a handler returns (x30) to sa_restorer when SA_RESTORER
++  * is set (musl and glibc always set it), else to the [sigpage] trampoline
++@@ -39,8 +43,23 @@
++ 	u64 lr;
++ };
++ 
++-/* Records in uc.uc_mcontext.__reserved[]: FPSIMD at 0, then the terminator. */
+++/*
+++ * Records in uc.uc_mcontext.__reserved[]: FPSIMD at 0, then ESR (alignment
+++ * faults only), then the terminator.
+++ */
++ #define KW_SIG_END_OFFSET	round_up(sizeof(struct fpsimd_context), 16)
+++#define KW_ESR_ELx_IL		(1UL << 25)
+++#define KW_ESR_DABT_ALIGN	((0x24UL << 26) | KW_ESR_ELx_IL | 0x21)	/* EC DABT_LOW, DFSC alignment */
+++#define KW_ESR_PC_ALIGN		((0x22UL << 26) | KW_ESR_ELx_IL)
+++
+++/* The syndrome an arm64 kernel would put in the frame, or 0 for none. */
+++static u64 kw_signal_esr(struct ksignal *ksig, struct pt_regs *regs)
+++{
+++	if (ksig->sig != SIGBUS || ksig->info.si_code != BUS_ADRALN)
+++		return 0;
+++	return (unsigned long)ksig->info.si_addr == regs->user.pc ?
+++		KW_ESR_PC_ALIGN : KW_ESR_DABT_ALIGN;
+++}
++ 
++ unsigned long signal_minsigstksz __ro_after_init;
++ 
++@@ -181,7 +200,7 @@
++ }
++ 
++ static int setup_sigframe(struct rt_sigframe __user *sf, struct pt_regs *regs,
++-			  sigset_t *set)
+++			  sigset_t *set, u64 esr)
++ {
++ 	struct sigcontext __user *sc = &sf->uc.uc_mcontext;
++ 	struct fpsimd_context __user *fpsimd =
++@@ -190,6 +209,15 @@
++ 		(struct _aarch64_ctx __user *)(sc->__reserved + KW_SIG_END_OFFSET);
++ 	int err = 0;
++ 
+++	if (esr) {
+++		struct esr_context __user *e = (struct esr_context __user *)end;
+++
+++		err |= __put_user(ESR_MAGIC, &e->head.magic);
+++		err |= __put_user(sizeof(struct esr_context), &e->head.size);
+++		err |= __put_user(esr, &e->esr);
+++		end = (struct _aarch64_ctx __user *)(e + 1);
+++	}
+++
++ 	err |= __copy_to_user(sc->regs, regs->user.x, sizeof(sc->regs));
++ 	err |= __put_user(regs->user.sp, &sc->sp);
++ 	err |= __put_user(regs->user.pc, &sc->pc);
++@@ -230,7 +258,7 @@
++ 	err |= __put_user(0, &frame->uc.uc_flags);
++ 	err |= __put_user(NULL, &frame->uc.uc_link);
++ 	err |= __save_altstack(&frame->uc.uc_stack, regs->user.sp);
++-	err |= setup_sigframe(frame, regs, set);
+++	err |= setup_sigframe(frame, regs, set, kw_signal_esr(ksig, regs));
++ 	err |= __put_user(regs->user.x[29], &next_frame->fp);
++ 	err |= __put_user(regs->user.x[30], &next_frame->lr);
++ 	if (ksig->ka.sa.sa_flags & SA_SIGINFO)
 diff --git a/kernel/patches/linux/wasm-report-FEAT_LSE2-and-FEAT_LRCPC-as-uscat-and-lrcpc.patch b/kernel/patches/linux/wasm-report-FEAT_LSE2-and-FEAT_LRCPC-as-uscat-and-lrcpc.patch
 new file mode 100644
 index 0000000..121ec09

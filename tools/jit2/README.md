@@ -5,7 +5,7 @@ from upstream [pithings/unkernel](https://github.com/pithings/unkernel) at the v
 of upstream's `release.yml`. Upstream builds are reproducible, so the result must equal the npm package's `unkernel.wasm` (sha256 462be42a…).
 
 `build.sh jit2` builds the same commit plus `patches/*.patch` into `vendor/unkernel-jit2/unkernel.wasm`, the bundle the
-page loads. The patches touch kwemu's sources (`src/`), plus two kernel patches at the end of the series (0005, 0011).
+page loads. The patches touch kwemu's sources (`src/`), plus kernel patches at the end of the series (0005, 0011).
 `include/kw_emu.h` keeps ABI 6 (0011 only adds two `KW_ISA_*` bits), so the bundle pairs with the vendored `web.mjs`.
 
 `build.sh trial` and `trialstats` build the jit2 and stats trees plus `trial/*.patch`: patches being measured, never served (none now).
@@ -29,7 +29,7 @@ stays a CI artifact (`jit-build.yml`, `modes=["stats"]`) and is never served.
 | 0008 | InkShell (docs/JIT2-JUMPS.md): the interpreter samples one jump in 16, and a region takes the blocks its members really jump to; no change in compiled code; off with `kwemu.edges=0` | RAW-SET, geometric mean of 10 programs, time against 0006: WebKit without tail calls 0.72 and 0.70, Chromium 0.81 and 0.81 |
 | 0009 | InkShell: 0007 with 12 seats and 0008 are the default; `?kwemu=edges=0.seats=16` is the engine before them | - |
 | 0010 | upstream 9ed4458 (#342), ported: without tail calls a v1 module chains through a loop in `enter` (no `return_call_indirect`); on with `kwemu.chain=1` (`?kwemu=chain=1`), off by default until the iPad check | to measure (JIT2-CHAIN-LOOP) |
-| 0011 | InkShell (X86-LSE2): FEAT_LSE2: LDAR, LDAPR, STLR, LDXR, STXR, CAS, SWP and LD<op> may be unaligned inside their 16-byte granule (across one, and the pairs, still an alignment fault); reported as `uscat` (HWCAP, ID_AA64MMFR2_EL1.AT = 1), and LDAPR as `lrcpc`; a kernel patch lists both (`kw.isa=-uscat,-lrcpc` turns them off). Aligned accesses take the same path; the JIT hands a misaligned atomic back to the interpreter as before. Why: FEX (x86 emulator for Wine) turns x86 loads into LDAPR and expects LSE2 | ua.c probe in the page: faults before, none after |
+| 0011 | InkShell (X86-LSE2): FEAT_LSE2: LDAR, LDAPR, STLR, LDXR, STXR, CAS, SWP and LD<op> may be unaligned inside their 16-byte granule (across one, and the pairs, still an alignment fault); reported as `uscat` (HWCAP, ID_AA64MMFR2_EL1.AT = 1), and LDAPR as `lrcpc`; a kernel patch lists both (`kw.isa=-uscat,-lrcpc` turns them off). Aligned accesses take the same path; the JIT hands a misaligned atomic back to the interpreter as before. A second kernel patch gives an alignment fault's SIGBUS an `esr_context` record (DFSC 0x21), as arm64 does: Wine raises EXCEPTION_DATATYPE_MISALIGNMENT only from it, and FEX then runs an access that crosses 16 bytes. Why: FEX (x86 emulator for Wine) turns x86 loads into LDAPR and expects LSE2 | ua.c probe in the page: faults before, none after |
 
 The page passes the switches as `?kwemu=ldarc=0,spin=0,yield=0` (kernel command line, read by kwemu; `unkernel.js`).
 
