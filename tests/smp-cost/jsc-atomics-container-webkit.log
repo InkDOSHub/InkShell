@@ -1,0 +1,7 @@
+[container-WebKit] (WPE MiniBrowser 2359, x86-64), 1 round, Worker of a cross-origin isolated page, median of 7, 5e7 iterations
+plain 16 MB: 38 ms | shared 16 MB: 37 ms | plain 1024 MB: 39 ms | shared 1024 MB: 39 ms   (plain load+add+store loop)
++ i32.atomic.load per iteration: plain 321 / shared 321 ms
++ i32.atomic.store per iteration: plain 321 / shared 321 ms
++ i32.atomic.rmw.add per iteration: plain 320 / shared 404 ms
+[Node 22, V8] same loop: none 53-75 ms, atomic.load 56-61 ms, atomic.store 391-416 ms, rmw 622-637 ms
+=> shared memory itself costs nothing in JSC; every wasm atomic op, even atomic.load, costs ~5.6 ns in JSC (V8: atomic.load ~free).

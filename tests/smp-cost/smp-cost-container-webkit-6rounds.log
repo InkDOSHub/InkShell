@@ -1,0 +1,88 @@
+[92s] [container-WebKit] r1 P1: {"cfg":"P1","round":1,"nproc":1,"online":"0","awk":5374.5,"gzip":3264.5,"shloop":3519.5,"z1":null,"busyAwk":1.0474791972589357,"awkCpu":0,"irqAwkPerS":100.81093973604708,"idleCpu":0.07899210078992093,"irqIdlePerS":7.831862793694855,"irqIdle":"0:6325=6325 ALL=7905","kwmove":"","load":0.91}
+[92s] gate: waiting (WPEWebProcess, load 1.29)
+[204s] [container-WebKit] r1 W1: {"cfg":"W1","round":1,"nproc":1,"online":"0","awk":7174.5,"gzip":2549.5,"shloop":3420,"z1":null,"busyAwk":1.0842252210330379,"awkCpu":0,"irqAwkPerS":101.2562433782352,"idleCpu":0.07298905164225405,"irqIdlePerS":8.033721795189685,"irqIdle":"0:6810=6810 ALL=8252","kwmove":"","load":0.93}
+[204s] gate: waiting (WPEWebProcess, load 0.85)
+[329s] [container-WebKit] r1 S1: {"cfg":"S1","round":1,"nproc":1,"online":"0","awk":7084.5,"gzip":4714.5,"shloop":4409,"z1":null,"busyAwk":1.0971428571428592,"awkCpu":0,"irqAwkPerS":103.17965023847377,"idleCpu":0.08399160083991636,"irqIdlePerS":9.523809523809524,"irqIdle":"0:7770=7770 ALL=9248","kwmove":"released 3174 resumed 3172 moved 0 restarted 0 dropped 0 lost 0 hinted 0 followed 0","load":0.61}
+[329s] gate: waiting (WPEWebProcess, load 0.97)
+[457s] [container-WebKit] r1 W2: {"cfg":"W2","round":1,"nproc":2,"online":"0-1","awk":8425,"gzip":4275,"shloop":4739,"z1":null,"busyAwk":1.0701983608504595,"awkCpu":1,"irqAwkPerS":111.33131266029378,"idleCpu":0.08799120087991157,"irqIdlePerS":16.81380815395298,"irqIdle":"0:7149=10114 ALL=12058","kwmove":"released 2746 resumed 2316 moved 430 restarted 10 dropped 440 lost 0 hinted 586 followed 395","load":0.7}
+[457s] gate: waiting (WPEWebProcess, load 1.14)
+[589s] [container-WebKit] r1 W4: {"cfg":"W4","round":1,"nproc":4,"online":"0-3","awk":8459.5,"gzip":5659.5,"shloop":4885,"z1":null,"busyAwk":1.0727396329027854,"awkCpu":1,"irqAwkPerS":137.9585326953748,"idleCpu":0.09549045095490434,"irqIdlePerS":25.74021722957893,"irqIdle":"0:2181=13900 ALL=16079","kwmove":"released 1649 resumed 663 moved 986 restarted 28 dropped 1014 lost 0 hinted 1268 followed 984","load":0.89}
+[589s] gate: waiting (WPEWebProcess, load 1.01)
+[756s] [container-WebKit] r1 W1b: {"cfg":"W1b","round":1,"nproc":1,"online":"0","awk":4995,"gzip":3499.5,"shloop":3084.5,"z1":null,"busyAwk":1.1281835403073035,"awkCpu":0,"irqAwkPerS":103.37810337810339,"idleCpu":0.07549245075492406,"irqIdlePerS":7.737711423044491,"irqIdle":"0:5891=5891 ALL=7323","kwmove":"","load":0.8}
+[756s] gate: waiting (WPEWebProcess, load 1)
+[917s] [container-WebKit] r2 W1: {"cfg":"W1","round":2,"nproc":1,"online":"0","awk":5244,"gzip":2599,"shloop":3069.5,"z1":null,"busyAwk":1.0496515679442495,"awkCpu":0,"irqAwkPerS":101.43097643097643,"idleCpu":0.06499350064993487,"irqIdlePerS":7.53930856604335,"irqIdle":"0:5584=5584 ALL=7085","kwmove":"","load":0.8}
+[917s] gate: waiting (WPEWebProcess, load 0.97)
+[1072s] [container-WebKit] r2 S1: {"cfg":"S1","round":2,"nproc":1,"online":"0","awk":6084.5,"gzip":4220,"shloop":3949.5,"z1":null,"busyAwk":1.0604818882150466,"awkCpu":0,"irqAwkPerS":103.05160568780956,"idleCpu":0.07199280071992789,"irqIdlePerS":8.876326490131905,"irqIdle":"0:6996=6996 ALL=8528","kwmove":"released 3044 resumed 3042 moved 0 restarted 0 dropped 0 lost 0 hinted 0 followed 0","load":0.88}
+[1072s] gate: waiting (WPEWebProcess, load 0.84)
+[1246s] [container-WebKit] r2 W2: {"cfg":"W2","round":2,"nproc":2,"online":"0-1","awk":5899,"gzip":3479.5,"shloop":3695,"z1":null,"busyAwk":1.104147219629284,"awkCpu":1,"irqAwkPerS":112.03969704883781,"idleCpu":0.0729927007299274,"irqIdlePerS":15.427352547249368,"irqIdle":"0:5297=8577 ALL=10527","kwmove":"released 2651 resumed 2198 moved 453 restarted 7 dropped 460 lost 0 hinted 637 followed 437","load":0.86}
+[1246s] gate: waiting (WPEWebProcess, load 1.12)
+[1362s] [container-WebKit] r2 W4: {"cfg":"W4","round":2,"nproc":4,"online":"0-3","awk":6595,"gzip":4295,"shloop":4144.5,"z1":null,"busyAwk":1.1451696228689496,"awkCpu":0,"irqAwkPerS":134.28331936295055,"idleCpu":0.07898815177723403,"irqIdlePerS":23.30886728823646,"irqIdle":"0:1964=11941 ALL=13852","kwmove":"released 1684 resumed 708 moved 976 restarted 37 dropped 1013 lost 0 hinted 1235 followed 974","load":0.8}
+[1362s] gate: waiting (WPEWebProcess, load 0.81)
+[1472s] [container-WebKit] r2 W1b: {"cfg":"W1b","round":2,"nproc":1,"online":"0","awk":5825,"gzip":2840,"shloop":3030,"z1":null,"busyAwk":1.0708191126279865,"awkCpu":0,"irqAwkPerS":101.20950924509941,"idleCpu":0.06549017647352838,"irqIdlePerS":7.785381334920163,"irqIdle":"0:6297=6297 ALL=7690","kwmove":"","load":0.58}
+[1472s] gate: waiting (WPEWebProcess, load 0.85)
+[1627s] [container-WebKit] r2 P1: {"cfg":"P1","round":2,"nproc":1,"online":"0","awk":6604.5,"gzip":2285,"shloop":3874.5,"z1":null,"busyAwk":1.069767441860464,"awkCpu":0,"irqAwkPerS":101.92652329749103,"idleCpu":0.08399160083991636,"irqIdlePerS":7.835358294073891,"irqIdle":"0:6583=6583 ALL=8142","kwmove":"","load":0.92}
+[1628s] gate: waiting (WPEWebProcess, load 0.85)
+[1839s] [container-WebKit] r3 S1: {"cfg":"S1","round":3,"nproc":1,"online":"0","awk":7774.5,"gzip":4779.5,"shloop":4824.5,"z1":null,"busyAwk":1.0787671232876745,"awkCpu":0,"irqAwkPerS":104.05590156463619,"idleCpu":0.08299170082991685,"irqIdlePerS":8.976838764072806,"irqIdle":"0:8576=8576 ALL=10315","kwmove":"released 3437 resumed 3434 moved 0 restarted 0 dropped 0 lost 0 hinted 0 followed 0","load":0.71}
+[1839s] gate: waiting (WPEWebProcess, load 1.15)
+[1966s] [container-WebKit] r3 W2: {"cfg":"W2","round":3,"nproc":2,"online":"0-1","awk":6500,"gzip":4549.5,"shloop":5324,"z1":null,"busyAwk":1.0939393939393938,"awkCpu":0,"irqAwkPerS":113.6094674556213,"idleCpu":0.09098635204719258,"irqIdlePerS":16.416207905569607,"irqIdle":"0:7428=10133 ALL=11905","kwmove":"released 3829 resumed 3349 moved 479 restarted 12 dropped 491 lost 0 hinted 620 followed 449","load":0.75}
+[1966s] gate: waiting (WPEWebProcess, load 0.93)
+[2142s] [container-WebKit] r3 W4: {"cfg":"W4","round":3,"nproc":4,"online":"0-3","awk":6004.5,"gzip":3669.5,"shloop":4015,"z1":null,"busyAwk":1.1054030115146138,"awkCpu":2,"irqAwkPerS":155.2912788693554,"idleCpu":0.07699615019249069,"irqIdlePerS":21.474978921787432,"irqIdle":"0:1959=12007 ALL=14006","kwmove":"released 1506 resumed 559 moved 947 restarted 30 dropped 977 lost 0 hinted 1264 followed 947","load":0.7}
+[2142s] gate: waiting (WPEWebProcess, load 1.3)
+[2249s] [container-WebKit] r3 W1b: {"cfg":"W1b","round":3,"nproc":1,"online":"0","awk":5824.5,"gzip":3014.5,"shloop":2879,"z1":null,"busyAwk":1.0912240184757482,"awkCpu":0,"irqAwkPerS":102.70774976657329,"idleCpu":0.06399360063993678,"irqIdlePerS":7.7873121372947764,"irqIdle":"0:5903=5903 ALL=7256","kwmove":"","load":0.93}
+[2249s] gate: waiting (WPEWebProcess, load 0.94)
+[2430s] [container-WebKit] r3 P1: {"cfg":"P1","round":3,"nproc":1,"online":"0","awk":4764.5,"gzip":2370,"shloop":2654.5,"z1":null,"busyAwk":1.0405348934391985,"awkCpu":0,"irqAwkPerS":101.23257223681553,"idleCpu":0.0594940505949411,"irqIdlePerS":7.588532883642496,"irqIdle":"0:5277=5277 ALL=6892","kwmove":"","load":0.82}
+[2430s] gate: waiting (WPEWebProcess, load 0.88)
+[2525s] [container-WebKit] r3 W1: {"cfg":"W1","round":3,"nproc":1,"online":"0","awk":4040,"gzip":2250,"shloop":2574.5,"z1":null,"busyAwk":1.078362573099415,"awkCpu":0,"irqAwkPerS":97.45093616061358,"idleCpu":0.19848015198480148,"irqIdlePerS":17.310649273349537,"irqIdle":"0:4780=4780 ALL=5923","kwmove":"","load":0.63}
+[2525s] gate: waiting (WPEWebProcess, load 1.05)
+[2633s] [container-WebKit] r4 W2: {"cfg":"W2","round":4,"nproc":2,"online":"0-1","awk":5549.5,"gzip":3690,"shloop":3170,"z1":null,"busyAwk":1.180837899946972,"awkCpu":1,"irqAwkPerS":119.88304093567251,"idleCpu":0.06899310068993078,"irqIdlePerS":15.969053759174766,"irqIdle":"0:5526=7922 ALL=9565","kwmove":"released 2504 resumed 2080 moved 423 restarted 8 dropped 431 lost 0 hinted 563 followed 404","load":0.75}
+[2633s] gate: waiting (WPEWebProcess, load 1.16)
+[2742s] [container-WebKit] r4 W4: {"cfg":"W4","round":4,"nproc":4,"online":"0-3","awk":5545,"gzip":3569,"shloop":3534.5,"z1":null,"busyAwk":1.077823691460056,"awkCpu":3,"irqAwkPerS":129.0646999664767,"idleCpu":0.08199590020498977,"irqIdlePerS":24.15674603174603,"irqIdle":"0:1756=10867 ALL=13028","kwmove":"released 1291 resumed 349 moved 942 restarted 33 dropped 975 lost 0 hinted 1239 followed 941","load":0.83}
+[2742s] gate: waiting (WPEWebProcess, load 0.93)
+[2841s] [container-WebKit] r4 W1b: {"cfg":"W1b","round":4,"nproc":1,"online":"0","awk":5544,"gzip":2259.5,"shloop":2804.5,"z1":null,"busyAwk":1.0686850429281496,"awkCpu":0,"irqAwkPerS":102.72628135223555,"idleCpu":0.06399680015999205,"irqIdlePerS":8.036112902425716,"irqIdle":"0:5393=5393 ALL=6926","kwmove":"","load":0.66}
+[2842s] gate: waiting (WPEWebProcess, load 0.9)
+[2979s] [container-WebKit] r4 P1: {"cfg":"P1","round":4,"nproc":1,"online":"0","awk":4699.5,"gzip":2209,"shloop":2559,"z1":null,"busyAwk":1.0583153347732164,"awkCpu":0,"irqAwkPerS":102.69254852849092,"idleCpu":0.05099490050994881,"irqIdlePerS":7.391239644823652,"irqIdle":"0:4943=4943 ALL=6473","kwmove":"","load":0.87}
+[2979s] gate: waiting (WPEWebProcess, load 1)
+[3076s] [container-WebKit] r4 W1: {"cfg":"W1","round":4,"nproc":1,"online":"0","awk":4629.5,"gzip":2145,"shloop":2574,"z1":null,"busyAwk":1.094862420627282,"awkCpu":0,"irqAwkPerS":103.28726186029137,"idleCpu":0.06449355064493582,"irqIdlePerS":7.4415835689834795,"irqIdle":"0:5044=5044 ALL=6705","kwmove":"","load":0.72}
+[3077s] gate: waiting (WPEWebProcess, load 0.89)
+[3184s] [container-WebKit] r4 S1: {"cfg":"S1","round":4,"nproc":1,"online":"0","awk":5674.5,"gzip":3549.5,"shloop":3099.5,"z1":null,"busyAwk":1.0852713178294593,"awkCpu":0,"irqAwkPerS":103.62949581212021,"idleCpu":0.05799420057994255,"irqIdlePerS":8.58220061514039,"irqIdle":"0:6254=6254 ALL=7766","kwmove":"released 2655 resumed 2653 moved 0 restarted 0 dropped 0 lost 0 hinted 0 followed 0","load":0.64}
+[3184s] gate: waiting (WPEWebProcess, load 1.08)
+[3291s] [container-WebKit] r5 W4: {"cfg":"W4","round":5,"nproc":4,"online":"0-3","awk":5309.5,"gzip":3449,"shloop":3599,"z1":null,"busyAwk":1.1706248947279752,"awkCpu":3,"irqAwkPerS":146.913985554826,"idleCpu":0.0584941505849416,"irqIdlePerS":20.43853556900486,"irqIdle":"0:1601=10306 ALL=12292","kwmove":"released 1502 resumed 618 moved 884 restarted 35 dropped 919 lost 0 hinted 1272 followed 882","load":0.77}
+[3291s] gate: waiting (WPEWebProcess, load 0.63)
+[3423s] [container-WebKit] r5 W1b: {"cfg":"W1b","round":5,"nproc":1,"online":"0","awk":3834.5,"gzip":2250,"shloop":2370,"z1":null,"busyAwk":1.0494450050454078,"awkCpu":0,"irqAwkPerS":98.27711720456199,"idleCpu":0.17947307903814444,"irqIdlePerS":16.119432595972622,"irqIdle":"0:4588=4588 ALL=5823","kwmove":"","load":0.88}
+[3423s] gate: waiting (WPEWebProcess, load 0.94)
+[3516s] [container-WebKit] r5 P1: {"cfg":"P1","round":5,"nproc":1,"online":"0","awk":4029.5,"gzip":2149.5,"shloop":2390,"z1":null,"busyAwk":1.0344827586206888,"awkCpu":0,"irqAwkPerS":102.28558497397603,"idleCpu":0.0574971251437431,"irqIdlePerS":7.491194126110036,"irqIdle":"0:4536=4536 ALL=6037","kwmove":"","load":0.67}
+[3516s] gate: waiting (WPEWebProcess, load 0.73)
+[3608s] [container-WebKit] r5 W1: {"cfg":"W1","round":5,"nproc":1,"online":"0","awk":4195,"gzip":2394,"shloop":2549.5,"z1":null,"busyAwk":1.0654205607476641,"awkCpu":0,"irqAwkPerS":101.87063331079558,"idleCpu":0.061993800619937756,"irqIdlePerS":7.639646790356186,"irqIdle":"0:4771=4771 ALL=6138","kwmove":"","load":0.53}
+[3608s] gate: waiting (WPEWebProcess, load 0.71)
+[3714s] [container-WebKit] r5 S1: {"cfg":"S1","round":5,"nproc":1,"online":"0","awk":5534.5,"gzip":3304.5,"shloop":3229,"z1":null,"busyAwk":1.0825587752870416,"awkCpu":0,"irqAwkPerS":104.69441984056688,"idleCpu":0.056497175141243416,"irqIdlePerS":8.532592519099117,"irqIdle":"0:6046=6046 ALL=7630","kwmove":"released 2601 resumed 2599 moved 0 restarted 0 dropped 0 lost 0 hinted 0 followed 0","load":0.51}
+[3714s] gate: waiting (WPEWebProcess, load 0.8)
+[3819s] [container-WebKit] r5 W2: {"cfg":"W2","round":5,"nproc":2,"online":"0-1","awk":5330,"gzip":3434,"shloop":3459.5,"z1":null,"busyAwk":1.1165048543689302,"awkCpu":1,"irqAwkPerS":119.53564302557591,"idleCpu":0.06749662516874128,"irqIdlePerS":14.732142857142858,"irqIdle":"0:4675=7520 ALL=9475","kwmove":"released 1915 resumed 1465 moved 450 restarted 7 dropped 457 lost 0 hinted 669 followed 440","load":0.57}
+[3819s] gate: waiting (WPEWebProcess, load 1.1)
+[3923s] [container-WebKit] r6 W1b: {"cfg":"W1b","round":6,"nproc":1,"online":"0","awk":4834,"gzip":2909.5,"shloop":3424,"z1":null,"busyAwk":1.0991337824831555,"awkCpu":0,"irqAwkPerS":103.86699047263217,"idleCpu":0.06849315068493103,"irqIdlePerS":7.786925900208313,"irqIdle":"0:5754=5754 ALL=7179","kwmove":"","load":0.79}
+[3923s] gate: waiting (WPEWebProcess, load 1.32)
+[4080s] [container-WebKit] r6 P1: {"cfg":"P1","round":6,"nproc":1,"online":"0","awk":4605,"gzip":2384.5,"shloop":2694.5,"z1":524,"busyAwk":1.048072758770031,"awkCpu":0,"irqAwkPerS":101.54941373534339,"idleCpu":0.04349782510874479,"irqIdlePerS":6.199166831977782,"irqIdle":"0:12100=12100 ALL=15121","kwmove":"","load":0.94}
+[4080s] gate: waiting (WPEWebProcess, load 0.8)
+[4181s] [container-WebKit] r6 W1: {"cfg":"W1","round":6,"nproc":1,"online":"0","awk":4679,"gzip":2509,"shloop":2664,"z1":null,"busyAwk":1.0678080648794794,"awkCpu":0,"irqAwkPerS":102.21835580687255,"idleCpu":0.06849657517124166,"irqIdlePerS":7.738479091224764,"irqIdle":"0:5473=5473 ALL=6965","kwmove":"","load":0.57}
+[4181s] gate: waiting (WPEWebProcess, load 1.02)
+[4303s] [container-WebKit] r6 S1: {"cfg":"S1","round":6,"nproc":1,"online":"0","awk":5749.5,"gzip":4179.5,"shloop":4335,"z1":null,"busyAwk":1.0685110554405826,"awkCpu":0,"irqAwkPerS":101.82012847965738,"idleCpu":0.08599140085991396,"irqIdlePerS":9.126984126984127,"irqIdle":"0:7593=7593 ALL=9118","kwmove":"released 3099 resumed 3097 moved 0 restarted 0 dropped 0 lost 0 hinted 0 followed 0","load":0.73}
+[4304s] gate: waiting (WPEWebProcess, load 0.87)
+[4422s] [container-WebKit] r6 W2: {"cfg":"W2","round":6,"nproc":2,"online":"0-1","awk":5684.5,"gzip":4310,"shloop":4299.5,"z1":null,"busyAwk":1.182006699633117,"awkCpu":1,"irqAwkPerS":116.07281779990664,"idleCpu":0.08299585020748945,"irqIdlePerS":15.673048308699535,"irqIdle":"0:6311=9154 ALL=11061","kwmove":"released 2714 resumed 2288 moved 426 restarted 7 dropped 433 lost 0 hinted 586 followed 398","load":0.62}
+[4422s] gate: waiting (WPEWebProcess, load 0.96)
+[4540s] [container-WebKit] r6 W4: {"cfg":"W4","round":6,"nproc":4,"online":"0-3","awk":6389.5,"gzip":4104.5,"shloop":4384,"z1":null,"busyAwk":1.0901624043307827,"awkCpu":3,"irqAwkPerS":144.56738617812442,"idleCpu":0.07199640017999089,"irqIdlePerS":21.922428330522767,"irqIdle":"0:1897=12670 ALL=14870","kwmove":"released 1485 resumed 472 moved 1013 restarted 28 dropped 1040 lost 0 hinted 1268 followed 1010","load":0.84}
+=== SUMMARY ===
+[container-WebKit] medians of 6 rotating rounds (REPS 2 per boot); times ms, smaller = better; 7zz Tot rating, bigger = better
+| machine | boots | awk | gzip -6 | sh loop | 7zz -mmt1 | host CPU during 1 awk | host CPU idle | guest irq/s idle | guest irq/s awk |
+|---|---|---|---|---|---|---|---|---|---|
+| P1 | 6 | 4732 | 2328 | 2675 | 524 | 1.05 | 0.058 | 8 | 102 |
+| W1 | 6 | 4654 | 2452 | 2619 | - | 1.07 | 0.067 | 8 | 102 |
+| S1 | 6 | 5917 | 4200 | 4142 | - | 1.08 | 0.077 | 9 | 103 |
+| W2 | 6 | 5792 | 3983 | 3997 | - | 1.11 | 0.078 | 16 | 115 |
+| W4 | 6 | 6197 | 3887 | 4080 | - | 1.10 | 0.078 | 23 | 141 |
+| W1b | 6 | 5270 | 2875 | 2955 | - | 1.08 | 0.067 | 8 | 103 |
+[container-WebKit] P1 vs W1: awk +1.7%, gzip -5.1%, sh loop +2.1%, 7zz ? (time-like)
+[container-WebKit] S1 vs W1: awk +27.1%, gzip +71.3%, sh loop +58.1%, 7zz ? (time-like)
+[container-WebKit] W2 vs W1: awk +24.4%, gzip +62.5%, sh loop +52.6%, 7zz ? (time-like)
+[container-WebKit] W4 vs W1: awk +33.1%, gzip +58.6%, sh loop +55.8%, 7zz ? (time-like)
+[container-WebKit] W1b vs W1: awk +13.2%, gzip +17.3%, sh loop +12.8%, 7zz ? (time-like)
+[container-WebKit] A/A (W1b vs W1) largest gap 17.3%; failed boots 0
+[container-WebKit] RESULT OK
