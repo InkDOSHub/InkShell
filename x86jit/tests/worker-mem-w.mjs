@@ -112,7 +112,7 @@ async function modules(d, s, n, mb, opts, info) {
 
 async function x86(d, s, n, mb, opts, info) {
   const { prog = 'sum_reg.10000000', args = [] } = d;
-  const core = await import('../core.mjs?v=44');
+  const core = await import('../core.mjs?v=45');
   if (s !== 'import') {
     const m = core.makeMachine({});
     keep.push(m);
