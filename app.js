@@ -237,7 +237,7 @@ function typeSavedFile(m) {
 /** Linux ended, or did not start (m.boot): then again with 1 core, then twice after a wait, then Settings. */
 function linuxEnded(m) {
   const tryAgain = m.boot && bootTries < 2 && !new URLSearchParams(location.search).has('ukfail');
-  if (m.boot && (UKP.cpus || 1) > 1) startWithOneCore(m);
+  if (m.boot && cpusNow() > 1) startWithOneCore(m);
   else if (tryAgain) startLater(m);
   else {
     if (m.boot)
@@ -261,7 +261,7 @@ function dropEngine() {
 function startWithOneCore(m) {
   term.write(
     '\r\n\x1b[33m[unkernel did not start with ' +
-      UKP.cpus +
+      cpusNow() +
       ' cores (' +
       (m.error || '?') +
       '): trying 1 core]\x1b[0m\r\n',

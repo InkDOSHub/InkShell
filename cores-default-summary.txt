@@ -1,0 +1,4 @@
+[container-Chromium] saved 1 -> 1 CPU: boot 2770 ms (all CPUs online +1309 ms); PSS boot 571 / peak 679 MB; MemAvailable 970 MB; awk 13290 ms, gzip 5670 ms, sh loop 3610 ms; 2 x gzip 7930 ms = 1.43x; 7zz Tot -mmt1 408, -mmt1 408
+[container-Chromium] default -> 4 CPU: boot 3857 ms (all CPUs online +1125 ms); PSS boot 721 / peak 793 MB; MemAvailable 913 MB; awk 12960 ms, gzip 3969 ms, sh loop 3890 ms; 4 x gzip 7629 ms = 2.08x; 7zz Tot -mmt1 389, -mmt4 1160; idle 5 min CPU 6.9% of a host core, PSS 673 MB
+[container-Chromium] default (4) vs 1 CPU (smaller time = better): boot +39.2%, awk -2.5%, gzip -30.0%, sh loop +7.8%; PSS peak +114 MB; MemAvailable -57 MB; parallel gzip work 2.08x the 1-CPU throughput
+[container-Chromium] RESULT OK (host cores 4, mem 1024 MB, reps 2)
