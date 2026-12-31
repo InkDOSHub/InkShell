@@ -82,6 +82,11 @@ Owner 28/12, also standing:
   DX12. PROTON-AUDIT #1026: current DXVK needs Vulkan 1.3 + 51 features, not viable as is; first measure Zink's GL version on
   kwvk and compare DXVK 1.10.x / DXVK-macOS needs with kwvk, then pick WineD3D->Zink, old DXVK or adapted DXVK for the first
   D3D sample; DX12 waits for WebGPU bindless in Safari.
+- Speed-ups (owner 31/12, "Sim e depois a 1"): routine agent work (port a PR to main, ?v= bumps, gates, merge prep) runs
+  on a lighter model (sonnet); engine work keeps the strongest. Each PR is based on main, not stacked on another PR, unless
+  it truly depends on it. ?v= merge conflicts go through tools/resolve-v.mjs (X86-RESOLVE-V) instead of an agent round.
+  After multi-core: a GitHub workflow for paired WebKit A/Bs (main and head alternating in one job), used for merge
+  decisions only once its main-vs-main noise is measured and close to the local ~5%.
 - Before testing any new hypothesis, search the manager's records for earlier work on it (`docs/history/`, `git log`,
   ROADMAP, LIMITS, COMPARE, STATE, open and closed PRs) and build on it; list in the report what was already tried and
   why the new attempt differs. Owner 30/12, after the forced GC nudge was tested a second time.
