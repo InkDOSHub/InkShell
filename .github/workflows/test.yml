@@ -53,6 +53,9 @@ jobs:
       - name: a lasting "not saved" mark while /data is in memory (SEC-PERSIST2)
         timeout-minutes: 2
         run: set -o pipefail; node tests/disk-memory-mark.mjs 2>&1 | tee -a test.log
+      - name: resolve-v settles ?v= merge conflicts and leaves real ones (X86-RESOLVE-V)
+        timeout-minutes: 2
+        run: set -o pipefail; node tests/resolve-v.mjs 2>&1 | grep -v '^OK   ' | tee -a test.log
       - name: Summary
         if: always()
         run: |
