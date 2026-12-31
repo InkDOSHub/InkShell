@@ -1,0 +1,68 @@
+name: X86-WINE-FEX-CI Wine + FEX on arm64 (measurement)
+# Item X86-WINE-FEX-CI (measurement only, no product code): which Wine + x86 emulator dll prints hello32.exe (i686) and
+# hello64.exe (x86-64) on a real arm64 Linux, and whether the i386 crash seen in the page (c0000005 in i386 ntdll with
+# Alpine edge Wine 11.21 + FEX) comes from Alpine/musl or from the Wine/FEX versions. tests/x86-wine-fex/
+on:
+  push: # workflow_dispatch only sees workflows on main; this runs it from the item branch until then
+    branches: ['claude/x86-wine-fex-ci-*']
+    paths: ['tests/x86-wine-fex/**', '.github/workflows/x86-wine-fex.yml']
+  workflow_dispatch:
+concurrency:
+  group: x86-wine-fex-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  exe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: build hello32.exe / hello64.exe (mingw)
+        run: |
+          sudo apt-get install -y -qq gcc-mingw-w64-i686 gcc-mingw-w64-x86-64 > /dev/null
+          mkdir exe
+          i686-w64-mingw32-gcc -O1 -o exe/hello32.exe tests/x86-wine-fex/hello.c
+          x86_64-w64-mingw32-gcc -O1 -o exe/hello64.exe tests/x86-wine-fex/hello.c
+          ls -l exe
+      - uses: actions/upload-artifact@v4
+        with: { name: exe, path: exe }
+  cell:
+    needs: exe
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { cell: alp-apk,  wine: apk, emu: apk, need: '',  box: alpine:edge }   # (a) Alpine edge wine + edge fex-emu
+          - { cell: alp-ppa,  wine: apk, emu: ppa, need: ppa, box: alpine:edge }   # (b) Alpine edge wine + PPA FEX dlls
+          - { cell: alp-ho,   wine: apk, emu: ho,  need: ho,  box: alpine:edge }   #     Alpine edge wine + Hangover FEX dlls
+          - { cell: alp-box,  wine: apk, emu: box, need: ho,  box: alpine:edge }   #     Alpine edge wine + box64 WoW64 dll
+          - { cell: ubu-ho,   wine: ho,  emu: ho,  need: ho,  box: '' }            # (c) glibc: Hangover Wine + its FEX
+          - { cell: ubu-hoppa, wine: ho, emu: ppa, need: 'ho ppa', box: '' }       #     glibc: Hangover Wine + PPA FEX
+          - { cell: ubu-apt,  wine: apt, emu: ppa, need: ppa, box: 'ubuntu:25.10' } #    Ubuntu distro wine + PPA FEX
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with: { name: exe, path: exe }
+      - name: prep (${{ matrix.need }})
+        if: matrix.need != ''
+        env: { GH_TOKEN: '${{ github.token }}', NEED: '${{ matrix.need }}' }
+        run: DL=$PWD/dl sh tests/x86-wine-fex/prep.sh 2>&1 | tee prep.log
+      - name: cell ${{ matrix.cell }}
+        timeout-minutes: 25
+        run: |
+          mkdir -p out dl
+          if [ -n "${{ matrix.box }}" ]; then
+            docker run --rm -e CELL=${{ matrix.cell }} -e WINE_SRC=${{ matrix.wine }} -e FEX_SRC=${{ matrix.emu }} \
+              -v "$PWD:/w" ${{ matrix.box }} sh /w/tests/x86-wine-fex/cell.sh 2>&1 | tee cell.log
+          else
+            CELL=${{ matrix.cell }} WINE_SRC=${{ matrix.wine }} FEX_SRC=${{ matrix.emu }} DL=$PWD/dl EXE=$PWD/exe OUT=$PWD/out/${{ matrix.cell }} \
+              sh tests/x86-wine-fex/cell.sh 2>&1 | tee cell.log
+          fi
+      - name: Summary
+        if: always()
+        run: |
+          { echo "### ${{ matrix.cell }}"; grep '^PREP' prep.log 2>/dev/null; echo '```'; sed -n '/=== SUMMARY ===/,$p' cell.log; echo '```'; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: 'log-${{ matrix.cell }}', path: 'out/' , if-no-files-found: ignore }
