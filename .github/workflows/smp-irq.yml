@@ -1,0 +1,75 @@
+name: SMP-IRQ plain-load interrupt poll, same-run A/B against main's bundle (single task, parallel, boot, interrupts)
+# Item SMP-IRQ: tests/smp-irq.mjs boots this branch's page with its bundle (tools/jit2/patches/0012, committed by
+# jit-build.yml commit=1) and with main's bundle, in rotating rounds: W1/W1b (1 CPU, UP kernel, A/A), S1/S1o (the SMP kernel
+# on 1 CPU, new/main's), W4/W4o (4 CPUs). Measuring only: dispatch by hand on the branch (a push only checks the script).
+on:
+  push:
+    branches: ['claude/smp-irq-*']
+    paths: ['tests/smp-irq.mjs', 'tests/smp-irq/**', '.github/workflows/smp-irq.yml']
+  workflow_dispatch:
+    inputs:
+      browsers: { description: 'JSON list: webkit, chromium', default: '["webkit"]' }
+      rounds: { description: 'rotating rounds', default: '6' }
+jobs:
+  check:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - run: node --check tests/smp-irq.mjs && git apply --check tests/smp-irq/ukarg.patch
+  ab:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 340
+    strategy:
+      fail-fast: false
+      matrix: { browser: "${{ fromJSON(inputs.browsers || '[\"webkit\"]') }}" }
+    name: smp-irq (${{ matrix.browser }})
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: Alpine's aarch64 7zip (for 7zz b in the guest)
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk7" && cd "$RUNNER_TEMP/apk7"
+          for f in 7zip-26.01-r0 libgcc-15.2.0-r5 libstdc++-15.2.0-r5; do
+            curl -fsSLO "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/$f.apk" || { rm -f ./*.apk; break; }
+          done
+          ls -la
+      - name: main's bundle (the A side) and S1's test-only ?ukarg
+        run: |
+          git fetch -q --depth=1 origin main
+          git show FETCH_HEAD:vendor/unkernel-jit2/unkernel.wasm > "$RUNNER_TEMP/old.wasm"
+          sha256sum "$RUNNER_TEMP/old.wasm" vendor/unkernel-jit2/unkernel.wasm
+          cat vendor/unkernel-jit2/VERSION
+          git apply tests/smp-irq/ukarg.patch
+      - name: SMP-IRQ
+        timeout-minutes: 320
+        env:
+          BROWSER: '${{ matrix.browser }}'
+          PLACE: '${{ matrix.browser == ''webkit'' && ''CI-WebKit'' || ''CI-Chromium'' }}'
+          ROUNDS: '${{ inputs.rounds || ''6'' }}'
+          REPS: '2'
+        run: |
+          [ -n "$(ls "$RUNNER_TEMP"/apk7/*.apk 2>/dev/null)" ] && export APK7="$RUNNER_TEMP/apk7"
+          export OLD_WASM="$RUNNER_TEMP/old.wasm"
+          timeout 19000 node tests/smp-irq.mjs 2>&1 | tee smp-irq.log; grep -q 'RESULT OK' smp-irq.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' smp-irq.log | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smp-irq-${{ matrix.browser }}
+          path: |
+            smp-irq.log
+            smp-irq-summary.txt
+            smp-irq-rows.json
+          retention-days: 14
