@@ -7,9 +7,9 @@
 // (a short read/write is legal; libc loops).
 //   m.remote = remoteBackend(sys, base, size, host)   with sys(nr, a, data, outLen) -> { r, out } (inkwasi-worker's sys1)
 //   host (X86-M5, optional): { forkOk() -> bool, fork(snapshot, pid) -> 0 or -errno } runs a forked child elsewhere
-import { lin, forkSnapshot } from './x86.mjs?v=34';
-import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=9';
-import { blockOn } from './os/threads.mjs?v=24';
+import { lin, forkSnapshot } from './x86.mjs?v=37';
+import { infoOf, queue, sigConfig, th, UNBLOCKABLE } from './os/signals.mjs?v=12';
+import { blockOn } from './os/threads.mjs?v=27';
 
 const AT_FDCWD = -100,
   AGAIN = -1000, // the stub's "would block, ask again" (inkwasi.c), never an errno
@@ -54,6 +54,14 @@ function shmIo(call, plain, base, CH) {
   return { io, forget: (fd) => stCache.delete(fd) };
 }
 
+// X86-WINE-NEXT: in Wine mode, open of an x86-64 loader by its absolute name (wine-preloader loads it itself) opens the
+// sysroot's ($X86_ROOT, as PT_INTERP): the guest's /lib is aarch64. Only these exact names; other paths are the guest's.
+const X86_LOADERS = new Set(['/lib/ld-musl-x86_64.so.1', '/lib64/ld-linux-x86-64.so.2']);
+function openName(b, m, wine) {
+  const s = wine && m.x86Root ? new TextDecoder().decode(b.subarray(0, -1)) : '';
+  return X86_LOADERS.has(s) ? new TextEncoder().encode(`${m.x86Root}${s}\0`) : b;
+}
+
 export function remoteBackend(sys, base, size, host = {}) {
   const CH = Math.min(size, 1 << 20) - 4096; // room left for nothing else in a read/write call
   // X86-BRIDGE-SHM: bytes in a shared map (Wine mode, os/shm.mjs) are the pool's
@@ -95,8 +103,8 @@ export function remoteBackend(sys, base, size, host = {}) {
     return { d, at };
   };
   // X86-BRIDGE-SIG: remote.intr = a stub call gave EINTR (a caught signal cut it): os/syscalls.mjs then applies Linux's rules
-  const call = (nr, a, d = null, outLen = 0) => {
-    const rep = sys(nr, a, d, outLen);
+  const call = (nr, a, d = null, outLen = 0, once = false) => {
+    const rep = sys(nr, a, d, outLen, once);
     if (rep.r === -4) remote.intr = true;
     return rep;
   };
@@ -127,10 +135,16 @@ export function remoteBackend(sys, base, size, host = {}) {
     return rep.r;
   };
   const readInto = (m, nr, fd, buf, n, off) => {
+    // X86-WINE-NEXT: read with two or more green threads only tries (once: AGAIN instead of waiting in the Worker) and
+    // the thread is parked as for sockets (waitCall), so the others go on (Wine: a thread waits on its server pipe)
     const c = Math.min(n, CH),
-      rep = call(nr, nr === 17 ? [fd, base, c, off] : [fd, base, c], null, c);
-    if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
-    return rep.r;
+      a = nr === 17 ? [fd, base, c, off] : [fd, base, c],
+      once = (t) => {
+        const rep = call(nr, a, null, c, !!t);
+        if (rep.r > 0 && rep.out) putAt(m, buf, rep.out.subarray(0, rep.r));
+        return rep.r;
+      };
+    return nr === 0 ? waitCall(m, once) : once(0);
   };
   // readv: one read, then spread over the vectors
   const readvInto = (m, fd, iovp, n) => {
@@ -462,6 +476,12 @@ export function remoteBackend(sys, base, size, host = {}) {
     const a = A.map(sx),
       fd = sx32(A[0]);
     switch (nr) {
+      case 88:
+      case 266: {
+        // X86-WINE-NEXT: symlink, symlinkat (Wine makes its prefix's dosdevices/c: -> ../drive_c with it); was ENOSYS
+        const { d, at } = pack(0, cstr(m, A[0]), cstr(m, nr === 88 ? A[1] : A[2]));
+        return call(266, [at[0], nr === 88 ? AT_FDCWD : fd, at[1]], d).r;
+      }
       case 89:
       case 267: {
         // readlink(at): /proc/self/exe stays x86jit's (the program, not the stub)
@@ -766,11 +786,11 @@ export function remoteBackend(sys, base, size, host = {}) {
         return call(1, [fd, base, tot], j).r;
       }
       case 2: {
-        const { d, at } = pack(0, cstr(m, A[0]));
+        const { d, at } = pack(0, openName(cstr(m, A[0]), m, remote.wine));
         return call(257, [AT_FDCWD, at[0], a[1], a[2]], d).r;
       } // open
       case 257: {
-        const { d, at } = pack(0, cstr(m, A[1]));
+        const { d, at } = pack(0, openName(cstr(m, A[1]), m, remote.wine));
         return call(257, [fd, at[0], a[2], a[3]], d).r;
       } // openat
       case 3:

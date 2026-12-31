@@ -4,7 +4,7 @@
 
 import { BASE, STACK_SIZE, STACK_TOP, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { lin, makeMachine } from '../cpu/machine.mjs?v=5';
-import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=2';
+import { wineCopy, wineLayout } from '../cpu/mem2.mjs?v=3';
 
 // X86-M5: fork. The CPU state (bytes 0..WIN) and only the used parts of the window, as plain buffers that a
 // postMessage can transfer: [lo, brk) (the ELF images and the heap), [mmapTop, stack low) (mmaps) and the stack from
@@ -72,8 +72,9 @@ function wineSnap(m) {
     umask: m.umask,
     exe: m.exe,
     sigact: m.sigact,
-    mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize },
+    mem2: { clean: w.clean, lazy: w.lazy, hSize: w.hSize, pe: w.pe },
     syslog: !!m.syslog,
+    x86Root: m.x86Root, // X86-WINE-NEXT: remote.mjs openName
     shm: m.shm ? m.shm.ops.fork(m) : null, // X86-BRIDGE-SHM: the shared maps (x86-worker.js attaches the child to the same objects)
   };
 }
@@ -81,8 +82,9 @@ export function forkBytes(s) {
   return s.cpu.length + s.parts.reduce((n, p) => n + p.bytes.length, 0);
 }
 export function restoreFork(s, host = {}) {
-  const m = makeMachine(host, s.mem2 ? wineLayout(s.mem2.hSize) : null);
+  const m = makeMachine(host, s.mem2 ? wineLayout(s.mem2.hSize, s.mem2.pe) : null);
   if (s.mem2) Object.assign(m.mem2, { clean: s.mem2.clean, lazy: s.mem2.lazy });
+  if (s.x86Root) m.x86Root = s.x86Root;
   m.u8.set(s.cpu, 0);
   for (const p of s.parts) m.u8.set(p.bytes, p.at);
   Object.assign(m, {

@@ -28,8 +28,8 @@ import {
   WIN_SIZE,
   XMM,
 } from '../cpu/consts.mjs?v=3';
-import { ENDS } from '../cpu/decode.mjs?v=11';
-import { getIns } from '../cpu/interp.mjs?v=25';
+import { ENDS } from '../cpu/decode.mjs?v=12';
+import { getIns } from '../cpu/interp.mjs?v=28';
 import { lin } from '../cpu/machine.mjs?v=5';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
 import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=5';
@@ -1748,12 +1748,20 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
           }
         };
         const emitMovs = (I, w) => {
-          // X86-JIT-MOVSMUL: movs / rep movs (DF is always 0: std is not decoded, as in cpu/interp.mjs stringOp). rep: rcx = 0
-          // does nothing; else elements are copied forward one at a time, rsi/rdi/rcx stepping as in the interpreter. Without
-          // the TLB, a range that lies inside one area of the window and does not overlap forward (rdi in (rsi, rsi + n))
-          // is one memory.copy (same bytes as the forward loop then); everything else takes the loop.
+          // X86-JIT-MOVSMUL: movs / rep movs, as cpu/interp.mjs stringOp. rep: rcx = 0 does nothing; else one element at a
+          // time, rsi/rdi stepping by +w or -w (DF), rcx down to 0. Without the TLB, with DF = 0, a range inside one area of
+          // the window that does not overlap forward (rdi in (rsi, rsi + n)) is one memory.copy (the loop's bytes then).
           const SI = { k: 'm', base: 6, idx: -1, sc: 1, disp: 0n },
             DI = { k: 'm', base: 7, idx: -1, sc: 1, disp: 0n };
+          // the step: +w, or -w when the direction flag is set (q[26], X86-STD-DF #1080; always 0 before it), read at run time
+          const stp = t64();
+          i64(w);
+          i64(-w);
+          i32(0);
+          c.push(OP.i64load, 3);
+          uleb(c, 26 * 8);
+          c.push(OP.i64eqz, OP.select);
+          s(stp);
           const movsOne = (w) => {
             const v = t64();
             memOp(SI, w, 'ld');
@@ -1761,7 +1769,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
             memOp(DI, w, 'st', v);
             for (const r of [6, 7]) {
               g(RL(r));
-              i64(w);
+              g(stp);
               c.push(OP.i64add);
               s(RL(r));
             }
@@ -1846,7 +1854,10 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
               g(n);
               i64(1);
               c.push(OP.i64sub);
-              c.push(OP.i64geu, OP.i32and, OP.if, 0x40);
+              c.push(OP.i64geu, OP.i32and);
+              g(stp); // and DF = 0 (memory.copy keeps the forward loop's bytes only then)
+              i64(w);
+              c.push(OP.i64eq, OP.i32and, OP.if, 0x40);
               g(dw);
               g(sw);
               g(n);

@@ -17,13 +17,13 @@ import {
   MASK,
   XMM,
 } from './consts.mjs?v=3';
-import { decode } from './decode.mjs?v=11';
+import { decode } from './decode.mjs?v=12';
 import { cond, rflags, setExpl, setFlags, szp } from './flags.mjs?v=3';
 import { lin } from './machine.mjs?v=5';
-import { sse } from './sse.mjs?v=25';
-import { fpstate } from './fpstate.mjs?v=23';
-import { x87 } from './x87.mjs?v=22';
-import { doSyscall } from '../os/syscalls.mjs?v=25';
+import { sse } from './sse.mjs?v=28';
+import { fpstate } from './fpstate.mjs?v=26';
+import { x87 } from './x87.mjs?v=25';
+import { doSyscall } from '../os/syscalls.mjs?v=28';
 
 // ---------------------------------------------------------------- interpreter
 // X86-RUNLOOP: keyed by Number(rip): guest code addresses are below 2^53 (exact), and a BigInt key cost ~0.25 us per
@@ -513,6 +513,20 @@ function step4(m, I) {
     case 'jmpr':
       q[16] = iRead(m, I.d, 8);
       return 'ok';
+    case 'iretq': {
+      // X86-WINE-NEXT: in user mode at the same level: rip, cs, rflags, rsp, ss from the stack. Linux x86-64 user code has
+      // cs 0x33 (64-bit) and ss 0x2b; another cs (32-bit code) is not run. Only the arithmetic flags are kept (as popf).
+      const rip = pop(m),
+        cs = pop(m),
+        fl = pop(m),
+        sp = pop(m);
+      if (cs !== 0x33n)
+        throw new Error(`iretq to cs 0x${cs.toString(16)} at 0x${I.rip.toString(16)}: only 64-bit code`);
+      q[4] = sp;
+      setExpl(m, Number(fl & 0x8d5n));
+      q[16] = rip;
+      return 'ok';
+    }
     case 'ret':
       q[16] = pop(m);
       if (I.pop) q[4] += BigInt(I.pop);
@@ -631,6 +645,8 @@ function stringOp(m, I) {
     W = BigInt(w),
     rep = I.rep;
   if (rep && q[1] === 0n) return;
+  // short ones (under 16 elements) stay on the loop: the range checks would cost more than they save
+  if (rep && REP_BULK && q[1] >= 16n && (I.op === 'stos' || I.op === 'movs') && repBulk(m, I.op, w, W)) return;
   for (;;) {
     switch (I.op) {
       case 'movs':
@@ -671,6 +687,54 @@ function stringOp(m, I) {
       if (rep === 0xf3 ? !zf : zf) return;
     }
   }
+}
+
+// X86-WEBKIT-MEM: rep stos / rep movs (musl's memset and memcpy) done in one typed-array call instead of one BigInt
+// step per element. The element loop above made ~5 BigInts per element: a 20 MB memset left ~300 MB of garbage that
+// JavaScriptCore kept as the Worker's resident memory (container WebKit, x86jit/tests/worker-mem.mjs). Same results
+// as the loop (forward only: std is not decoded; rcx/rsi/rdi/icount as after the last element). Falls back to the loop
+// (returns false) when a range leaves the window (the loop faults at the same element) or when movs overlaps forward
+// (dst inside (src, src + n): the loop repeats a pattern there, copyWithin would not), and while the
+// machine has shared maps (Wine mode, os/shm.mjs: their bytes live in the page's pool).
+let REP_BULK = !globalThis.process?.env?.NOREPBULK;
+/** tests (tests/rep-bulk.mjs): false = the element loop only, as before X86-WEBKIT-MEM */
+export const setRepBulk = (v) => {
+  REP_BULK = v;
+};
+function repBulk(m, op, w, W) {
+  if (m.shm && m.shm.maps.length) return false; // shared maps (os/shm.mjs) go through mget/mset, element by element
+  const q = m.q,
+    n = q[1],
+    bytes = n * W;
+  if (bytes > 1n << 32n) return false;
+  const nb = Number(bytes),
+    d0 = q[7];
+  let dl, sl;
+  try {
+    dl = lin(d0);
+    if (lin(d0 + bytes - 1n) !== dl + nb - 1) return false;
+    if (op === 'movs') {
+      sl = lin(q[6]);
+      if (lin(q[6] + bytes - 1n) !== sl + nb - 1) return false;
+      if (dl > sl && dl < sl + nb) return false;
+    }
+  } catch {
+    return false;
+  }
+  const u8 = m.u8;
+  if (op === 'movs') {
+    u8.copyWithin(dl, sl, sl + nb);
+    q[6] += bytes;
+  } else {
+    let v = q[0] & MASK[w];
+    for (let i = 0; i < w; i++, v >>= 8n) u8[dl + i] = Number(v & 0xffn);
+    // pattern doubling: each copy is from earlier, already written bytes and never overlaps its source
+    for (let have = w; have < nb; have *= 2) u8.copyWithin(dl + have, dl, dl + Math.min(have, nb - have));
+  }
+  q[7] += bytes;
+  q[1] = 0n;
+  m.icount += Number(n);
+  return true;
 }
 
 // CPUID: a plain x86-64 CPU up to SSE2 (spec 1, rule 4).

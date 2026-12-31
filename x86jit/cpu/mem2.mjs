@@ -26,24 +26,30 @@ const L_END = 0x80000000n,
  * step 4: the wasm memory is L (2 GB) + H, so a smaller H makes a smaller memory per process (x86-worker.js reads
  * X86_WINE_H=MB); the browser counts each memory's size against its budget (container WebKit: ~44 GB per page).
  */
-export function wineLayout(hSize = H_MAX) {
+export function wineLayout(hSize = H_MAX, pe = 0n) {
   if (hSize > H_MAX || hSize < 0x1000000n || hSize & 0xffffn) throw new Error('X86_WINE_H: 16 .. 2047 MB');
+  // X86-WINE-NEXT: X86_WINE_PE=MB (default 0: the layout above, unchanged) starts area H that much below 8 GB, so
+  // Wine's reserve of the low 8 GB holds a backed part above 4 GB, where it maps 64-bit PE images; the program, its
+  // stack and mmap(NULL) stay at 8 GB and above (pie, stackTop). At most H - 64 MB (the part above 8 GB).
+  if (pe < 0n || pe & 0xffffn || pe > hSize - 0x4000000n) throw new Error('X86_WINE_PE: 0 .. H - 64 MB');
+  const hBase = H_BASE - pe;
   const lay = {
     name: 'wine',
     pages: Number((BigInt(H_LIN) + hSize) >> 16n) + 1,
     lEnd: L_END,
     lSize: L_END - BASE, // area L size (guest BASE = linear WIN)
-    hBase: H_BASE,
+    hBase,
+    pe,
     hSize,
     hDelta: H_LIN - WIN, // area H: linear = guest - hBase + H_LIN = (guest - hBase) + hDelta + WIN
-    end: H_BASE + hSize,
-    stackTop: H_BASE + hSize - 4096n,
+    end: hBase + hSize,
+    stackTop: hBase + hSize - 4096n,
     pie: H_BASE + 0x400000n, // ET_DYN bias (the flat layout uses PIE_BIAS = 0x400000)
     state: () => wineState(lay),
     lin(a) {
       let t = a - BASE;
       if (t >= 0n && t < L_END - BASE - 16n) return Number(t) + WIN;
-      t = a - H_BASE;
+      t = a - hBase;
       if (t >= 0n && t < hSize - 16n) return Number(t) + H_LIN;
       throw new Error('fault at 0x' + a.toString(16));
     },
@@ -95,7 +101,7 @@ export function wineState(lay = WINE) {
     ...lay,
     clean: [
       [BASE, L_END],
-      [H_BASE, H_BASE + lay.hSize],
+      [lay.hBase, lay.end],
     ],
     lazy: [],
   };
@@ -107,7 +113,7 @@ const fill = (m, list) => {
   }
 };
 /** mmap's range check: [lo, hi) inside one area (an address between or past the areas = ENOMEM). */
-export const wineFits = (m, lo, hi) => (lo >= BASE && hi <= L_END) || (lo >= H_BASE && hi <= m.mem2.end);
+export const wineFits = (m, lo, hi) => (lo >= BASE && hi <= L_END) || (lo >= m.mem2.hBase && hi <= m.mem2.end);
 /** [lo, hi) becomes accessible and must read as zero (an mmap with PROT_READ/WRITE/EXEC, brk, the loader). */
 export function wineZero(m, lo, hi) {
   const s = m.mem2;
@@ -139,7 +145,7 @@ export function wineCopy(m, ranges) {
   let out = [];
   for (const [lo, hi] of all)
     for (const [a, b] of rnot(s.lazy, lo, hi)) for (const r of rnot(s.clean, a, b)) out.push(r);
-  out = out.flatMap(([a, b]) => [...rand([[BASE, L_END]], a, b), ...rand([[H_BASE, s.end]], a, b)]);
+  out = out.flatMap(([a, b]) => [...rand([[BASE, L_END]], a, b), ...rand([[s.hBase, s.end]], a, b)]);
   return out;
 }
 /**
@@ -149,7 +155,7 @@ export function wineCopy(m, ranges) {
 export function wineAlloc(m, n) {
   const s = m.mem2,
     top = s.stackTop - STACK_SIZE,
-    floor = m.brk >= s.hBase && m.brk < s.end ? ((m.brk + 4095n) & ~4095n) + 0x1000000n : s.hBase;
+    floor = m.brk >= s.hBase && m.brk < s.end ? ((m.brk + 4095n) & ~4095n) + 0x1000000n : s.hBase + s.pe;
   const obst = (m.maps || []).filter((r) => r[1] > floor && r[0] < top);
   if (m.brk0 !== undefined && m.brk0 >= s.hBase) obst.push([m.brk0, (m.brk + 4095n) & ~4095n]);
   obst.sort((x, y) => (x[1] > y[1] ? -1 : x[1] < y[1] ? 1 : 0)); // highest end first

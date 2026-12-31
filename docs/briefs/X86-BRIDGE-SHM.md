@@ -64,6 +64,13 @@ How (a) is built (`x86jit/os/shm.mjs`, MIT, own code):
 Off by default: every piece above runs only on a machine with the Wine layout and a pool. Without `X86_MEM=wine`, no
 pool is made, the JIT never reaches the Wine branch, and `mmap(MAP_SHARED, PROT_WRITE)` of a file still answers ENODEV.
 
+X86-WINE-NEXT2 (`docs/briefs/X86-WINE.md` step 6): a `MAP_PRIVATE` map of a file that has an object in the pool is
+routed to the object too (`cow` maps): reads see what other processes write, as Linux shows a private map the file's
+page cache, and a write (interpreter, bridge or the JIT's slow path) first copies the page into the process's own
+memory and takes it out of the map. Wine needs it: its read-only views are `MAP_PRIVATE` (ntdll `map_file_into_view`),
+so every client's view of wineserver's session memory was a snapshot. A private map made before any process maps the
+file shared stays a private copy. procipc row `memfd_private_view`.
+
 Not covered (Wine has not needed them so far): futex on shared memory, `lock`-prefixed read-modify-write on a shared
 byte from two Workers at once (the load and the store are two accesses), instruction fetch from a shared map, x87/
 fxsave and a few bridge paths (epoll, futex structs) that read guest memory directly, PROT_READ enforcement, `mremap`.
