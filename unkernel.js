@@ -28,13 +28,13 @@ import {
   removeSwapOnLeaving,
   clearMovedIdb,
   dataInMemory,
-} from './uk-disk.js?v=17';
-import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=9';
-import { mountFolder, fileJob } from './uk-files.js?v=12';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=18';
-import { findDistro, bootKernel } from './uk-kernel.js?v=19';
-import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=10';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=83';
+} from './uk-disk.js?v=18';
+import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=10';
+import { mountFolder, fileJob } from './uk-files.js?v=13';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=19';
+import { findDistro, bootKernel } from './uk-kernel.js?v=20';
+import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=11';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=84';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
 import { dropOldSession } from './uk-session.js?v=11';
 
@@ -364,7 +364,7 @@ function kernelUp(host, start) {
 
 // for the tests; after the programs are set up, so that it does not take a connection from the start
 function readEngineVersion(host) {
-  fetch('vendor/unkernel-jit2/VERSION?v=5')
+  fetch('vendor/unkernel-jit2/VERSION?v=6')
     .then((r) => r.text())
     .then((v) => {
       host.info.jit2 = v.trim();
@@ -587,4 +587,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=4';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=17';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=18';

@@ -119,6 +119,24 @@ with the faster versions:
   1 core stays the better default for single-threaded work; 2/4 cores only pay for parallel work (`bench --par`).
 - One run (1 core / 384 MB) printed "Started the CPU workers": with the swap disk on, WebKit runs the kernel in a worker
   even with 1 core (unkernel.js); to check, not a bug yet.
+- CORES-DEFAULT (owner 31/12, PR "CORES-DEFAULT"): with no saved choice Linux gets the device's cores up to 4. Owner's iPhone
+  (7zz 26.01 `b 1 -md18`, Tot rating, bigger = better): 1 CPU 1887 (-mmt1) / 1984 (-mmt2); 2 CPUs 1680 / 2172; 4 CPUs 1608 /
+  2244 / 3299 (-mmt4): +66% on parallel work, -11..-15% on one task. `tests/cores-default.mjs`, mem 1024 MB, 4-vCPU container
+  shared with other agents (noisy: 7zz -mmt1 at 1 CPU read 497 and 386 in two runs):
+
+  | | container-WebKit 1 CPU | container-WebKit 4 CPUs | container-Chromium 1 CPU | container-Chromium 4 CPUs |
+  |---|---|---|---|---|
+  | boot to prompt, ms (smaller = better) | 5152-7293 | 6842 | 2770 | 3857 |
+  | browser PSS peak, MB (smaller = better) | 989-1032 | 1218-1241 | 679 | 793 |
+  | guest MemAvailable, MB | 970-978 | 920-942 | 970 | 913 |
+  | BusyBox awk 1M, ms (smaller = better) | 8629-9500 | 11210-11530 | 13290 | 12960 |
+  | 7zz -mmt1 / -mmt4 Tot (bigger = better) | 386-509 | 365 / 854 | 408 | 389 / 1160 |
+  | N x gzip at once vs 1 CPU, throughput | 1x | 1.9x | 1x | 2.1x |
+  | idle at the prompt, browser CPU (% of one host core) | 3.9% (10 min) | 3.6% (30 min) | - | 6.9% (5 min) |
+
+  Idle CPU threads do not spin (30 min idle at 4 CPUs used no more host CPU than 1 CPU). The cost is memory: about +210-320 MB
+  of browser PSS at 4 CPUs in WebKit (+114 MB in Chromium); unkernel's own note says a CPU thread costs about 100 MiB. No page
+  crash in any run. The single-task cost is item SMP-COST.
 
 ## Owner's iPhone bench, 2026-12-08 (after BENCH-FIX #414)
 

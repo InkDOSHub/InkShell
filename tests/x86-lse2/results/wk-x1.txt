@@ -1,0 +1,28 @@
+[12:41:22] STEP info rc=0 0.3s RSS 1216->1216 MB (end 1216) maps peak 2386 
+[12:41:25] STEP repos rc=0 3.2s RSS 1216->1282 MB (end 1282) maps peak 2386 
+[12:41:26] STEP cpuinfo rc=1 0.5s RSS 1282->1328 MB (end 1328) maps peak 2370 
+  | Features        : fp asimd aes pmull sha1 sha2 crc32 atomics cpuid jscvt lrcpc sha3 asimddp sha512 uscat
+[12:41:38] STEP gcc-ua rc=0 12.7s RSS 1328->1738 MB (end 1738) maps peak 2615 
+  | ldr x          off=4  ok
+  | ldar x         off=4  ok
+  | ldar x         off=1  ok
+  | ldar w         off=2  ok
+  | ldapr x        off=4  ok
+  | ldapr w        off=2  ok
+  | stlr x         off=4  ok
+  | ldxr x         off=4  ok
+  | casal x        off=4  ok
+  | ldaddal x      off=4  ok
+[12:41:40] STEP stress rc=139 1.6s RSS 1738->1766 MB (end 1749) maps peak 2385 
+[12:42:29] STEP apk-add-edge-wine rc=0 48.7s RSS 1749->3771 MB (end 3771) maps peak 13750 
+[12:42:29] STEP trim rc=0 0.3s RSS 3771->3803 MB (end 3803) maps peak 12139 
+[12:42:29] STEP put-files rc=0 0.5s RSS 3803->3803 MB (end 3803) maps peak 11321 
+[12:42:52] STEP wineboot rc=0 23s RSS 3803->4102 MB (end 3470) maps peak 11321 
+[12:43:00] STEP reg-amd64 rc=0 7.5s RSS 3470->3480 MB (end 3478) maps peak 9738 
+[12:43:03] STEP hello64-tso1-a rc=0 3.2s RSS 3478->3479 MB (end 3475) maps peak 9366 
+  | hello-exe bits=wine: Unhandled page fault on read access to 000000000021FDBC at address 00000001400042C5 (thread 0024), starting debugger...
+[12:43:04] STEP hello64-tso1-b rc=0 1s RSS 3475->3479 MB (end 3479) maps peak 9366 
+  | hello-exe bits=wine: Unhandled page fault on read access to 000000000021FDBC at address 00000001400042C5 (thread 00ec), starting debugger...
+[12:43:05] STEP hello32-tso1 rc=0 0.6s RSS 3479->3494 MB (end 3494) maps peak 9223 
+[12:43:05] STEP disk rc=0 0.3s RSS 3494->3494 MB (end 3494) maps peak 8441 
+=== SUMMARY === [container-WebKit] phase x total 115 s, mirror served 499 MB
