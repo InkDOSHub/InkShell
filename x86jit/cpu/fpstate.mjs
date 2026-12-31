@@ -4,11 +4,13 @@
 // MIT, clean room: written from the public Intel/AMD manuals (Intel SDM vol. 2 CMPPS/CMPSD, FXSAVE table 3-53).
 
 import { XMM } from './consts.mjs?v=3';
-import { iAddr, mset, xget, xset } from './interp.mjs?v=28';
+import { iAddr, mset, xget, xset } from './interp.mjs?v=30';
 import { lin } from './machine.mjs?v=5';
-import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=25';
+import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=27';
 
 export const MXCSR = 200; // q[25] of the CPU state (jit/region.mjs JCOUNT is q[24])
+// X86-STD-DF: q[26] of the CPU state is the direction flag (1 after std): string ops then step down (cpu/interp.mjs)
+export const Q_DF = 26;
 // MXCSR is kept XOR its reset value 0x1f80 (all exceptions masked, round to nearest): loadElf zeroes the CPU state at
 // exec, and Linux resets MXCSR to 0x1f80 there, so a zero field reads back as the right value with no extra step.
 const MX0 = 0x1f80,
