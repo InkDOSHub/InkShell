@@ -27,8 +27,8 @@ jobs:
         with: { name: exe, path: exe }
   cell:
     needs: exe
-    runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    runs-on: ${{ matrix.runner || 'ubuntu-24.04-arm' }}
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -40,15 +40,17 @@ jobs:
           - { cell: ubu-ho,   wine: ho,  emu: ho,  need: ho,  box: '' }            # (c) glibc: Hangover Wine + its FEX
           - { cell: ubu-hoppa, wine: ho, emu: ppa, need: 'ho ppa', box: '' }       #     glibc: Hangover Wine + PPA FEX
           - { cell: ubu-apt,  wine: apt, emu: ppa, need: ppa, box: 'ubuntu:25.10' } #    Ubuntu distro wine + PPA FEX
-          # same Alpine cells, the .exe under proot / proot + qemu-aarch64 (as in the study), to find what the page shares
-          - { cell: alp-apk-proot, wine: apk, emu: apk, need: '',  box: alpine:edge, wrap: proot }
-          - { cell: alp-apk-qmax,  wine: apk, emu: apk, need: '',  box: alpine:edge, wrap: qemu, qcpu: max }
-          - { cell: alp-apk-qn1,   wine: apk, emu: apk, need: '',  box: alpine:edge, wrap: qemu, qcpu: neoverse-n1 }
-          - { cell: alp-apk-qa53,  wine: apk, emu: apk, need: '',  box: alpine:edge, wrap: qemu, qcpu: cortex-a53 }
-          - { cell: alp-ppa-qmax,  wine: apk, emu: ppa, need: ppa, box: alpine:edge, wrap: qemu, qcpu: max }
-          - { cell: alp-ppa-qa53,  wine: apk, emu: ppa, need: ppa, box: alpine:edge, wrap: qemu, qcpu: cortex-a53 }
+          - { cell: alp-ppaxta, wine: apk, emu: ppaxta, need: ppa, box: alpine:edge } # PPA wow64 dll named xtajit.dll
+          # Alpine cells on an x86-64 runner, every aarch64 process under binfmt qemu-aarch64 (the study's qemu check)
+          - { cell: xq-apk-max, wine: apk, emu: apk, need: '',  box: alpine:edge, runner: ubuntu-24.04, qcpu: max }
+          - { cell: xq-apk-n1,  wine: apk, emu: apk, need: '',  box: alpine:edge, runner: ubuntu-24.04, qcpu: neoverse-n1 }
+          - { cell: xq-apk-a53, wine: apk, emu: apk, need: '',  box: alpine:edge, runner: ubuntu-24.04, qcpu: cortex-a53 }
+          - { cell: xq-ppa-max, wine: apk, emu: ppa, need: ppa, box: alpine:edge, runner: ubuntu-24.04, qcpu: max }
     steps:
       - uses: actions/checkout@v5
+      - uses: docker/setup-qemu-action@v3
+        if: matrix.qcpu
+        with: { platforms: arm64 }
       - uses: actions/download-artifact@v4
         with: { name: exe, path: exe }
       - name: prep (${{ matrix.need }})
@@ -56,11 +58,12 @@ jobs:
         env: { GH_TOKEN: '${{ github.token }}', NEED: '${{ matrix.need }}' }
         run: DL=$PWD/dl sh tests/x86-wine-fex/prep.sh 2>&1 | tee prep.log
       - name: cell ${{ matrix.cell }}
-        timeout-minutes: 25
+        timeout-minutes: 45
         run: |
           mkdir -p out dl
           if [ -n "${{ matrix.box }}" ]; then
-            docker run --rm --cap-add SYS_PTRACE --security-opt seccomp=unconfined -e WRAP=${{ matrix.wrap }} -e QCPU=${{ matrix.qcpu }} -e CELL=${{ matrix.cell }} -e WINE_SRC=${{ matrix.wine }} -e FEX_SRC=${{ matrix.emu }} \
+            Q=; [ -n "${{ matrix.qcpu }}" ] && Q="-e QEMU_CPU=${{ matrix.qcpu }} -e RUN_T=600"
+            docker run --rm --platform linux/arm64 $Q -e CELL=${{ matrix.cell }} -e WINE_SRC=${{ matrix.wine }} -e FEX_SRC=${{ matrix.emu }} \
               -v "$PWD:/w" ${{ matrix.box }} sh /w/tests/x86-wine-fex/cell.sh 2>&1 | tee cell.log
           else
             CELL=${{ matrix.cell }} WINE_SRC=${{ matrix.wine }} FEX_SRC=${{ matrix.emu }} DL=$PWD/dl EXE=$PWD/exe OUT=$PWD/out/${{ matrix.cell }} \

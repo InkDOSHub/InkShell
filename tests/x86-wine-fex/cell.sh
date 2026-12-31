@@ -10,10 +10,9 @@
 # Wine 11 picks the i386 emulator from HKLM\Software\Microsoft\Wow64\x86 (default value), else xtajit.dll; amd64 from
 # ...\Wow64\amd64, else xtajit64.dll. Runs hello32.exe (i686) and hello64.exe (x86-64), each twice (time limit RUN_T s),
 # then once with WINEDEBUG=+loaddll,+seh for the log. Ends with === SUMMARY ===.
-#   WRAP=proot        run the .exe under proot (ptrace, no CPU emulation)
-#   WRAP=qemu QCPU=x  run the .exe under proot -q "qemu-aarch64 -cpu x" (aarch64 emulated on aarch64): the study saw the
-#                     same i386 crash under qemu + proot as in the page; this tells a CPU-emulation cause from musl
-# (wineboot and wineserver stay native.)
+#   FEX_SRC=ppaxta    PPA libwow64fex.dll copied as xtajit.dll (no x86 key), to tell the key path from the dll
+# The workflow also runs the alpine:edge cells on an x86-64 runner through binfmt qemu-aarch64 (QEMU_CPU picks the
+# model), where every aarch64 process (wine, wineserver, FEX) is emulated, as in the study's qemu + proot check.
 set -u
 CELL=${CELL:-cell}; DL=${DL:-/w/dl}; EXE=${EXE:-/w/exe}; RUN_T=${RUN_T:-180}
 OUT=${OUT:-/w/out/$CELL}; mkdir -p "$OUT"
@@ -31,7 +30,7 @@ case $WINE_SRC in
 apk)
   printf '%s\n' https://dl-cdn.alpinelinux.org/alpine/edge/main https://dl-cdn.alpinelinux.org/alpine/edge/community \
     https://dl-cdn.alpinelinux.org/alpine/edge/testing > /etc/apk/repositories
-  P="wine"; [ "$FEX_SRC" = apk ] && P="$P fex-emu"; [ -n "${WRAP:-}" ] && P="$P proot qemu-aarch64"
+  P="wine"; [ "$FEX_SRC" = apk ] && P="$P fex-emu"
   apk add -q $P > "$OUT/install.txt" 2>&1 || { tail -5 "$OUT/install.txt"; add "install: FAIL"; fin FAIL; }
   WV=$(apk info -e -v wine 2>/dev/null); FV=$(apk info -e -v fex-emu 2>/dev/null) ;;
 apt)
@@ -53,6 +52,10 @@ A=$(find /usr /opt -xdev -type d -name aarch64-windows -path '*wine*' 2>/dev/nul
 add "wine dirs: $A ; $(ls "$(dirname "$A")" 2>/dev/null | tr '\n' ' ')"
 case $FEX_SRC in
 apk) X86=xtajit.dll; X64=xtajit64.dll; add "fex: $FV; dlls: $(apk info -L fex-emu 2>/dev/null | grep -i '\.dll$' | tr '\n' ' ')" ;;
+ppaxta)
+  D=$DL/ppa; X86=xtajit.dll; X64=libarm64ecfex.dll
+  $SUDO cp "$D/libwow64fex.dll" "$A/xtajit.dll"; $SUDO cp "$D/$X64" "$A/"
+  add "fex: ppa $(cat "$D/VERSION" 2>/dev/null) libwow64fex.dll as xtajit.dll" ;;
 ppa|ho)
   D=$DL/ppa; [ "$FEX_SRC" = ho ] && D=$DL/ho-dll
   X86=libwow64fex.dll; X64=libarm64ecfex.dll
@@ -66,32 +69,26 @@ esac
 export WINEPREFIX=$HOME/.wine-$CELL WINEDEBUG=-all
 unset DISPLAY WAYLAND_DISPLAY
 t2=$(now)
-timeout 300 wineboot -i > "$OUT/wineboot.txt" 2>&1; rb=$?; wineserver -w 2>/dev/null
+timeout -k 10 600 wineboot -i > "$OUT/wineboot.txt" 2>&1; rb=$?; timeout 60 wineserver -w 2>/dev/null
 t3=$(now)
 add "wineboot: rc=$rb $(dt "$t2" "$t3") s"
 if [ "$FEX_SRC" != apk ]; then
-  wine reg add 'HKLM\Software\Microsoft\Wow64\x86' /ve /d "$X86" /f > /dev/null 2>&1
+  [ "$X86" != xtajit.dll ] && wine reg add 'HKLM\Software\Microsoft\Wow64\x86' /ve /d "$X86" /f > /dev/null 2>&1
   [ "$X64" != none ] && wine reg add 'HKLM\Software\Microsoft\Wow64\amd64' /ve /d "$X64" /f > /dev/null 2>&1
   wineserver -w 2>/dev/null
   add "registry: x86=$X86 amd64=$X64"
   export HODLL=$X86 HODLL64=$X64   # older Hangover names; harmless otherwise
 fi
-RUNS="1 2"; [ -n "${WRAP:-}" ] && RUNS=1
-runw() {   # runw TIME exe: wine under the wrapper, with a native wineserver already up
-  wineserver -p 30 2>/dev/null
-  case ${WRAP:-} in
-  proot) PROOT_NO_SECCOMP=1 timeout "$1" proot wine "$2" ;;
-  qemu) PROOT_NO_SECCOMP=1 timeout "$1" proot -q "qemu-aarch64 -cpu $QCPU" wine "$2" ;;
-  *) timeout "$1" wine "$2" ;;
-  esac; }
-[ -n "${WRAP:-}" ] && add "wrap: $WRAP ${QCPU:-} ($(proot --version 2>&1 | grep -m1 -io 'proot v[0-9.]*') $(qemu-aarch64 --version 2>&1 | head -1))"
+RUNS="1 2"; [ -n "${QEMU_CPU:-}" ] && { RUNS=1; add "qemu: binfmt qemu-aarch64, QEMU_CPU=$QEMU_CPU"; }
+runw() { timeout -k 10 "$1" wine "$2"; }
+stop() { wineserver -k 2>/dev/null; timeout 30 wineserver -w 2>/dev/null; }
 cp "$EXE"/hello32.exe "$EXE"/hello64.exe "$WINEPREFIX/drive_c/"
 cd "$WINEPREFIX/drive_c"
 OKN=0
 for e in hello32 hello64; do
   for i in $RUNS; do
     a=$(now); WINEDEBUG=err+all runw "$RUN_T" "$e.exe" > "$OUT/$e-$i.out" 2> "$OUT/$e-$i.err"; rc=$?; b=$(now)
-    wineserver -k 2>/dev/null; wineserver -w 2>/dev/null
+    stop
     so=$(grep -m1 'hello-exe' "$OUT/$e-$i.out")
     ex=$(grep -v -E 'winebth|ntoskrnl|vulkan|nodrv_|systray' "$OUT/$e-$i.err" | grep -m1 -iE 'exception|overflow|err:|wine:|could not|failed' | cut -c1-160)
     st=FAIL; [ -n "$so" ] && st=OK
@@ -99,7 +96,7 @@ for e in hello32 hello64; do
     [ $i = 1 ] && [ $st = OK ] && OKN=$((OKN+1))
   done
   WINEDEBUG=+loaddll,+seh,+process runw "$RUN_T" "$e.exe" > "$OUT/$e-dbg.out" 2> "$OUT/$e-dbg.err"
-  wineserver -k 2>/dev/null; wineserver -w 2>/dev/null
+  stop
   add "$e emulator loaded: $(grep -m3 -iE 'xtajit|wow64fex|arm64ecfex|wowbox64' "$OUT/$e-dbg.err" | sed 's/.*Loaded //' | cut -c1-90 | tr '\n' ' ')"
 done
 [ $OKN = 2 ] && fin "OK (2/2 print)"
