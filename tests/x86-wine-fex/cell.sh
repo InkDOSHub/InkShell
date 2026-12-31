@@ -67,6 +67,7 @@ box)
   add "emu: box64 $(cat "$D/VERSION" 2>/dev/null) $(ls -s "$D/$X86")" ;;
 esac
 export WINEPREFIX=$HOME/.wine-$CELL WINEDEBUG=-all
+[ -n "${FEXENV:-}" ] && { export $FEXENV; add "env: $FEXENV"; }
 unset DISPLAY WAYLAND_DISPLAY
 t2=$(now)
 timeout -k 10 600 wineboot -i > "$OUT/wineboot.txt" 2>&1; rb=$?; timeout 60 wineserver -w 2>/dev/null

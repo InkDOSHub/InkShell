@@ -25,6 +25,15 @@ jobs:
           ls -l exe
       - uses: actions/upload-artifact@v4
         with: { name: exe, path: exe }
+  ua: # the CPU's unaligned acquire/exclusive/atomic behaviour (the page's CPU gives SIGBUS for all of them)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: unaligned atomics probe
+        run: |
+          grep -m1 Features /proc/cpuinfo | tee -a "$GITHUB_STEP_SUMMARY"
+          gcc -O1 -o ua tests/x86-wine-fex/ua.c && ./ua | tee -a "$GITHUB_STEP_SUMMARY"
   cell:
     needs: exe
     runs-on: ${{ matrix.runner || 'ubuntu-24.04-arm' }}
@@ -41,6 +50,7 @@ jobs:
           - { cell: ubu-hoppa, wine: ho, emu: ppa, need: 'ho ppa', box: '' }       #     glibc: Hangover Wine + PPA FEX
           - { cell: ubu-apt,  wine: apt, emu: ppa, need: ppa, box: 'ubuntu:25.10' } #    Ubuntu distro wine + PPA FEX
           - { cell: alp-ppaxta, wine: apk, emu: ppaxta, need: ppa, box: alpine:edge } # PPA wow64 dll named xtajit.dll
+          - { cell: alp-ppaxta-tso0, wine: apk, emu: ppaxta, need: ppa, box: alpine:edge, fexenv: FEX_TSOENABLED=0 } # as the page needs
           # Alpine cells on an x86-64 runner, every aarch64 process under binfmt qemu-aarch64 (the study's qemu check)
           - { cell: xq-apk-max, wine: apk, emu: apk, need: '',  box: alpine:edge, runner: ubuntu-24.04, qcpu: max }
           - { cell: xq-apk-n1,  wine: apk, emu: apk, need: '',  box: alpine:edge, runner: ubuntu-24.04, qcpu: neoverse-n1 }
@@ -63,7 +73,7 @@ jobs:
           mkdir -p out dl
           if [ -n "${{ matrix.box }}" ]; then
             Q=; [ -n "${{ matrix.qcpu }}" ] && Q="-e QEMU_CPU=${{ matrix.qcpu }} -e RUN_T=600"
-            docker run --rm --platform linux/arm64 $Q -e CELL=${{ matrix.cell }} -e WINE_SRC=${{ matrix.wine }} -e FEX_SRC=${{ matrix.emu }} \
+            docker run --rm --platform linux/arm64 $Q -e FEXENV=${{ matrix.fexenv }} -e CELL=${{ matrix.cell }} -e WINE_SRC=${{ matrix.wine }} -e FEX_SRC=${{ matrix.emu }} \
               -v "$PWD:/w" ${{ matrix.box }} sh /w/tests/x86-wine-fex/cell.sh 2>&1 | tee cell.log
           else
             CELL=${{ matrix.cell }} WINE_SRC=${{ matrix.wine }} FEX_SRC=${{ matrix.emu }} DL=$PWD/dl EXE=$PWD/exe OUT=$PWD/out/${{ matrix.cell }} \
