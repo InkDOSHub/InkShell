@@ -1,0 +1,33 @@
+[16:55:24] STEP info rc=0 0.3s RSS 1224->1224 MB (end 1224) maps peak 2419 
+[16:55:28] STEP repos rc=0 3.7s RSS 1224->1292 MB (end 1292) maps peak 2605 
+[16:55:29] STEP cpuinfo rc=1 0.8s RSS 1292->1292 MB (end 1292) maps peak 2361 
+  | Features        : fp asimd aes pmull sha1 sha2 crc32 atomics cpuid jscvt lrcpc sha3 asimddp sha512 uscat
+[16:55:42] STEP gcc-ua rc=0 13.5s RSS 1292->1722 MB (end 1721) maps peak 2361 
+  | ldr x          off=4  ok
+  | ldar x         off=4  ok
+  | ldar x         off=1  ok
+  | ldar w         off=2  ok
+  | ldapr x        off=4  ok
+  | ldapr w        off=2  ok
+  | stlr x         off=4  ok
+  | ldxr x         off=4  ok
+  | casal x        off=4  ok
+  | ldaddal x      off=4  ok
+[16:55:44] STEP stress rc=0 1.8s RSS 1721->1747 MB (end 1745) maps peak 2311 
+  | STRESS threads=2 per=100000 c32=200000 c64=200000 c8=64 want=200000 EXACT
+  | STRESS threads=4 per=50000 c32=200000 c64=200000 c8=64 want=200000 EXACT
+[16:56:30] STEP apk-add-edge-wine rc=0 46.1s RSS 1745->4685 MB (end 4685) maps peak 2647 
+[16:56:30] STEP trim rc=0 0.3s RSS 4685->4685 MB (end 4685) maps peak 2256 
+[16:56:31] STEP put-files rc=0 0.8s RSS 4685->4813 MB (end 4813) maps peak 2256 
+[16:57:17] STEP wineboot rc=0 45.6s RSS 4813->4976 MB (end 3193) maps peak 22260 
+[16:57:25] STEP reg-amd64 rc=0 8.4s RSS 3193->3236 MB (end 3236) maps peak 7547 
+[16:57:34] STEP h64a rc=0 8.5s RSS 3236->3372 MB (end 3372) maps peak 6474 
+  | hello-exe bits=64 sum=2842895744 loop_ms=550
+[16:57:42] STEP h64b rc=0 8.6s RSS 3372->3390 MB (end 3389) maps peak 6444 
+  | hello-exe bits=64 sum=2842895744 loop_ms=510
+[16:57:52] STEP h32 rc=0 10.1s RSS 3389->3389 MB (end 3327) maps peak 6960 
+  | hello-exe bits=32 sum=2842895744 loop_ms=479
+[16:58:01] STEP h64tso0 rc=0 8.5s RSS 3327->3475 MB (end 3475) maps peak 6420 
+  | hello-exe bits=64 sum=2842895744 loop_ms=518
+[16:58:01] STEP disk rc=0 0.3s RSS 3475->3475 MB (end 3475) maps peak 5769 
+=== SUMMARY === [container-WebKit] phase x total 169 s, mirror served 499 MB

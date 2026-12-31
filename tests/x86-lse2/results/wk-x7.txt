@@ -1,0 +1,10 @@
+[17:03:28] STEP info rc=0 0.3s RSS 1297->1297 MB (end 1297) maps peak 2846 
+[17:03:33] STEP repos rc=0 5.3s RSS 1297->1391 MB (end 1391) maps peak 2846 
+[17:03:34] STEP cpuinfo rc=1 0.3s RSS 1391->1391 MB (end 1391) maps peak 2196 
+  | Features        : fp asimd aes pmull sha1 sha2 crc32 atomics cpuid jscvt lrcpc sha3 asimddp sha512 uscat
+[17:23:34] STEP gcc-ua rc=null 1200.3s RSS 1391->2075 MB (end 880) maps peak 5759 no answer in 1200000 ms
+  | ~ ⇒ V_=ac94af5b1d4e; printf '\n@@S%s@@\n' "$V_"; { nproc; grep -m1 -iE "^Features" /proc/cpuinfo; LD_SHOW_AUXV=1 /bin/true 2>/dev/null | grep -i hwcap
+  | Features        : fp asimd aes pmull sha1 sha2 crc32 atomics cpuid jscvt lrcpc sha3 asimddp sha512 uscat
+  | ~ ⇒ V_=686e7e52b2c6; printf '\n@@S%s@@\n' "$V_"; { apk add -q gcc musl-dev 2>&1 | tail -1; wget -q -O /tmp/ua.b64 http://mirror.test/files/ua.b64 && base64 -d /tmp/ua.b64 > /tmp/ua.c && gcc -O1 -o /tmp/ua /tmp/ua.c && /tmp/ua; echo faults=$(/tmp/ua | grep -c SIGBUS)
+  | ldr x          off=4  ok
+  | [stopped: Error: unresolved kernel import env.__lshrti3 called]
