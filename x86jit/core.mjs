@@ -69,13 +69,18 @@ function nudger(ms, mb) {
     }
   };
 }
+// X86-WARMUP: entries before a block is compiled (run's `hot`). Switch: HOT in run-node's environment, X86_HOT in the
+// guest environment of an x86 program on the page (x86-worker.js). Measured 28/12 (docs/briefs/X86-SWEEP.md "Warm-up"):
+// 10 makes python3 start-up ~9% and json/re/hashlib ~16% faster [Node] but the 7zzs rating ~3% lower in both CI
+// browsers (3 paired runs each); 20 and 30 move the rating -2..+2% by browser. So 50 stays the default.
+export const HOT = 50;
 export function run(
   m,
   {
     mode = 'jit',
     tlb = false,
     tlbCache = 'auto',
-    hot = 50,
+    hot = HOT,
     maxBlocks = 128,
     jitOps = 'all',
     count = false,

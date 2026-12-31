@@ -7,7 +7,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { makeMachine } from '../core.mjs?v=41';
+import { makeMachine } from '../core.mjs?v=42';
 import { lin } from '../x86.mjs?v=37';
 import { remoteBackend } from '../remote.mjs?v=36';
 
