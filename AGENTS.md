@@ -54,7 +54,6 @@ gate, rule or test. An approval covers that one operation and version.
 - Experimental modes can be switched off, and stay off until proven; show the off path unchanged.
 - Spare the device's disk: no useless writes; delete what a test wrote.
 - Reuse what the real kernel (unkernel) already gives; don't re-implement it in a test runner.
-
 - After a usage-limit reset, first see what changed (PRs, branches, `docs/STATE.md`, issue #694) and build on it.
 - A test page or copy published outside the repository is removed from every address when the test ends.
 
