@@ -42,3 +42,46 @@ A proot / proot -q qemu-aarch64 attempt on the arm runner hung (tracees left beh
   `/usr/lib/wine/aarch64-windows/xtajit.dll`, and `libarm64ecfex.dll` (6.1 MB) into the same folder.
 - Registry: `HKLM\Software\Microsoft\Wow64\amd64` (Default) = `libarm64ecfex.dll`. (Naming it `xtajit64.dll` would
   avoid the key; not measured.)
+
+## In the page (2026-12-31, container WebKit and Chromium, `?data=0&mem=4096`, main at the time)
+
+Layout of cell alp-ppaxta, with Wine trimmed so it fits the 2 GB root (Wine 11.21 + deps = 1646 MB installed; the
+prefix made by `wineboot` copies the dlls again, so the untrimmed install fills the disk: `No space left on device`).
+Dropped after `apk add` (436 files, about 880 MB): `libLLVM.so.23.1` and `libgallium` (mesa, no display here) and,
+in `aarch64-windows` and `i386-windows`, icu, wined3d, d3d*/dxgi/ddraw, opengl32, mshtml, ieframe, jscript, vbscript,
+msxml*, quartz, mf*, winegstreamer, dm*/dsound, windowscodecs, winsqlite3, d2d1, dwrite, xaudio/xact/x3daudio, dinput*,
+wmp/wmvcore and codec dlls, msvcp*/msvcr1x*, vcomp*, windows.* (WinRT), winedbg, wineps, aero.msstyles, icudtl.dat.
+After that: Wine dirs 679 MB, prefix 506 MB, root 64% used. The FEX dlls must be in place before `wineboot` (it copies
+them into `C:\windows\system32`; put there after, Wine answers c0000135).
+
+| step | WebKit | Chromium |
+|---|---|---|
+| `apk add` edge wine (cached mirror) | 48.8 s | 61.7 s |
+| wineboot -i + wineserver -w | 23.8 s | 22.6 s |
+| hello32 (TSO on, default) | FAIL rc=5, 0.3-0.5 s | FAIL rc=5, 0.3-0.5 s |
+| hello64, `Wow64\amd64` key | FAIL rc=5: prints `hello-exe bits=` then `Unhandled page fault ... 21FDBC` | same |
+| hello64, dll named `xtajit64.dll`, no key | same crash (the name works: FEX loads) | same |
+| hello64 with `FEX_TSOENABLED=0` | **OK** 0.8-0.9 s, loop 475-503 ms | **OK** 0.8-0.9 s, loop 455-485 ms |
+| hello32 with `FEX_TSOENABLED=0` | FAIL rc=53 `could not load kernel32.dll` | same |
+| browser RSS during the runs | 3.2-3.7 GB | 2.6 GB |
+| max maps of one browser process | 6-20k | 3.9k |
+
+Native loop on the runner: 176 ms (lower is better).
+
+**Cause (from `WINEDEBUG=+seh,+loaddll` and `strace` in the page, diffed with run 52944262225 which has zero exceptions):**
+the page's CPU raises `SIGBUS BUS_ADRALN` on unaligned acquire/release, exclusive and atomic accesses
+(`ldar`, `ldapr`, `stlr`, `ldxr`, `casal`, `ldadd` at offsets 1, 2, 4: probe `ua.c`). Its `/proc/cpuinfo` lists
+`atomics` but not `uscat` (FEAT_LSE2) nor `lrcpc`. The runner's CPU lists `uscat lrcpc ilrcpc` and none of them faults
+(job `ua`, run 52950519696). FEX's x86 memory-order (TSO) emulation turns x86 loads/stores into `ldapr`/`stlr`; an x86
+program's 8-byte access at a 4-aligned stack address (hello64: `0x21fdbc`, hello32 inside i386 ntdll: `0x1602a6`)
+then faults, and Wine reports it as an access violation that nothing handles. With `FEX_TSOENABLED=0` FEX uses plain
+loads/stores and hello64 prints. The page has one core, so TSO emulation buys nothing there.
+
+hello32 with `FEX_TSOENABLED=0` prints on the runner (cell alp-ppaxta-tso0, run 52950519696) but not in the page: the
+i386 ntdll looks for kernel32 with an empty load path (`load_dll looking for L"kernel32.dll" in (null)`), with no
+exception and no SIGBUS. That is a second, page-only problem, not found yet.
+
+What the page would need for hello64 today: the alp-ppaxta files (about 11.5 MB of FEX dlls, MIT) placed before
+`wineboot`, the trimmed Wine above, and `FEX_TSOENABLED=0` in the environment. Fix candidates for both programs: give
+the unkernel's CPU LSE2 behaviour (unaligned `ldar`/`ldapr`/`stlr`/LSE atomics inside 16 bytes do not fault, and
+`uscat` in HWCAP), then retest TSO on; then chase the i386 empty load path.
