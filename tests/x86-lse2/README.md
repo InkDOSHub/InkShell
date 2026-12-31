@@ -21,5 +21,9 @@ Results (`results/`, WebKit, ?data=0&mem=4096):
   (479), hello64 TSO=0 518. Stress EXACT.
 - wk-x7 (cbbdb15, 2 CPUs): stopped at ua.c: "unresolved kernel import env.__lshrti3" (u128 shift in the SMP granule
   path). Fixed in fe08a060 (byte loop; build.sh now refuses a bundle with compiler-rt *ti3 helpers). Not yet re-run.
+- JIT-BUILD run 53008219704 (fe08a060) stopped at that guard, but on `__multi3`, not an import: a function the kernel
+  defines, listed in the main module's name section of every bundle (also the 10-patch d9cc8f8b). [container] the SMP
+  kwemu (`zig build -Dkwemu-jit=true -Dkwemu-atomics=true`) of fe08a060's 0011 has no *ti3 name; de5d90de's has
+  `__lshrti3` and `__ashlti3`. The guard now matches only import entries (`env` + name): cbbdb15 is refused, d9cc8f8b passes.
 - ab1 rounds 1-6 (main vs bundle 7b24a5c, 1 CPU), medians head/main: shloop 1.05, gzip 0.88, python 0.92, 7z 0.88
   (ranges overlap widely: noise; no slowdown beyond noise). Round 7 incomplete (gate). ab2: 1 partial round.
