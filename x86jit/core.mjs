@@ -5,23 +5,25 @@
 
 import { RNAMES } from './cpu/consts.mjs?v=3';
 import { rflags } from './cpu/flags.mjs?v=3';
-import { getIns, interpBlock } from './cpu/interp.mjs?v=15';
-import { jitable, setM1Only } from './jit/ops.mjs?v=3';
-import { compileRegion, setCountJit } from './jit/region.mjs?v=17';
+import { getIns, interpBlock } from './cpu/interp.mjs?v=28';
+import { jitable, setM1Only } from './jit/ops.mjs?v=4';
+import { compileRegion, setCountJit } from './jit/region.mjs?v=30';
 import { SAMPLE, makeChain } from './jit/chain.mjs?v=1';
-import { doSyscall, sayErr } from './os/syscalls.mjs?v=15';
-import { preempt } from './os/threads.mjs?v=14';
-export { exportFiles } from './os/files.mjs?v=5';
-export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=4';
+import { doSyscall, sayErr } from './os/syscalls.mjs?v=28';
+import { sigCheck } from './os/signals.mjs?v=12';
+import { preempt } from './os/threads.mjs?v=27';
+export { exportFiles } from './os/files.mjs?v=7';
+export { forkSnapshot, forkBytes, restoreFork } from './os/fork.mjs?v=11';
 export { BASE } from './cpu/consts.mjs?v=3';
-export { makeMachine } from './cpu/machine.mjs?v=3';
-export { loadElf, elfInterp } from './cpu/elf.mjs?v=15';
-export { decode } from './cpu/decode.mjs?v=8';
-export { resetCaches, interpBlock } from './cpu/interp.mjs?v=15';
-export { doSyscall } from './os/syscalls.mjs?v=15';
+export { makeMachine } from './cpu/machine.mjs?v=5';
+export { wineLayout } from './cpu/mem2.mjs?v=3'; // X86-WINE-PAGE: x86-worker.js picks it with X86_MEM=wine
+export { loadElf, elfInterp } from './cpu/elf.mjs?v=28';
+export { decode } from './cpu/decode.mjs?v=12';
+export { resetCaches, interpBlock, setRepBulk } from './cpu/interp.mjs?v=28';
+export { doSyscall } from './os/syscalls.mjs?v=28';
 export { rflags, flagsOf } from './cpu/flags.mjs?v=3';
-export { setM1Only, jitable } from './jit/ops.mjs?v=3';
-export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=17';
+export { setM1Only, jitable } from './jit/ops.mjs?v=4';
+export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from './jit/region.mjs?v=30';
 
 // ---------------------------------------------------------------- driver
 // mode: 'interp' | 'jit'. When a block is entered HOT times, the not-yet-compiled blocks seen at least twice
@@ -38,6 +40,35 @@ export { PROF_AT, PROF_N, jitProfile, JCOUNT, setCountJit, compileRegion } from 
 //   128 KB   964 MB     ~650 MB   ~930         ~1800
 // 192 KB keeps most of the memory gain for ~5% of 7-Zip compression. Plain regions (MAXB blocks) stay under ~115 KB.
 export const MERGE_BYTES = 192 << 10;
+// X86-WEBKIT-MEM: JavaScriptCore counts a Worker's wasm memory as live heap and lets garbage grow to about that size
+// before it collects (and keeps that memory resident after). One 256 MB machine left 270 MB of BigInt garbage in a
+// container WebKit Worker (V8: ~10 MB). Allocating and dropping an untouched 32 MB ArrayBuffer every nudgeMs
+// counts toward JSC's allocation budget, so it collects sooner; untouched, it costs no resident memory. No effect on
+// the program's results. Off by default (owner 28/12: an optimization not yet measured on every program stays off; python3
+// in WebKit is not measured yet). Useful only under JavaScriptCore: V8 needs no nudge and paid for it (container
+// Chromium 7-Zip rating -6%, RSS +38 MB). A number turns it on (run-node NUDGE=ms, x86run X86_GC_NUDGE=ms, 50 measured).
+const ua = globalThis.navigator?.userAgent || '';
+export const JSC = /AppleWebKit/.test(ua) && !/Chrome\//.test(ua);
+let sink = null;
+export function gcNudge(mb) {
+  sink = new ArrayBuffer(mb << 20);
+  sink = null;
+}
+// a function for the driver loop: every 1,024 calls, a nudge if ms have passed since the last (null when ms = 0)
+function nudger(ms, mb) {
+  if (!ms) return null;
+  let spins = 0,
+    at = performance.now();
+  return () => {
+    if (++spins < 1024) return;
+    spins = 0;
+    const t = performance.now();
+    if (t - at >= ms) {
+      at = t;
+      gcNudge(mb);
+    }
+  };
+}
 // X86-WARMUP: entries before a block is compiled (run's `hot`). Switch: HOT in run-node's environment, X86_HOT in the
 // guest environment of an x86 program on the page (x86-worker.js). Measured 28/12 (docs/briefs/X86-SWEEP.md "Warm-up"):
 // 10 makes python3 start-up ~9% and json/re/hashlib ~16% faster [Node] but the 7zzs rating ~3% lower in both CI
@@ -59,11 +90,13 @@ export function run(
     log = () => {},
     watch = null, // X86-STEAM-RIP: called with each block start; 'exit' stops the run (run-node MAXRSS)
     chain = !globalThis.process?.env?.NOCHAIN, // X86-RUNLOOP: region-to-region jumps stay in wasm (jit/chain.mjs)
+    nudgeMs = +(globalThis.process?.env?.NUDGE ?? 0),
   } = {},
 ) {
   setM1Only(jitOps === 'm1');
   setCountJit(count);
   const q = m.q,
+    SF = m.sigF, // X86-BRIDGE-SIG: the signal flags, read at each region exit (os/signals.mjs)
     counts = new Map(),
     warm = new Map(), // the entries of counts with n >= 2
     where = new Map(),
@@ -76,12 +109,11 @@ export function run(
     prev = null,
     nextId = 1,
     weight = 1; // how many hops the edge count of this entry stands for (SAMPLE after a sampled hop)
-  // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
   const byId = [],
-    ch = mode === 'jit' && chain && !watch ? makeChain(m) : null;
-  // cap: a merged region over it is dropped before it is installed (its blocks stay in the two smaller regions), so no
-  // merged function can reach the optimizer above the cap even when the size estimate below was low
+    ch = mode === 'jit' && chain && !watch ? makeChain(m) : null, // X86-RUNLOOP: with a watch every block start must come back here, so no chaining then
+    tick = loopTick(m, ch, where, edges, nudgeMs); // m.shm is attached before run (x86-worker.js, run-node.mjs)
   const compile = (starts, cap = Infinity) => {
+    // cap: a merged region over it is dropped before install (its blocks stay where they were): none reaches the optimizer
     const t0 = performance.now();
     const reg = compileRegion(m, starts, tlb, tlbCache);
     compiles++;
@@ -119,6 +151,7 @@ export function run(
     return starts.length <= maxMerge && a.size + b.size <= maxMergeBytes && !!compile(starts, maxMergeBytes);
   };
   while (m.exited === null) {
+    if (tick && tick()) prev = null;
     const rip = q[16],
       key = Number(rip),
       at = where.get(key);
@@ -146,7 +179,11 @@ export function run(
       else if (reason === 2) {
         q[16] = last.order[Number(q[16])];
         if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break; // X86-THREADS: a spinning thread yields
-      } else if (reason === 1 && doSyscall(m) === 'exit') break;
+      } else if (reason === 1) {
+        if (doSyscall(m) === 'exit') break;
+        continue;
+      }
+      if ((SF[0] | SF[1]) !== 0 && sigCheck(m) === 'exit') break; // X86-BRIDGE-SIG: at a region exit (budget ones too)
       continue;
     }
     if (mode === 'jit') {
@@ -167,11 +204,34 @@ export function run(
     if (m.blockProf) m.blockProf.set(rip, (m.blockProf.get(rip) || 0) + 1);
     if (interpBlock(m) === 'exit') break;
     if (m.threads && preempt(m, (t) => sayErr(m, t)) === 'exit') break;
+    if ((SF[0] | SF[1]) !== 0 && sigCheck(m) === 'exit') break;
   }
   if (stats && ch) stats.chained = ch.hops();
   return { compiles, jitMs, ...(count ? { jitInsns: Number(q[24]) } : {}) };
 }
 
+// what the driver loop calls at each pass (null when neither is on): X86-WEBKIT-MEM's GC nudge (nudgeMs), and
+// X86-BRIDGE-SHM's watch (true: the caller forgets the region it came from)
+function loopTick(m, ch, where, edges, nudgeMs) {
+  const moved = m.shm ? shmWatch(m, ch, where, edges) : null,
+    nudge = nudger(nudgeMs, 32);
+  if (!nudge) return moved;
+  return moved ? () => (nudge(), moved()) : () => (nudge(), false);
+}
+
+// X86-BRIDGE-SHM: true when a shared map moved the JIT's fast windows (os/shm.mjs) since the last call: the compiled
+// regions are dropped, with their chain entries (jit/chain.mjs), which would jump back into them.
+function shmWatch(m, ch, where, edges) {
+  let gen = 0;
+  return () => {
+    if (!m.shm || m.shm.gen === gen) return false;
+    gen = m.shm.gen;
+    where.clear();
+    edges.clear();
+    if (ch) ch.clear();
+    return true;
+  };
+}
 // X86-RUNLOOP: compile candidates come from warm (blocks seen twice or more), not from every block ever seen; sorted by
 // count, then first-seen order (seq), they are the same list in the same order as a scan of counts gave
 function pick(m, warm, rip, max) {

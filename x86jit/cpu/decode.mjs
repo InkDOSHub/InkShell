@@ -3,7 +3,7 @@
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
 import { ALU, SHIFTS } from './consts.mjs?v=3';
-import { lin } from './machine.mjs?v=3';
+import { lin } from './machine.mjs?v=5';
 
 // ---------------------------------------------------------------- decoder
 // Returns {rip, len, next, op, w, d, s, s2, cc, target, rep, ...}.
@@ -169,6 +169,16 @@ function decodeB(rip, rd, s8, s16, s32, p66, rep, b, W, B, w, reg8, modrm, I, im
     if (b === 0x8a) I.w = 1;
     I.d = x.regop;
     I.s = x.rm;
+  } else if (b === 0x8c) {
+    // X86-WINE-NEXT: mov r/m, Sreg. The selectors are Linux x86-64's user ones (es, cs, ss, ds, fs, gs; fs and gs are 0,
+    // their bases come from arch_prctl), so it is a mov of a constant: a register gets it zero-extended to the operand
+    // size (16 bits with 66), memory always 16 bits. Sreg 6 and 7 do not exist (#UD).
+    const x = modrm(false),
+      sr = (x.reg & 7) < 6 ? [0, 0x33, 0x2b, 0, 0, 0][x.reg & 7] : bad();
+    I.op = 'mov';
+    if (x.rm.k === 'm') I.w = 2;
+    I.d = x.rm;
+    I.s = imm(BigInt(sr));
   } else if (b === 0x8d) {
     const x = modrm(false);
     I.op = 'lea';
@@ -282,11 +292,15 @@ function decodeC(rip, rd, s8, s16, s32, p66, rep, b, B, w, modrm, I, imm, immW, 
     I.op = 'ret';
     I.pop = Number(s16()) & 0xffff;
   } else if (b === 0xc9) I.op = 'leave';
+  else if (b === 0xcf && w === 8)
+    I.op = 'iretq'; // X86-WINE-NEXT: Wine's syscall dispatcher returns a full context with it (cpu/interp.mjs)
   else if (b === 0x90) I.op = 'nop';
   else if (b === 0x9b)
     I.op = 'nop'; // fwait: x87 exceptions are all masked, none is ever pending
   else if (b === 0x98) I.op = 'cext';
   else if (b === 0x99) I.op = 'cwdq';
+  else if (b === 0x9e || b === 0x9f || b === 0xf5 || b === 0xf8 || b === 0xf9)
+    I.op = { 0x9e: 'sahf', 0x9f: 'lahf', 0xf5: 'cmc', 0xf8: 'clc', 0xf9: 'stc' }[b]; // cpu/ssex.mjs
   else if (b === 0xfc) I.op = 'cld';
   else if (b === 0x9c) {
     I.op = 'pushf';
@@ -738,6 +752,10 @@ const T3A = {
   0x40: 'dpps',
   0x41: 'dppd',
   0x42: 'mpsadbw',
+  0x60: 'pcmpestrm',
+  0x61: 'pcmpestri',
+  0x62: 'pcmpistrm',
+  0x63: 'pcmpistri',
 };
 
 function decode0fD(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
@@ -836,4 +854,4 @@ function decode0fD(I, rd, modrm, w, p66, rep, imm, c, badc, xx) {
   else badc();
 }
 
-export const ENDS = new Set(['jcc', 'jrcxz', 'jmp', 'call', 'ret', 'syscall', 'callr', 'jmpr', 'hlt', 'ud2']);
+export const ENDS = new Set(['jcc', 'jrcxz', 'jmp', 'call', 'ret', 'iretq', 'syscall', 'callr', 'jmpr', 'hlt', 'ud2']);
