@@ -74,6 +74,12 @@ Owner 28/12, also standing:
   muito a pena colocar em modo nativo de webassembly". So: only the game's x86 code is emulated (FEX or x86jit as Wine's
   emulator DLL); everything else (Wine's own parts, DXVK/VKD3D, graphics) goes as direct WebAssembly where measured worth it,
   heaviest part first, each step measured against the aarch64 build it replaces.
+- Priorities (owner 31/12, credits limited): 1) multi-core as default ("o ganho em mais de uma tarefa é muito grande para eu
+  ignorar mesmo perdendo um pouco de desempenho nas tarefas de núcleo único"), still find the single-task cost; X86-LSE2 continues;
+  the hello32 load-path chase is deferred. 2) Then graphics as a ladder ("seguir em escada depois do multinúcleo"): DX9 -> DX11 ->
+  DX12. PROTON-AUDIT #1026: current DXVK needs Vulkan 1.3 + 51 features, not viable as is; first measure Zink's GL version on
+  kwvk and compare DXVK 1.10.x / DXVK-macOS needs with kwvk, then pick WineD3D->Zink, old DXVK or adapted DXVK for the first
+  D3D sample; DX12 waits for WebGPU bindless in Safari.
 - Before testing any new hypothesis, search the manager's records for earlier work on it (`docs/history/`, `git log`,
   ROADMAP, LIMITS, COMPARE, STATE, open and closed PRs) and build on it; list in the report what was already tried and
   why the new attempt differs. Owner 30/12, after the forced GC nudge was tested a second time.
