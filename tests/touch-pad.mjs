@@ -334,6 +334,21 @@ async function otherWindow(p, f, log, [sx, sy], [fx, fy]) {
   await p.evaluate(() => (self.wins = [{ conn: 1, surface: 7 }]));
 }
 
+// LIMITS 27/12: the menu keys (arrows, Enter) give one press and one release per tap
+async function menuKeys(p, f, log) {
+  for (const [code, name] of [
+    [103, 'up'],
+    [108, 'down'],
+    [28, 'Enter'],
+  ]) {
+    const [ax, ay] = await mid(p, btn(code));
+    await f.down(1, ax, ay);
+    await f.up(1);
+    const k = keys(await log());
+    ok(`menu key ${name}: a tap presses and releases it`, k === `+${code} -${code}`, k);
+  }
+}
+
 async function unit() {
   const ctx = await open(390, 844),
     p = ctx.pages()[0] || (await ctx.newPage());
@@ -366,6 +381,8 @@ async function unit() {
         localStorage.getItem('ink-wl-pad') === '1',
     ),
   );
+  await log();
+  await menuKeys(p, f, log);
   const [sx, sy] = await mid(p, '.wl-stick');
   await log();
   await f.down(1, sx, sy - 55);

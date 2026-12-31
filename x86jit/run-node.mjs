@@ -1,7 +1,7 @@
 // Run an x86-64 ELF under the interpreter or JIT in Node, with read-only host files. A dynamic ELF gets its PT_INTERP
 // (e.g. /lib64/ld-linux-x86-64.so.2) from the host. GUEST_X=v in the environment becomes X=v in the guest's envp.
-// usage: [MODE=interp|jit] [MEM=flat|tlb] [PROF=1] [GUEST_HOME=/tmp] node run-node.mjs PROG [args...]
-import { readFileSync, statSync, lstatSync, readdirSync } from 'node:fs';
+// usage: [MODE=interp|jit] [MEM=flat|tlb] [X86_MEM=wine] [PROF=1] [GUEST_HOME=/tmp] node run-node.mjs PROG [args...]
+import { readFileSync, statSync, lstatSync, readdirSync, readlinkSync } from 'node:fs';
 import { makeMachine, loadElf, elfInterp, run, regsOf, resetCaches, exportFiles } from './core.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 const [prog, ...args] = process.argv.slice(2);
@@ -21,6 +21,22 @@ const toStat = (st) => ({
 });
 const DEVS = { '1:3': 'null', '1:5': 'zero', '1:8': 'random', '1:9': 'urandom' }; // Linux mem-device numbers
 const host = {
+  // PROTON-P1: the real link, or a negative errno (EINVAL: not a link, ENOENT: missing), as Linux's readlink
+  readlink(path) {
+    try {
+      return readlinkSync(path);
+    } catch (e) {
+      return e.code === 'EINVAL'
+        ? -22
+        : e.code === 'ENOENT'
+          ? -2
+          : e.code === 'ENOTDIR'
+            ? -20
+            : e.code === 'EACCES'
+              ? -13
+              : -5;
+    }
+  },
   // X86-SWEEP: lstat / fstatat(AT_SYMLINK_NOFOLLOW) see the link itself (ls -l)
   lstat(path) {
     try {
@@ -61,7 +77,23 @@ const host = {
   },
 };
 resetCaches();
-const m = makeMachine(host);
+// X86-WINE-MEM2 step 1: X86_MEM=wine picks the two-area layout of cpu/mem2.mjs (test runner only, off by default)
+const mem2 =
+  process.env.X86_MEM === 'wine'
+    ? (await import('./cpu/mem2.mjs?v=3')).wineLayout(
+        process.env.X86_WINE_H ? BigInt(process.env.X86_WINE_H) << 20n : undefined,
+        BigInt(process.env.X86_WINE_PE || 0) << 20n,
+      )
+    : null;
+if (mem2 && mem === 'tlb') throw new Error('X86_MEM=wine has no TLB: use MEM=flat');
+if (process.env.X86_MEM && !mem2) throw new Error('X86_MEM: only "wine" is known');
+const m = makeMachine(host, mem2);
+// X86-BRIDGE-SHM: X86_SHM=1 (with X86_MEM=wine) gives the machine a pool of its own, so MAP_SHARED maps go to it
+// (os/shm.mjs); one process only here (no fork in Node), for the JIT's slow path and its cost
+if (mem2 && process.env.X86_SHM === '1') {
+  const { shmAttach, shmNewPool } = await import('./os/shm.mjs');
+  shmAttach(m, shmNewPool());
+}
 m.exe = (await import('node:path')).resolve(prog);
 m.cwd = process.cwd();
 m.prof = !!process.env.PROF;
@@ -136,7 +168,16 @@ if (process.env.OUTDIR) {
     writeFileSync(dst, data);
   }
 }
-const info = { mode, mem, ms: +ms.toFixed(1), icount: m.icount, exit: m.exited, ...st, regs: regsOf(m) };
+const info = {
+  mode,
+  mem,
+  ...(mem2 ? { x86mem: 'wine' } : {}),
+  ms: +ms.toFixed(1),
+  icount: m.icount,
+  exit: m.exited,
+  ...st,
+  regs: regsOf(m),
+};
 if (m.runStats) info.runStats = m.runStats;
 if (m.unknownSys) info.unknownSys = Object.fromEntries(m.unknownSys);
 if (m.prof) info.ops = Object.fromEntries([...m.ops].sort((a, b) => b[1] - a[1]));

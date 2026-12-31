@@ -207,6 +207,7 @@ else {
     ['/tmp/fork-x86', 'x86jit/tests/bin/fork-x86'],
     ['/tmp/threads-x86', 'x86jit/tests/bin/threads-x86'],
     ['/tmp/wait-x86', 'x86jit/tests/bin/wait-x86'],
+    ['/tmp/winepage-x86', 'x86jit/tests/bin/winepage-x86'], // X86-WINE-PAGE step 4
     ...(process.env.X86_BB ? [['/tmp/busybox', process.env.X86_BB]] : []), // X86-SIGCHLD: busybox 1.35.0 static musl (x86-m3.yml)
   ];
   if (!process.env.X86_BB) fails.push('X86_BB is not set: the static x86-64 busybox for the `wait` rows');
@@ -292,7 +293,8 @@ else {
   check(
     'THREADS: deadlock = one line + exit 1',
     await sh('x86run /tmp/threads-x86 deadlock; echo C=$?', 120000),
-    /x86run: deadlock: all 2 threads wait on a futex \(tids 1000 1001\)\s*\nC=1/,
+    // X86-BRIDGE-SIG: the main thread's tid is the program's real pid now; other threads count from 4194305
+    /x86run: deadlock: all 2 threads wait on a futex \(tids \d+ 4194305\)\s*\nC=1/,
   );
   const fk0 = await forkStats();
   const ft = await sh('x86run /tmp/fork-x86 -t 20; echo C=$?', 300000),
@@ -323,6 +325,34 @@ else {
     /kill: 8\/8 killed, then 3\/3 forks\s*\nC=0/,
   );
   dynStart.push(['fork-x86 (34 forks)', await startMs('x86run /tmp/fork-x86')]);
+  // X86-WINE-PAGE step 4: X86_MEM=wine picks x86jit's Wine layout in x86-worker.js (off by default). With it: Wine-like
+  // maps, fork with them, and an execve/posix_spawn/vfork of an x86 ELF stays on x86jit in Wine mode. Without it, an
+  // exec'd x86 ELF still goes to the kernel (binfmt_misc), as before.
+  const wo = await sh('cd /tmp && x86run /tmp/winepage-x86 10; echo C=$?', 300000);
+  check('WINE-PAGE off: flat layout, Wine maps refused', wo, /probe: x86jit=1 wine=0\s*\nmaps: kuser FAIL/);
+  check(
+    'WINE-PAGE off: exec of an x86 ELF goes to the kernel',
+    wo,
+    /^(?![\s\S]*probe: x86jit=1[\s\S]*probe: x86jit=1)[\s\S]*vfork \+ execve: exit \d+/,
+  );
+  const wn = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10; echo C=$?', 300000);
+  check(
+    'WINE-PAGE wine: Wine layout + KUSER, low reserve, view',
+    wn,
+    /probe: x86jit=1 wine=1\s*\nmaps: kuser ok, reserve ok, view ok, commit ok/,
+  );
+  check('WINE-PAGE wine: fork copies the maps', wn, /fork: child sees the maps yes, parent keeps its own yes/);
+  check(
+    'WINE-PAGE wine: execve / posix_spawn / vfork of an x86 ELF stay on x86jit in Wine mode',
+    wn,
+    new RegExp(
+      ['fork \\+ execve: exit 0', 'posix_spawn: err 0 exit 0', 'vfork \\+ execve: exit 0']
+        .map((l) => 'probe: x86jit=1 wine=1\\s*\\n' + l)
+        .join('\\s*\\n'),
+    ),
+  );
+  const wf = wn && wn.match(/forkwait: 10\/10, (\d+) us/);
+  check('WINE-PAGE wine: 10 forks + exit + wait', wn, /forkwait: 10\/10.*\nC=0/, wf ? `${wf[1]} us per fork` : '');
 }
 // start time: page wall time, best of 3, minus the best of 3 for `true` (busybox date has no %N)
 async function wallMs(cmd) {

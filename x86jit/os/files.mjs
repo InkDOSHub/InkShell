@@ -2,7 +2,7 @@
 // Next: os/syscalls.mjs uses it for open/read/write/stat/getdents; exportFiles hands the written files back to the host.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { lin } from '../cpu/machine.mjs?v=3';
+import { lin } from '../cpu/machine.mjs?v=5';
 
 // ---------------------------------------------------------------- Linux syscalls
 // File access goes through m.host (Node: read-only host files). Unknown calls return -ENOSYS and are logged.
