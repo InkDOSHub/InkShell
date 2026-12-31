@@ -13,7 +13,7 @@ concurrency: # item CI-DIET: a new push to the branch or PR stops its older run;
   cancel-in-progress: true
 jobs:
   run:
-    strategy: { fail-fast: false, matrix: { browser: [chromium, webkit], kernel: [page, worker] } }
+    strategy: { fail-fast: false, matrix: { browser: [webkit], kernel: [worker], rep: [1, 2, 3] } } # PROBE only, not for merge
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     steps:
@@ -43,6 +43,9 @@ jobs:
           X86_BB: '${{ runner.temp }}/busybox'
           GATE: socketpair_stream,socketpair_dgram,socketpair_seqpacket,unix_bind_connect,unix_abstract,scm_rights,unix_thread_wait,unix_names_opts
         run: timeout 1400 xvfb-run -a node x86jit/tests/procipc-page.mjs 2>&1 | tee unix-fast.log; test "${PIPESTATUS[0]}" = 0
+      - name: PROBE memory sampler (WebKit web process RSS kB and map count every 5 s; not for merge)
+        run: |
+          (while sleep 5; do for p in $(pgrep -x WPEWebProcess); do echo "$(date +%T) $p rss=$(awk '/VmRSS/{print $2}' /proc/$p/status 2>/dev/null) maps=$(wc -l < /proc/$p/maps 2>/dev/null)"; done; free -m | awk 'NR==2{print "avail", $7}'; done) > $RUNNER_TEMP/mem.log 2>&1 &
       - name: bridge cost, kernel in the ${{ matrix.kernel }} (${{ matrix.browser }})
         if: success() || failure()
         timeout-minutes: 60
@@ -65,3 +68,9 @@ jobs:
       - name: Summary
         if: always()
         run: cat unix-fast.log cost.log 2>/dev/null | sed -n '/^[|]/p;/^{/p;/=== SUMMARY ===/,$p' | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: PROBE memory report
+        if: always()
+        run: |
+          awk '/rss=/{split($3,a,"="); split($4,b,"="); if (a[2]>r) r=a[2]; if (b[2]>m) m=b[2]} /^avail/{if (!v || $2<v) v=$2} END {print "PEAK rss MB", int(r/1024), "maps", m, "min avail MB", v}' $RUNNER_TEMP/mem.log
+          tail -12 $RUNNER_TEMP/mem.log
+          sudo dmesg | grep -iE 'oom|killed process|segfault|trap|WPE|WebKit' | tail -20 || true
