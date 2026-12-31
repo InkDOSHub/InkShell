@@ -11,6 +11,9 @@
 // prompt (the tab was killed or the engine hung) makes this start use the safe defaults: memory DEF_MEM (WebKit 320 MB, item H5), 1 core.
 const BOOT_KEY = 'inkshell-boot';
 let bootFallback = '';
+let oneCoreOnce = false; // CORES-DEFAULT: this start uses 1 core (the last one died with the default many cores)
+/** The cores Linux gets at this start: the saved choice, else the default (memory-plan.js DEF_CPUS); 1 without isolation. */
+const cpusNow = () => (ISO && !oneCoreOnce ? UKP.cpus || DEF_CPUS : 1);
 {
   const okMb = (v) => typeof v === 'number' && v >= 64 && v <= 65536;
   const s = limits.get();
@@ -52,9 +55,20 @@ let bootFallback = '';
     bootFallback = 'the last start did not reach the prompt';
     drop('mem');
     drop('memUser');
-    if (UKP.cpus !== 1) {
-      UKP.cpus = 1;
-      fixU = true;
+    if ('cpus' in UKP) {
+      if (UKP.cpus !== 1) {
+        UKP.cpus = 1;
+        fixU = true;
+      }
+    } else if (DEF_CPUS > 1) {
+      // CORES-DEFAULT: no saved choice (the default many cores): 1 core for this start only, so a reload during a start does
+      // not keep 1 core for ever; the second dead start with the default many cores saves 1 core, as for a chosen value
+      oneCoreOnce = true;
+      if (prev && prev.cpus > 1) {
+        UKP.cpusDied = (UKP.cpusDied || 0) + 1;
+        if (UKP.cpusDied >= 2) UKP.cpus = 1;
+        fixU = true;
+      }
     }
   }
   if (fixU) saveUKP();
@@ -65,7 +79,7 @@ const RISKY = /[?&]jittail=(2|auto)\b/.test(location.search) && /[?&]data=0\b/.t
 const bootMark = (on) => {
   try {
     if (on && RISKY) return;
-    if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now() }));
+    if (on) localStorage.setItem(BOOT_KEY, JSON.stringify({ at: Date.now(), cpus: cpusNow() }));
     else localStorage.removeItem(BOOT_KEY);
   } catch (e) {}
 };

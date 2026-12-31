@@ -132,6 +132,9 @@ const saveUKP = () => {
 const ISO = typeof crossOriginIsolated === 'boolean' && crossOriginIsolated; // more than 1 core needs SharedArrayBuffer
 const HW = Math.max(1, Math.min(8, navigator.hardwareConcurrency || 1));
 const CPU_PTS = [1, 2, 4, 6, 8].filter((n) => n <= HW);
+// CORES-DEFAULT (owner 31/12: the gain on parallel work is too big to give up for a small single-task cost): with no saved
+// choice, Linux gets this device's cores up to 4 (on the owner's iPhone, 7zz -mmt4 is +66% over 1 core). A saved choice is kept.
+const DEF_CPUS = ISO ? Math.max(...CPU_PTS.filter((n) => n <= 4)) : 1;
 const MEM_PTS = [256, 320, 384, 512, 768, 1024, 1536, 1792, 2048, 3072, 4096];
 const DISK_PTS = [2, 4, 8, 16, 32, 64]; // GiB, sparse: only written blocks take space
 // item DANGER-RAM (owner 15/12: "the user chooses, without today's artificial lock; the limit from the device itself"): in WebKit
