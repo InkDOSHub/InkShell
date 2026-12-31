@@ -78,7 +78,7 @@ Owner 28/12, also standing:
   ignorar mesmo perdendo um pouco de desempenho nas tarefas de núcleo único"), still find the single-task cost; X86-LSE2 continues;
   the hello32 load-path chase is deferred until then. 2) Finish stage 4 (x86 .exe in Wine in the page): hello64 and hello32
   with FEX defaults, WebKit and Chromium, 1 and N cores, confirmed on the owner's iPhone. 3) Then graphics as a ladder
-  ("seguir em escada", owner 31/12: "Depois da etapa 4"): DX9 -> DX11 ->
+  ("seguir em escada", owner 31/12: "Depois da etapa 4"; stage 5 goes up to DX11: "Na etapa 5 fazer até o dx 11"): DX9 -> DX11 ->
   DX12. PROTON-AUDIT #1026: current DXVK needs Vulkan 1.3 + 51 features, not viable as is; first measure Zink's GL version on
   kwvk and compare DXVK 1.10.x / DXVK-macOS needs with kwvk, then pick WineD3D->Zink, old DXVK or adapted DXVK for the first
   D3D sample; DX12 waits for WebGPU bindless in Safari.
