@@ -577,3 +577,88 @@ guest's cwd string); with the default kept at 50 the regions are the base's. Wit
 MB. The 52-program sweep with HOT=10: 52/52 same stdout and exit code as native. devfiles, sweep-fds, region-cap,
 runaway: OK. remote-node: OK except hello-dyn/hello-lib (no musl on this host). `X86_HOT` reaching the Worker is shown
 by the paired page runs above (each threshold builds a different rating).
+
+## Warm-up 2 (X86-WARMUP2)
+
+**Question.** Keep HOT=10's start-up gain without its 7zzs cost in the browsers. Where the two come from [Node]: P and W
+gain from blocks entered 10-49 times in all (start-up code, interpreted every time at 50); 7zzs loses because its hot
+loops, compiled at 10, go into small regions (their side paths are not warm yet: fewer candidates) and then again into
+merges (247 modules vs 109). In 7zzs at 10 the steady state is not worse (RUNSTATS: 14.3 M chained hops + 0.98 M JS
+entries vs 20.8 M + 1.47 M at 50), so the browser cost is the extra compiling.
+
+**Switch** (same `HOT` / `X86_HOT`, now also a string): `LxN` = threshold L for the first N compiles, then 50 (pushed
+by another session as c1cd48cf); `LgG` = threshold L only for a block whose L entries were spread over more than G*L
+interpreted blocks (the counter `ib` in `core.mjs`, deterministic), 50 for a block that got to L in a quick run (a
+loop, which then waits for its side paths to warm up and is compiled once, in a fuller region). A plain number is
+that threshold for every block, so `HOT=50` / `X86_HOT=50` turns the rule off.
+
+**Measured** [Node], this container, interleaved rounds (wall ms min / mean, 4 rounds, load 3-5; "interp" =
+instructions run by the interpreter, the same in every run; Z = modules / MB of wasm of 7zzs `b 1 -mmt1 -md18`):
+
+| HOT     | P wall      | P interp | W wall      | W interp | Z modules / MB |
+| ------- | ----------- | -------- | ----------- | -------- | -------------- |
+| 50      | 2397 / 2721 | 2.00 M   | 3559 / 3960 | 3.05 M   | 109 / 1.85     |
+| 10      | 1971 / 2411 | 0.79 M   | 2863 / 3242 | 1.31 M   | 247 / 3.04     |
+| 10x64   | 2216 / 2465 | 1.95 M   | 3709 / 4092 | 3.00 M   | 146 / 1.92     |
+| 10x200  |             | 1.56 M   |             | 2.62 M   | 220 / 2.52     |
+| 10g16   |             | 0.91 M   |             | 1.47 M   | 136 / 2.11     |
+| 10g64   |             | 1.09 M   |             | 1.70 M   | 120 / 1.98     |
+| 10g256  | 1993 / 2228 | 1.18 M   | 3046 / 3219 | 1.84 M   | 114 / 1.86     |
+| 10g1024 | 1976 / 2187 | 1.30 M   | 3343 / 3471 | 1.99 M   | 111 / 1.85     |
+
+A compile-count window (`10x64`) gives P little (P's lukewarm blocks are spread over its whole run, 482 compiles at
+10) and W nothing. The gap rule keeps most of the interpreter saving with about the base's 7zzs regions. Final check of
+the new default against HOT=50 (3 rounds, load 0.6-2.8): P 2100 / 2238 vs 2510 / 2640 ms, W 3243 / 3671 vs 3906 / 3983
+ms, 7zzs rating 2146 / 2138 vs 2220 / 2145 (max / mean), peak RSS P 376 / 388 vs 383 / 384 MB, W 441 vs 439, Z 163 /
+170 vs 196 / 215; stdout the same in every run.
+
+**CI, paired on one runner** (scratch branch `claude/x86-warmup2-ab-1798424333`, not for merge; each runner's CPU
+differs, so only rows of one run are compared). 7zzs rating in the page, `X86_HOT=h x86run 7zzs b 1 -mmt1 -md18`,
+alternating in one page, mean of the runs (higher = better), change vs 50 of the same run:
+
+| run          | engine        | 50   | 10           | 10x64        | 10g16        | 10g64        | 10g256       | 10g1024      |
+| ------------ | ------------- | ---- | ------------ | ------------ | ------------ | ------------ | ------------ | ------------ |
+| 52212485591* | [CI-Chromium] | 1534 |              | 1536 (+0.1%) |              |              |              |              |
+| 52212485591* | [CI-WebKit]   | 2200 |              | 2206 (+0.3%) |              |              |              |              |
+| 52214949126* | [CI-Chromium] | 2434 |              | 2476 (+1.7%) |              |              |              |              |
+| 52214949126* | [CI-WebKit]   | 2077 |              | 2076 (0%)    |              |              |              |              |
+| 52234050263  | [CI-Chromium] | 1530 | 1485 (-2.9%) |              | 1472 (-3.8%) | 1504 (-1.7%) |              |              |
+| 52234050263  | [CI-WebKit]   | 1452 | 1401 (-3.5%) |              | 1459 (+0.5%) | 1439 (-0.9%) |              |              |
+| 52235827748  | [CI-Chromium] | 2091 |              | 2093 (+0.1%) |              |              | 2101 (+0.5%) | 2104 (+0.6%) |
+| 52235827748  | [CI-WebKit]   | 1439 |              | 1441 (+0.1%) |              |              | 1448 (+0.6%) | 1453 (+1.0%) |
+| 52237609815  | [CI-Chromium] | 2099 |              |              |              |              | 2103 (+0.2%) | 2102 (+0.1%) |
+| 52237609815  | [CI-WebKit]   | 2182 |              |              |              |              | 2160 (-1.0%) | 2168 (-0.7%) |
+| 52239029685  | [CI-Chromium] | 1377 |              |              |              |              | 1376 (-0.1%) |              |
+| 52239029685  | [CI-WebKit]   | 2665 |              |              |              |              | 2713 (+1.8%) |              |
+
+\* runs of the other session (branch `claude/x86-warmup2-ab-1798426247`). Runs: 3 of each threshold, 4 in 52237609815,
+6 in 52239029685. In 52237609815 [CI-WebKit] each 10g256 run was 0.8-1.2% below the 50 of its own round (2198/2180,
+2202/2180, 2168/2144, 2161/2135) while the whole run drifted down ~1.5%; in the other two runs 10g256 was above.
+
+X86-MATRIX [CI-Node] (Node 24, 4 CPUs), same alternation, seconds (lower = better):
+
+| run                  | python3 (Ubuntu) 50   | python3 other                     | steamcmd 50           | steamcmd other           |
+| -------------------- | --------------------- | --------------------------------- | --------------------- | ------------------------ |
+| 52212489806* (10x64) | 4.5 / 4.2 / 4.1       | 4.1 / 4.1 / 3.9                   | 3.4 / 3.4 / 3.3       | 3.4 / 3.3 / 3.3          |
+| 52214953675* (10x64) | 4.5 / 4.0 / 4.2       | 3.9 / 4.0 / 3.9                   | 3.5 / 3.4 / 3.3       | 3.4 / 3.4 / 3.5          |
+| 52234053747 (10g16)  | 5.4 / 5.5 / 5.4       | 4.8 / 4.8 / 4.8 (10: 4.8 x2, 4.9) | 5.3 / 5.2 / 5.1       | 5.1 / 5.1 / 5.2          |
+| 52235830031 (10g256) | 5.8 / 5.5 / 5.4       | 4.8 / 4.9 / 4.8 (g1024: 5.1-4.9)  | 4.9 / 5.0 / 4.9       | 4.7 / 4.6 / 4.7          |
+| 52237612334 (10g256) | 5.8 / 5.6 / 5.7 / 5.6 | 5.1 / 5.2 / 5.0 / 5.0             | 5.8 / 5.4 / 5.3 / 5.4 | 5.2 / 5.2 / 5.1 / 5.1    |
+| 52239032286 (10g256) | 4.3 mean of 6         | 3.82 mean of 6 (3.8-3.9)          | 3.95 mean of 6        | 3.80 mean of 6 (3.7-3.9) |
+
+Every row printed OK in every run (same checks as the matrix: output compared with the native run). steamcmd peak RSS
+moved 506-665 MB between runs of the same threshold (noise).
+
+**Decision: default `10g256`** (`core.mjs` `WARMUP`). Start-up: Ubuntu python3 -11..-13% and steamcmd -4..-6%
+[CI-Node] in 3 paired runs, P -15..-18% and W -8..-19% wall mean [Node] (interpreted instructions -41% / -40%). 7zzs rating vs 50
+in 3 paired runs: [CI-Chromium] +0.5 / +0.2 / -0.1%, [CI-WebKit] +0.6 / -1.0 / +1.8% (mean +0.2% / +0.5%), so not lower
+beyond paired noise in either browser; plain 10 in the same kind of run: -2.9% / -3.5%. Not kept: `10x64` (7zzs
+neutral, but P -3..-9% and W unchanged in Node; python3 -6% in CI), `10g16` / `10g64` (Chromium -3.8% / -1.7%: blocks of
+the benchmark's outer loops count as "spread" and get small regions of their own). `HOT=50` / `X86_HOT=50` gives the old
+behaviour.
+
+**Proof.** run-insn 7665/7665 and its region hash unchanged (it runs with `hot: 1`: 36057 modules, 57409159 bytes,
+f3ff3996...38a9). Rule off (`HOT=50 NOCHAIN=1 GUEST_PYTHONHASHSEED=0`, P, same directory): 203 modules, 4609066 bytes,
+d6ff7ddc...6eff on both this head and #1054's head 151bd548. With the default: 254 modules, 5541955 bytes. The
+52-program sweep: 52/52 same stdout and exit code as native with the new default (and with `HOT=10g16`). devfiles,
+sweep-fds, region-cap, runaway, remote-node: OK.
