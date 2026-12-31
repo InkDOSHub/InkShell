@@ -144,7 +144,7 @@ try {
   st = run(m, {
     mode,
     tlb: mem === 'tlb',
-    hot: +(process.env.HOT || 50),
+    hot: +process.env.HOT || undefined, // X86-WARMUP: unset = core.mjs HOT
     jitOps: process.env.JITOPS || 'all',
     count: !!process.env.COUNT,
     log: (s) => process.env.LOG && console.error(s),
