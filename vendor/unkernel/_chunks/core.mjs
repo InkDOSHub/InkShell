@@ -38301,7 +38301,7 @@ var Conn = class {
 				const fm = fst && this.objs.get(fst.module);
 				if (fm?.t === "shader") {
 					fm.inputs ||= fragmentInputs(fm.code);
-					if (Object.keys(fm.inputs).length) opts.relink = locs?.io ? Object.fromEntries(Object.entries(fm.inputs).map(([l, v]) => [locs.io[l] ?? l, v])) : fm.inputs;
+					if (Object.keys(fm.inputs).length) opts.relink = relinkLocations(fm.inputs, locs?.io);
 				}
 			}
 			const { module, res, check } = this.translate(sm, opts);
@@ -38417,9 +38417,13 @@ function pipelineLocations(c, msg) { // the per-stage translate options of a gra
 	vm.locs ||= shaderLocations(vm.code);
 	const vin = denseLocations(vm.locs.in, lim.maxVertexAttributes || 16, "vertex shader inputs");
 	if (fm?.t === "shader") fm.locs ||= shaderLocations(fm.code);
-	const io = denseLocations([...vm.locs.out, ...fm?.t === "shader" ? fm.locs.in : []], lim.maxInterStageShaderVariables || 16, "vertex outputs and fragment inputs");
+	const fin = fm?.t === "shader" ? fm.locs.in : [];
+	const io = denseLocations([...vm.locs.out, ...fin], lim.maxInterStageShaderVariables || 16, "vertex outputs and fragment inputs");
 	if (!vin && !io) return void 0;
 	return { vertex: { ...vin && { locIn: vin }, ...io && { locOut: io } }, fragment: io && { locIn: io }, io };
+}
+function relinkLocations(inputs, io) { // the fragment inputs' interpolation, keyed by their new locations
+	return io ? Object.fromEntries(Object.entries(inputs).map(([l, v]) => [io[l] ?? l, v])) : inputs;
 }
 function fragmentInputs(code) {
 	const out = {};

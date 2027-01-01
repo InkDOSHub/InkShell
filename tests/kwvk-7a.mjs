@@ -21,9 +21,19 @@ const t = (n, c, info = '') => {
 };
 const core = fs.readFileSync('vendor/unkernel/_chunks/core.mjs', 'utf8');
 const src = core.slice(core.indexOf('function shaderLocations('), core.indexOf('function fragmentInputs('));
-const L = new Function(`${src}; return { shaderLocations, denseLocations, remapLocations, pipelineLocations };`)();
-const gsrc = core.slice(core.indexOf('function graphicsPipeline(c, msg) {'), core.indexOf('async function readTexture('));
-const graphicsPipeline = new Function('vkFormat', 'VkResultError', 'pipelineVariant', `${gsrc}; return graphicsPipeline;`)(
+const L = new Function(
+  `${src}; return { shaderLocations, denseLocations, remapLocations, pipelineLocations, relinkLocations };`,
+)();
+const gsrc = core.slice(
+  core.indexOf('function graphicsPipeline(c, msg) {'),
+  core.indexOf('async function readTexture('),
+);
+const graphicsPipeline = new Function(
+  'vkFormat',
+  'VkResultError',
+  'pipelineVariant',
+  `${gsrc}; return graphicsPipeline;`,
+)(
   (f) => ({ vtx: { 103: 'float32x2', 37: 'unorm8x4', 100: 'float32', 109: 'float32x4' }[f] }),
   Error,
   () => {},
@@ -33,7 +43,14 @@ const naga = await loadVkShader(fs.readFileSync('vendor/unkernel/kwvk-naga.wasm'
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kwvk-7a-'));
 const spv = (name, text) => {
   fs.writeFileSync(path.join(dir, name), text);
-  execFileSync('glslangValidator', ['-V', '--target-env', 'vulkan1.1', '-o', path.join(dir, name + '.spv'), path.join(dir, name)]);
+  execFileSync('glslangValidator', [
+    '-V',
+    '--target-env',
+    'vulkan1.1',
+    '-o',
+    path.join(dir, name + '.spv'),
+    path.join(dir, name),
+  ]);
   return new Uint8Array(fs.readFileSync(path.join(dir, name + '.spv')));
 };
 const val = (code) => {
@@ -76,21 +93,34 @@ layout(location = 0) out vec4 o;
 void main() { o = ob + vec4(op, 0.0, 0.0); }`,
 );
 const sl = L.shaderLocations(vs);
-t('vertex inputs found with their spans (mat2 = 2)', JSON.stringify([...sl.in].sort((x, y) => x[0] - y[0])) === '[[16,1],[17,1],[18,2],[20,1]]', JSON.stringify(sl.in));
+t(
+  'vertex inputs found with their spans (mat2 = 2)',
+  JSON.stringify([...sl.in].sort((x, y) => x[0] - y[0])) === '[[16,1],[17,1],[18,2],[20,1]]',
+  JSON.stringify(sl.in),
+);
 t('vertex outputs found', JSON.stringify(sl.out) === '[[17,1],[20,1]]', JSON.stringify(sl.out));
 const objs = new Map([
   [1, { t: 'shader', code: vs }],
   [2, { t: 'shader', code: fsh }],
 ]);
 const c = { objs, dev: { limits: { maxVertexAttributes: 16, maxInterStageShaderVariables: 16 } } };
-const msg = { stages: [{ stage: 1, module: 1 }, { stage: 16, module: 2 }] };
+const msg = {
+  stages: [
+    { stage: 1, module: 1 },
+    { stage: 16, module: 2 },
+  ],
+};
 const pl = L.pipelineLocations(c, msg);
 t(
   'vertex inputs 16-20 -> 0..4',
   JSON.stringify(pl?.vertex?.locIn) === '{"16":0,"17":1,"18":2,"19":3,"20":4}',
   JSON.stringify(pl?.vertex?.locIn),
 );
-t('vertex outputs and fragment inputs 17, 20 -> 0, 1', JSON.stringify(pl?.io) === '{"17":0,"20":1}', JSON.stringify(pl?.io));
+t(
+  'vertex outputs and fragment inputs 17, 20 -> 0, 1',
+  JSON.stringify(pl?.io) === '{"17":0,"20":1}',
+  JSON.stringify(pl?.io),
+);
 t('the fragment stage gets the same map', JSON.stringify(pl?.fragment?.locIn) === JSON.stringify(pl?.io));
 let v2 = L.remapLocations(vs, 1, pl.vertex.locIn);
 v2 = L.remapLocations(v2, 3, pl.vertex.locOut);
@@ -100,8 +130,22 @@ t('rewritten fragment shader passes spirv-val', val(f2));
 t('the original SPIR-V is not changed', JSON.stringify(L.shaderLocations(vs).in) === JSON.stringify(sl.in));
 const wv = wgsl(v2, 'vertex'),
   wf = wgsl(f2, 'fragment');
-t('vertex WGSL: locations 0-4 in, 0-1 out, none of 16 or more', JSON.stringify(locs(wv).sort()) === '[0,0,1,1,2,3,4]', wv.startsWith('ERROR') ? wv : JSON.stringify(locs(wv)));
-t('fragment WGSL: locations 0, 1 in (and colour 0 out)', JSON.stringify(locs(wf).sort()) === '[0,0,1]', wf.startsWith('ERROR') ? wf : JSON.stringify(locs(wf)));
+t(
+  'vertex WGSL: locations 0-4 in, 0-1 out, none of 16 or more',
+  JSON.stringify(locs(wv).sort()) === '[0,0,1,1,2,3,4]',
+  wv.startsWith('ERROR') ? wv : JSON.stringify(locs(wv)),
+);
+t(
+  'fragment WGSL: locations 0, 1 in (and colour 0 out)',
+  JSON.stringify(locs(wf).sort()) === '[0,0,1]',
+  wf.startsWith('ERROR') ? wf : JSON.stringify(locs(wf)),
+);
+
+t(
+  'relink keys follow the new locations',
+  JSON.stringify(L.relinkLocations({ 17: 'flat', 20: 'perspective, center' }, pl.io)) ===
+    '{"0":"flat","1":"perspective, center"}',
+);
 
 // 2. the vertex state
 const stages = [{ kind: 'vertex', opts: pl.vertex, mod: {} }];
@@ -121,14 +165,28 @@ const vi = {
   ],
 };
 const gp = graphicsPipeline(gc, { layout: 1, vertexInputState: vi, stages: msg.stages });
-const got = gp.buffers.map((b) => b.desc.attributes.map((a) => `${a.shaderLocation}@${a.offset}`).join(',')).join(' | ');
+const got = gp.buffers
+  .map((b) => b.desc.attributes.map((a) => `${a.shaderLocation}@${a.offset}`).join(','))
+  .join(' | ');
 t('attributes 16-20 take locations 0-4, the unread one (25) is dropped', got === '0@0,1@16,2@20 | 3@0,4@0', got);
 
 // 3. within the limits: unchanged
-const vsLow = spv('b.vert', 'layout(location = 0) in vec4 a;\nlayout(location = 3) in vec4 b;\nlayout(location = 15) out vec4 o;\nvoid main() { gl_Position = a; o = b; }'.replace(/^/, '#version 450\n'));
+const vsLow = spv(
+  'b.vert',
+  'layout(location = 0) in vec4 a;\nlayout(location = 3) in vec4 b;\nlayout(location = 15) out vec4 o;\nvoid main() { gl_Position = a; o = b; }'.replace(
+    /^/,
+    '#version 450\n',
+  ),
+);
 objs.set(3, { t: 'shader', code: vsLow });
-t('a pipeline within the limits gets no options', L.pipelineLocations(c, { stages: [{ stage: 1, module: 3 }] }) === undefined);
-const gp2 = graphicsPipeline({ ...gc, stages: () => [{ kind: 'vertex', opts: {}, mod: {} }] }, { layout: 1, vertexInputState: vi, stages: [] });
+t(
+  'a pipeline within the limits gets no options',
+  L.pipelineLocations(c, { stages: [{ stage: 1, module: 3 }] }) === undefined,
+);
+const gp2 = graphicsPipeline(
+  { ...gc, stages: () => [{ kind: 'vertex', opts: {}, mod: {} }] },
+  { layout: 1, vertexInputState: vi, stages: [] },
+);
 const got2 = gp2.buffers.map((b) => b.desc.attributes.map((a) => a.shaderLocation).join(',')).join(' | ');
 t('its attributes keep their locations', got2 === '16,17,18 | 19,20,25', got2);
 
@@ -142,12 +200,27 @@ try {
 } catch (e) {
   why = e.message;
 }
-t('17 vertex inputs: refused with a clear error', why === "vertex shader inputs use 17 locations, more than WebGPU's limit of 16", why);
+t(
+  '17 vertex inputs: refused with a clear error',
+  why === "vertex shader inputs use 17 locations, more than WebGPU's limit of 16",
+  why,
+);
 
 // 5. wired into the renderer
-t('stages() computes the maps per pipeline', core.includes('const locs = pipelineLocations(this, msg);') && core.includes('if (locs?.[kind]) Object.assign(opts, locs[kind]);'));
-t('translate() rewrites the SPIR-V before the translator', core.includes('if (locIn) code = remapLocations(code, 1, locIn);') && core.includes('res = this.r.shaders.translate(code, topts);'));
-t('relink keys follow the new fragment input locations', core.includes('[locs.io[l] ?? l, v]'));
+t(
+  'stages() computes the maps per pipeline',
+  core.includes('const locs = pipelineLocations(this, msg);') &&
+    core.includes('if (locs?.[kind]) Object.assign(opts, locs[kind]);'),
+);
+t(
+  'translate() rewrites the SPIR-V before the translator',
+  core.includes('if (locIn) code = remapLocations(code, 1, locIn);') &&
+    core.includes('res = this.r.shaders.translate(code, topts);'),
+);
+t(
+  'relink keys follow the new fragment input locations',
+  core.includes('opts.relink = relinkLocations(fm.inputs, locs?.io);'),
+);
 fs.rmSync(dir, { recursive: true, force: true });
 console.log('\n=== SUMMARY ===');
 console.log(`KWVK-7A unit checks: ${fail ? 'FAIL' : 'OK'} (${ok}/${ok + fail})`);

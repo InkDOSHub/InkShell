@@ -1125,9 +1125,13 @@ function pipelineLocations(c, msg) { // the per-stage translate options of a gra
 	vm.locs ||= shaderLocations(vm.code);
 	const vin = denseLocations(vm.locs.in, lim.maxVertexAttributes || 16, "vertex shader inputs");
 	if (fm?.t === "shader") fm.locs ||= shaderLocations(fm.code);
-	const io = denseLocations([...vm.locs.out, ...fm?.t === "shader" ? fm.locs.in : []], lim.maxInterStageShaderVariables || 16, "vertex outputs and fragment inputs");
+	const fin = fm?.t === "shader" ? fm.locs.in : [];
+	const io = denseLocations([...vm.locs.out, ...fin], lim.maxInterStageShaderVariables || 16, "vertex outputs and fragment inputs");
 	if (!vin && !io) return void 0;
 	return { vertex: { ...vin && { locIn: vin }, ...io && { locOut: io } }, fragment: io && { locIn: io }, io };
+}
+function relinkLocations(inputs, io) { // the fragment inputs' interpolation, keyed by their new locations
+	return io ? Object.fromEntries(Object.entries(inputs).map(([l, v]) => [io[l] ?? l, v])) : inputs;
 }
 function fragmentInputs(code) {`);
 once(
@@ -1137,12 +1141,14 @@ once(
     "\t\t\t\tres = this.r.shaders.translate(code, topts);",
 );
 once("\t\tconst out = [];\n\t\tlet arrays;\n", "\t\tconst out = [];\n\t\tconst locs = pipelineLocations(this, msg);\n\t\tlet arrays;\n");
-once("\t\t\tif (kind === \"vertex\") opts.flipY = !this.noFlip;\n", "\t\t\tif (kind === \"vertex\") opts.flipY = !this.noFlip;\n\t\t\tif (locs?.[kind]) Object.assign(opts, locs[kind]);\n");
+const flip = "\t\t\tif (kind === \"vertex\") opts.flipY = !this.noFlip;\n";
+once(flip, flip + "\t\t\tif (locs?.[kind]) Object.assign(opts, locs[kind]);\n");
 once(
   "if (Object.keys(fm.inputs).length) opts.relink = fm.inputs;",
-  "if (Object.keys(fm.inputs).length) opts.relink = locs?.io ? Object.fromEntries(Object.entries(fm.inputs).map(([l, v]) => [locs.io[l] ?? l, v])) : fm.inputs;",
+  "if (Object.keys(fm.inputs).length) opts.relink = relinkLocations(fm.inputs, locs?.io);",
 );
-once("\tconst vi = msg.vertexInputState || {};\n", "\tconst vi = msg.vertexInputState || {};\n\tconst locIn = stages.find((st) => st.kind === \"vertex\")?.opts.locIn;\n");
+const vi = "\tconst vi = msg.vertexInputState || {};\n";
+once(vi, vi + "\tconst locIn = stages.find((st) => st.kind === \"vertex\")?.opts.locIn;\n");
 once(
   "filter((a) => a.binding === b.binding).map((a) => {",
   "filter((a) => a.binding === b.binding && (!locIn || locIn[a.location] !== void 0)).map((a) => {",
