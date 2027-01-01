@@ -1,5 +1,5 @@
 // What: the JIT: compileRegion turns a set of hot blocks into one wasm function (loop + br_table dispatch, registers in locals).
-// Next: core.mjs run() picks the regions and calls it; jit/ops.mjs says what it compiles; the table of contents is below.
+// Next: core.mjs run() picks the regions and calls it; jit/ops.mjs says what it compiles; the map of the files is below.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 //
 // One wasm memory holds the CPU state, a software TLB and a flat guest window:
@@ -8,66 +8,22 @@
 //   65536.. guest window: linear = guest - BASE + WIN
 // Flags are lazy: (fk kind, fa, fb, fr result, fc carry-in for inc/dec).
 
-import {
-  BASE,
-  K_ADC,
-  K_ADD,
-  K_DEC,
-  K_EXPL,
-  K_INC,
-  K_LOGIC,
-  K_MUL,
-  K_SAR,
-  K_SBB,
-  K_SHL,
-  K_SHR,
-  K_SUB,
-  TLB,
-  TLB_N,
-  WIN,
-  WIN_SIZE,
-  XMM,
-} from '../cpu/consts.mjs?v=3';
+import { BASE, TLB, TLB_N, WIN, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { ENDS } from '../cpu/decode.mjs?v=13';
 import { getIns } from '../cpu/interp.mjs?v=31';
 import { lin } from '../cpu/machine.mjs?v=5';
+import { emitDispatch, emitEntry, emitExit, findChain, goStatic } from './control.mjs?v=2';
+import { BLOCKC, BLOCKC_N, Emit, FALL, INLINE_MAX, PG, RUN, SUPER, ZX_CLEAR } from './emit.mjs?v=2';
 import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=4';
-import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=5';
-import { K_PCMP, pcmpCond, ssexEmitter } from './ssex.mjs?v=2';
-import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
+import { flagLiveness } from './lazyflags.mjs?v=2';
+import { FLOW_OPS } from './ops-flow.mjs?v=2';
+import { INT_OPS } from './ops-int.mjs?v=2';
+import { SSE_OPS } from './ops-sse.mjs?v=2';
+import { jitable, PCMPSTR } from './ops.mjs?v=5';
+import { I32, I64, OP, section, str, uleb, vec } from './wasm.mjs?v=1';
 
-// ---------------------------------------------------------------- JIT
 // A region = all hot blocks in one wasm function: loop { br_table over block index }.
 // Registers live in wasm locals; flags are lazy locals; a flag writer is emitted only if a later read can see it.
-const LF = { fk: 17, fa: 18, fb: 19, fr: 20, fc: 21 }; // locals 1..16 = regs (param 0 = entry index)
-const RL = (r) => 1 + r;
-
-const LIVEX = !globalThis.process?.env?.NOLIVEX; // flag liveness across blocks of a region
-const LOOPS = !globalThis.process?.env?.NOLOOPS; // direct wasm loops for self-looping block chains
-const BLOCKC = !!globalThis.process?.env?.BLOCKC,
-  BLOCKC_N = +(globalThis.process?.env?.BLOCKCN || 4); // block-local TLB page cache for bases used BLOCKC_N+ times
-const ZX = !globalThis.process?.env?.NOZX;
-const ZX_CLEAR = new Set([
-  'push',
-  'pop',
-  'leave',
-  'call',
-  'ret',
-  'callr',
-  'jmpr',
-  'syscall',
-  'shl',
-  'shr',
-  'sar',
-  'rol',
-  'ror',
-]);
-const INLINE_MAX = +(globalThis.process?.env?.INLINE ?? 8); // max callee length for call inlining (0 = off)
-const BUDGET = +(globalThis.process?.env?.BUDGET || 1 << 20);
-const TLBINL = +(globalThis.process?.env?.TLBINL ?? 2); // 0: tlbf helper; 1: full inline check; 2: inline aligned hit + helper
-const CACHE_SLOTS = new Set((globalThis.process?.env?.CSLOTS ?? '').split(',').filter(Boolean).map(Number)); // page cache kept in big regions too (rsp)
-const FALL = !globalThis.process?.env?.NOFALL;
-const SUPER = +(globalThis.process?.env?.SUPER ?? 0); // blocks continue past up to SUPER not-taken jccs (superblocks)
 export const PROF_AT = TLB + TLB_N * 16,
   PROF_N = (1 << 19) / 8; // m.jitProf = { slots: [] } turns on per-block counters (area after the TLB)
 export function jitProfile(m, top = 20) {
@@ -79,21 +35,9 @@ let countJit = false;
 export const setCountJit = (v) => {
   countJit = v;
 };
-// compileRegion(m, starts, tlbMode, tlbCache): hot blocks -> one wasm module whose function runs them
-// (loop + br_table dispatch, guest registers in wasm locals). Sections, in order (search "§N"):
-//   §1 block list: leaf-call inlining
-//   §2 locals and register access
-//   §3 memory: addresses, TLB page cache, full TLB, read/write
-//   §4 SSE via wasm SIMD
-//   §5 lazy flags and conditions
-//   §6 control flow: static and indirect jumps between blocks
-//   §7 entry: load registers and flags
-//   §8 flag liveness analysis
-//   §9 dispatch loop
-//   §10 per-instruction code (emitBlocks: one case per op)
-//   §11 exit: store registers and flags
-//   §12 locals, function body and module assembly
-// It stays one function: the sections share its locals (N, depth, temps, TLB slots) through closures.
+// One emitter per op (jitable ops only); each appends that instruction's wasm to x.c.
+const EMIT = { ...INT_OPS, ...FLOW_OPS, ...SSE_OPS };
+
 // X86-COMPILE-COST: a region with indirect jumps (ret, call/jmp through a register) has one more wasm block, D,
 // between the exit block and the block list: each indirect jump stores its target in NRIP and branches to D, whose
 // end holds the one binary search over the block starts (§6). It was emitted again at every indirect jump: 67% of
@@ -101,25 +45,63 @@ export const setCountJit = (v) => {
 const hasIndirect = (L) => L.some((I) => I.op === 'ret' || I.op === 'callr' || I.op === 'jmpr');
 // X86-V2-FLAGS: a block with pcmpXstrX, which may leave the JIT-only lazy flag kind K_PCMP (jit/ssex.mjs)
 const hasPcmp = (L) => L.some((I) => I.op === 'ssex' && PCMPSTR.has(I.sop));
-const slotOf = (o) => (o.base >= 0 && !o.seg ? o.base : 16); // TLB page-cache slot: fs/gs and absolute share 16
+
+// compileRegion(m, starts, tlbMode, tlbCache): hot blocks -> one wasm module whose function runs them
+// (loop + br_table dispatch, guest registers in wasm locals). Every emitter takes the region's state as its first
+// argument x (jit/emit.mjs Emit: code buffer, temps, nesting depth, current block). Sections (search "§N"):
+//   §1 block list: leaf-call inlining                       here (buildBlocks)
+//   §2 locals and register access                           jit/emit.mjs
+//   §3 memory: addresses, TLB page cache, full TLB, r/w     jit/memory.mjs
+//   §4 SSE via wasm SIMD                                    jit/memory.mjs (vload, vstore), jit/ops-sse.mjs
+//   §5 lazy flags and conditions                            jit/lazyflags.mjs
+//   §6 control flow: static and indirect jumps              jit/control.mjs
+//   §7 entry: load registers and flags                      jit/control.mjs emitEntry
+//   §8 flag liveness analysis                               jit/lazyflags.mjs flagLiveness
+//   §9 dispatch loop                                        jit/control.mjs emitDispatch
+//   §10 per-instruction code                                here (emitBlocks, emitBlock), jit/ops-*.mjs
+//   §11 exit: store registers and flags                     jit/control.mjs emitExit
+//   §12 locals, function body and module assembly           here (finishRegion)
 export function compileRegion(m, starts, tlbMode, tlbCache = true) {
-  if (FALL) starts = [...starts].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)); // address order: a jump to the next block falls through
-  // §1 a direct call to a short leaf (straight code ending in ret) is inlined: call pushes as usual, the callee's code
-  // follows, and its ret checks the popped address against the call's return address (match: straight on)
-  const leaf = (t) => {
-    const L = [];
-    let r = t;
-    for (let n = 0; n < INLINE_MAX; n++) {
-      const I = getIns(m, r);
-      if (!jitable(I)) return null;
-      L.push(I);
-      if (I.op === 'ret') return L;
-      if (ENDS.has(I.op)) return null;
-      r = I.next;
-    }
-    return null;
-  };
-  const blocks = starts.map((s) => {
+  if (FALL) starts = [...starts].sort((p, q) => (p < q ? -1 : p > q ? 1 : 0)); // address order: a jump to the next block falls through
+  const blocks = buildBlocks(m, starts);
+  const index = new Map(starts.map((s, i) => [s, i]));
+  const N = blocks.length;
+  if (tlbCache === 'auto') tlbCache = N <= 64; // the page cache keeps 34 locals live: a win in small loops, a loss in big regions
+  const x = new Emit(tlbMode, tlbCache);
+  const DX = blocks.some(hasIndirect) ? 1 : 0, // 1: block D (above hasIndirect)
+    pcmp = blocks.some(hasPcmp);
+  Object.assign(x, { m, blocks, starts, index, N, DX, pcmp });
+  x.NRIP = x.t64(); // the next rip when leaving the region
+  x.REASON = x.t32(); // why: 0 jump out, 1 syscall, 2 budget (NRIP = block index)
+  x.BUD = x.t32(); // dispatches left before leaving for the budget
+  x.base64 = x.u64; // the per-instruction temps start after these
+  x.base32 = x.u32;
+  emitEntry(x); // load regs and flags
+  x.live = flagLiveness(blocks, index); // §8: per block, which flag writers must set the lazy state
+  emitDispatch(x); // budget check, then br_table on the block index
+  emitBlocks(x); // one wasm block per guest block
+  emitExit(x); // exit block, then store regs, rip, flags and return the reason
+  return finishRegion(m, x);
+}
+
+// §1 a direct call to a short leaf (straight code ending in ret) is inlined: call pushes as usual, the callee's code
+// follows, and its ret checks the popped address against the call's return address (match: straight on)
+function leafAt(m, t) {
+  const L = [];
+  let r = t;
+  for (let n = 0; n < INLINE_MAX; n++) {
+    const I = getIns(m, r);
+    if (!jitable(I)) return null;
+    L.push(I);
+    if (I.op === 'ret') return L;
+    if (ENDS.has(I.op)) return null;
+    r = I.next;
+  }
+  return null;
+}
+// The instruction list of each block: up to the first op that ends it (or SUPER not-taken jccs later), at most 64.
+function buildBlocks(m, starts) {
+  return starts.map((s) => {
     const list = [];
     let rip = s,
       nj = 0;
@@ -127,7 +109,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       const I = getIns(m, rip);
       if (!jitable(I)) break;
       if (I.op === 'call' && INLINE_MAX && list.length < 48) {
-        const L = leaf(I.target);
+        const L = leafAt(m, I.target);
         if (L) {
           list.push({ ...I, inl: true }, ...L.slice(0, -1), { ...L[L.length - 1], inlRet: I.next });
           break;
@@ -140,1849 +122,119 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     }
     return list;
   });
-  const index = new Map(starts.map((s, i) => [s, i]));
-  const N = blocks.length;
-  if (tlbCache === 'auto') tlbCache = N <= 64; // the page cache keeps 34 locals live: a win in small loops, a loss in big regions
-  let nextLocal = 22;
-  const temps64 = [],
-    temps32 = [];
-  const localsDecl = []; // after fixed: i64 temps then i32 temps
-  let u64 = 0,
-    u32 = 0; // temps are reused per instruction
-  const t64 = () => {
-    if (u64 === temps64.length) temps64.push({ k: I64 });
-    return temps64[u64++];
-  };
-  const t32 = () => {
-    if (u32 === temps32.length) temps32.push({ k: I32 });
-    return temps32[u32++];
-  };
-  const tempsV = [];
-  const tv = (n = 0) => {
-    while (tempsV.length <= n) tempsV.push({ k: 0x7b });
-    return tempsV[n];
-  };
-  // §2 fixed locals: 0 param idx(i32); 1..16 regs i64; 17 fk i32; 18-20 fa fb fr i64; 21 fc i64; then temps
-  const c = [];
-  const pending = []; // patch temp local indices after allocation
-  const g = (l) => {
-    c.push(OP.lget);
-    if (typeof l === 'object') {
-      pending.push([c.length, l]);
-      c.push(0);
-    } else uleb(c, l);
-  };
-  const s = (l) => {
-    c.push(OP.lset);
-    if (typeof l === 'object') {
-      pending.push([c.length, l]);
-      c.push(0);
-    } else uleb(c, l);
-  };
-  const i64 = (v) => {
-    c.push(OP.i64c);
-    sleb(c, BigInt.asIntN(64, BigInt(v)));
-  };
-  const i32 = (v) => {
-    c.push(OP.i32c);
-    sleb(c, v);
-  };
-  const ld = (w) =>
-    c.push(
-      w === 8 ? OP.i64load : w === 4 ? OP.i64load32u : w === 2 ? OP.i64load16u : OP.i64load8u,
-      w === 8 ? 3 : w === 4 ? 2 : w === 2 ? 1 : 0,
-    );
-  const st = (w) =>
-    c.push(
-      w === 8 ? OP.i64store : w === 4 ? OP.i64store32 : w === 2 ? OP.i64store16 : OP.i64store8,
-      w === 8 ? 3 : w === 4 ? 2 : w === 2 ? 1 : 0,
-    );
-  let depth = 0; // extra nesting inside a block's code
-  const FLAGFN = 2; // function index of flags(); imports: 0 tlbfill, 1 mulovf
-  const RUN = 3,
-    TLBF = 4;
-
-  // §3 push guest address of memory operand (i64)
-  const addr = (o, noSeg) => {
-    const segAdd = (o) => {
-      if (!o.seg || noSeg) return; // lea: an effective address has no segment base
-      // X86-JIT-SEG: + fs/gs base, read from q[22]/q[23] in memory (only arch_prctl changes it; a syscall ends the region)
-      i32(0);
-      c.push(OP.i64load, 3);
-      uleb(c, o.seg * 8);
-      c.push(OP.i64add);
-    };
-    if (o.abs || o.base < 0) {
-      i64(o.disp);
-      if (o.base < 0 && o.idx < 0) {
-        if (o.a32) {
-          i64(0xffffffff);
-          c.push(OP.i64and);
-        }
-        return segAdd(o);
-      }
-    } else {
-      g(RL(o.base));
-      if (o.disp) {
-        i64(o.disp);
-        c.push(OP.i64add);
-      }
-    }
-    if (o.idx >= 0) {
-      g(RL(o.idx));
-      if (o.sc > 1) {
-        i64(o.sc);
-        c.push(OP.i64mul);
-      }
-      c.push(OP.i64add);
-    }
-    if (o.abs && o.base >= 0) throw new Error('bad operand');
-    if (o.a32) {
-      i64(0xffffffff);
-      c.push(OP.i64and);
-    } // 67 prefix: 32-bit effective address
-    segAdd(o);
-  };
-  // push linear i32 address for guest address on stack; offset immediate returned for the access
-  // TLB page cache (spec 4.4): per base register a recently translated page (PG) and its addend (AD), checked at
-  // run time with one subtract + compare, so writes to the register need no invalidation. Locals 22..55.
-  const PG = (sl) => 22 + 2 * sl,
-    AD = (sl) => 23 + 2 * sl;
-  const linear = (w, slot, acc = null) => {
-    if (tlbMode && (tlbCache || CACHE_SLOTS.has(slot) || blockSlots.has(slot))) {
-      const A = t64(),
-        L = t32();
-      s(A);
-      g(A);
-      g(PG(slot));
-      c.push(OP.i64sub);
-      i64(4097 - w);
-      c.push(OP.i64ltu, OP.if, I32);
-      g(A);
-      g(AD(slot));
-      c.push(OP.i64add, OP.wrap);
-      c.push(OP.else);
-      g(A);
-      fullTlb(w);
-      s(L);
-      g(L);
-      c.push(OP.extu);
-      g(A);
-      c.push(OP.i64sub);
-      s(AD(slot));
-      g(A);
-      i64(~0xfff);
-      c.push(OP.i64and);
-      s(PG(slot));
-      g(L);
-      c.push(OP.end);
-      return 0;
-    }
-    if (!tlbMode && m.mem2) return wineLinear({ m, c, g, s, i64, i32, t64, st, simd }, w, acc);
-    if (!tlbMode) {
-      const t = t64();
-      i64(BASE);
-      c.push(OP.i64sub);
-      s(t);
-      g(t);
-      i64(WIN_SIZE - 16);
-      c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
-      g(t);
-      c.push(OP.wrap);
-      return WIN;
-    }
-    fullTlb(w);
-    return 0;
-  };
-  // TLB entry = { tag: page base address, addend }. Fast path (one compare): the address masked with ~0xfff | (w-1)
-  // equals the tag, i.e. same page and aligned. Else: same page and not crossing it; else the JS slow path.
-  const fullTlbHit = (w) => {
-    // inline aligned hit, helper for the rest
-    const A = t64(),
-      E = t32();
-    s(A);
-    g(A);
-    i64(12);
-    c.push(OP.i64shru);
-    i64(TLB_N - 1);
-    c.push(OP.i64and, OP.wrap);
-    i32(4);
-    c.push(OP.i32shl);
-    s(E);
-    g(A);
-    i64(~0xfff | (w - 1));
-    c.push(OP.i64and);
-    g(E);
-    c.push(OP.i64load, 3);
-    uleb(c, TLB);
-    c.push(OP.i64eq, OP.if, I32);
-    g(A);
-    g(E);
-    c.push(OP.i64load, 3);
-    uleb(c, TLB + 8);
-    c.push(OP.i64add, OP.wrap);
-    c.push(OP.else);
-    g(A);
-    i64(~0xfff | (w - 1));
-    c.push(OP.call, TLBF);
-    c.push(OP.end);
-  };
-  const fullTlb = (w) => {
-    if (TLBINL === 0) {
-      i64(~0xfff | (w - 1));
-      c.push(OP.call, TLBF);
-      return;
-    } // shared helper: smaller code
-    if (TLBINL === 2) return fullTlbHit(w);
-    const A = t64(),
-      E = t32(),
-      T = t64();
-    s(A);
-    g(A);
-    i64(12);
-    c.push(OP.i64shru);
-    i64(TLB_N - 1);
-    c.push(OP.i64and, OP.wrap);
-    i32(4);
-    c.push(OP.i32shl);
-    s(E);
-    g(E);
-    c.push(OP.i64load, 3);
-    uleb(c, TLB);
-    s(T);
-    g(A);
-    i64(w <= 8 ? ~0xfff | (w - 1) : ~0xfff);
-    c.push(OP.i64and);
-    g(T);
-    c.push(OP.i64eq);
-    if (w > 8) {
-      g(A);
-      i64(0xfff);
-      c.push(OP.i64and);
-      i64(4096 - w);
-      c.push(OP.i64leu, OP.i32and);
-    }
-    c.push(OP.if, I32);
-    g(A);
-    g(E);
-    c.push(OP.i64load, 3);
-    uleb(c, TLB + 8);
-    c.push(OP.i64add, OP.wrap);
-    c.push(OP.else);
-    if (w > 1 && w <= 8) {
-      // unaligned: still fast when it stays inside the page
-      g(A);
-      i64(~0xfff);
-      c.push(OP.i64and);
-      g(T);
-      c.push(OP.i64eq);
-      g(A);
-      i64(0xfff);
-      c.push(OP.i64and);
-      i64(4096 - w);
-      c.push(OP.i64leu, OP.i32and);
-      c.push(OP.if, I32);
-      g(A);
-      g(E);
-      c.push(OP.i64load, 3);
-      uleb(c, TLB + 8);
-      c.push(OP.i64add, OP.wrap);
-      c.push(OP.else);
-      g(A);
-      c.push(OP.call, 0);
-      c.push(OP.end);
-    } else {
-      g(A);
-      c.push(OP.call, 0);
-    }
-    c.push(OP.end);
-  };
-  const memOp = (o, w, kind, valLocal) => {
-    // kind 'ld' pushes value; 'st' stores valLocal
-    addr(o);
-    const off = linear(w, slotOf(o), kind === 'ld' ? null : { st: true, val: valLocal });
-    if (kind === 'ld') {
-      ld(w);
-      uleb(c, off);
-    } else {
-      g(valLocal);
-      st(w);
-      uleb(c, off);
-    }
-  };
-  const read = (o, w) => {
-    // push i64 value
-    if (o.k === 'i') {
-      i64(BigInt.asUintN(w * 8, o.v));
-      return;
-    }
-    if (o.k === 'r') {
-      g(RL(o.r));
-      if (o.hi) {
-        i64(8);
-        c.push(OP.i64shru);
-      }
-      if (w === 1 || o.hi) {
-        i64(0xff);
-        c.push(OP.i64and);
-      } else if (w === 4) {
-        if (!(ZX && zx.has(o.r))) {
-          i64(0xffffffff);
-          c.push(OP.i64and);
-        }
-      } else if (w === 2) {
-        i64(0xffff);
-        c.push(OP.i64and);
-      }
-      return;
-    }
-    memOp(o, w, 'ld');
-  };
-  const write = (o, w, vl, zext = false) => {
-    // vl = local holding value; zext: value already zero-extended from 32 bits
-    if (o.k === 'r') {
-      if (w === 8) {
-        g(vl);
-        s(RL(o.r));
-        zx.delete(o.r);
-      } else if (w === 4) {
-        g(vl);
-        if (!(ZX && zext)) {
-          i64(0xffffffff);
-          c.push(OP.i64and);
-        }
-        s(RL(o.r));
-        zx.add(o.r);
-      } else if (w === 2) {
-        g(RL(o.r));
-        i64(~0xffff);
-        c.push(OP.i64and);
-        g(vl);
-        i64(0xffff);
-        c.push(OP.i64and, OP.i64or);
-        s(RL(o.r));
-      } else {
-        const sh = o.hi ? 8 : 0;
-        g(RL(o.r));
-        i64(~(0xff << sh));
-        c.push(OP.i64and);
-        g(vl);
-        i64(0xff);
-        c.push(OP.i64and);
-        if (sh) {
-          i64(8);
-          c.push(OP.i64shl);
-        }
-        c.push(OP.i64or);
-        s(RL(o.r));
-      }
-      return;
-    }
-    memOp(o, w, 'st', vl);
-  };
-  const simd = (opc) => {
-    // §4
-    c.push(0xfd);
-    uleb(c, opc);
-  };
-  const vzero = () => {
-    simd(0x0c);
-    for (let i = 0; i < 16; i++) c.push(0);
-  };
-  const vload = (o) => {
-    if (o.k === 'x') {
-      i32(0);
-      simd(0);
-      c.push(4);
-      uleb(c, XMM + o.r * 16);
-    } else {
-      addr(o);
-      const off = linear(16, slotOf(o));
-      simd(0);
-      c.push(0);
-      uleb(c, off);
-    }
-  };
-  const vstore = (o) => {
-    // value on the stack; store needs the address first, so park it in a v128 temp
-    const t = tv();
-    s(t);
-    if (o.k === 'x') {
-      i32(0);
-      g(t);
-      simd(0x0b);
-      c.push(4);
-      uleb(c, XMM + o.r * 16);
-    } else {
-      addr(o);
-      const off = linear(16, slotOf(o), { st: true, v: true, val: t });
-      g(t);
-      simd(0x0b);
-      c.push(0);
-      uleb(c, off);
-    }
-  };
-  const mask = (w) => {
-    // §5
-    if (w < 8) {
-      i64(w === 4 ? 0xffffffff : w === 2 ? 0xffff : 0xff);
-      c.push(OP.i64and);
-    }
-  };
-  const setLazy = (kind, w, fa, fb, fr) => {
-    i32(kind * 16 + w);
-    s(LF.fk);
-    fa();
-    s(LF.fa);
-    fb();
-    s(LF.fb);
-    fr();
-    s(LF.fr);
-  };
-  const carryIn = (known) => {
-    // CF of the current flag state as i64 0/1
-    if (known && known.w >= 4 && known.kind === K_SUB) {
-      g(LF.fa);
-      g(LF.fb);
-      if (known.w !== 8) {
-        i64(0xffffffff);
-        c.push(OP.i64and);
-      }
-      c.push(OP.i64ltu, OP.extu);
-    } else {
-      flagsNow();
-      i32(1);
-      c.push(OP.i32and, OP.extu);
-    }
-  };
-  let curSlot = null;
-  const flagsNow = () => {
-    if (curSlot) curSlot.flagCalls++;
-    g(LF.fk);
-    g(LF.fa);
-    g(LF.fb);
-    g(LF.fr);
-    g(LF.fc);
-    c.push(OP.call, FLAGFN);
-  };
-  // condition (i32) from flags; static fast path when the writer kind is known in this block
-  const condExpr = (cc, known) => {
-    const base = cc >> 1,
-      neg = cc & 1;
-    if (known && known.kind === K_PCMP) return pcmpCond({ c, g, i32, i64 }, base, neg, known.w); // X86-V2-FLAGS
-    if (known && known.w < 4 && known.kind === K_SUB && [1, 2, 3, 6, 7].includes(base)) {
-      // 8/16-bit: fa, fb are zero-extended
-      const tbl = { 1: ['ltu', 'geu'], 2: ['eq', 'ne'], 3: ['leu', 'gtu'], 6: ['lts', 'ges'], 7: ['les', 'gts'] }[base][
-        neg
-      ];
-      if (base < 6) {
-        g(LF.fa);
-        g(LF.fb);
-        c.push(OP['i64' + tbl]);
-        return;
-      }
-      const sx = known.w === 1 ? 0xc0 : 0xc1; // i32.extend8_s / extend16_s
-      g(LF.fa);
-      c.push(OP.wrap, sx);
-      g(LF.fb);
-      c.push(OP.wrap, sx);
-      c.push(OP['i32' + tbl]);
-      return;
-    }
-    if (known && base === 4 && [K_ADD, K_SUB, K_LOGIC, K_INC, K_DEC].includes(known.kind)) {
-      // SF = top bit of the (masked) result
-      g(LF.fr);
-      i64(known.w * 8 - 1);
-      c.push(OP.i64shru);
-      i64(1);
-      c.push(OP.i64and, OP.wrap);
-      if (neg) c.push(OP.i32eqz);
-      return;
-    }
-    if (known && known.w < 4 && base === 2 && [K_ADD, K_SUB, K_LOGIC, K_INC, K_DEC].includes(known.kind)) {
-      g(LF.fr);
-      c.push(OP.i64eqz);
-      if (neg) c.push(OP.i32eqz);
-      return;
-    }
-    if (known && known.w >= 4 && known.kind === K_SUB && [1, 2, 3, 6, 7].includes(base)) {
-      const w32 = known.w !== 8;
-      g(LF.fa);
-      if (w32) c.push(OP.wrap);
-      g(LF.fb);
-      if (w32) c.push(OP.wrap);
-      const tbl = { 1: ['ltu', 'geu'], 2: ['eq', 'ne'], 3: ['leu', 'gtu'], 6: ['lts', 'ges'], 7: ['les', 'gts'] }[base][
-        neg
-      ];
-      c.push(OP[(w32 ? 'i32' : 'i64') + tbl]);
-      return;
-    }
-    if (known && known.w >= 4 && known.kind !== K_EXPL && base === 2) {
-      g(LF.fr);
-      if (known.w !== 8) c.push(OP.wrap);
-      c.push(known.w !== 8 ? OP.i32eqz : OP.i64eqz);
-      if (neg) c.push(OP.i32eqz);
-      return;
-    }
-    const f = t32();
-    flagsNow();
-    s(f);
-    const bit = (n) => {
-      g(f);
-      i32(n);
-      c.push(OP.i32shru);
-      i32(1);
-      c.push(OP.i32and);
-    };
-    if (base === 0) bit(11);
-    else if (base === 1) bit(0);
-    else if (base === 2) bit(6);
-    else if (base === 3) {
-      bit(0);
-      bit(6);
-      c.push(OP.i32or);
-    } else if (base === 4) bit(7);
-    else if (base === 5) bit(2);
-    else if (base === 6) {
-      bit(7);
-      bit(11);
-      c.push(OP.i32xor);
-    } else {
-      bit(6);
-      bit(7);
-      bit(11);
-      c.push(OP.i32xor, OP.i32or);
-    }
-    if (neg) c.push(OP.i32eqz);
-  };
-  const DX = blocks.some(hasIndirect) ? 1 : 0; // 1: block D (X86-COMPILE-COST, above hasIndirect)
-  const depthL = (k) => N - 1 - k + 1 + DX + depth; // §6 branch depth to the dispatch loop from block k
-  const depthX = (k) => N - 1 - k + DX + depth; // branch depth to the exit block
-  const NRIP = t64(),
-    REASON = t32(),
-    BUD = t32();
-  const base64 = u64,
-    base32 = u32;
-  let loopTarget = null,
-    loopAt = 0,
-    chainNext = null,
-    blockSlots = new Set();
-  let zx = new Set(); // registers whose upper 32 bits are known zero at this point of the block
-  const findChain = (k) => {
-    if (!LOOPS) return null;
-    const seq = [k];
-    for (;;) {
-      const L = blocks[seq[seq.length - 1]],
-        I = L[L.length - 1];
-      if (!I) return null;
-      const fall = I.inlRet !== undefined ? I.inlRet : I.next;
-      if ((I.op === 'jcc' || I.op === 'jmp') && I.target === starts[k]) return seq;
-      if (I.inlRet !== undefined && I.inlRet === starts[k]) return seq;
-      if ((I.op !== 'jcc' && I.inlRet === undefined) || seq.length >= 3) return null;
-      const nx = index.get(fall);
-      if (nx === undefined || seq.includes(nx)) return null;
-      seq.push(nx);
-    }
-  };
-  const goStatic = (k, target, last = false) => {
-    if (loopTarget !== null && target === loopTarget) {
-      // back edge: count the budget here too, then br to the loop
-      g(BUD);
-      i32(1);
-      c.push(OP.i32sub);
-      s(BUD);
-      g(BUD);
-      c.push(OP.i32eqz, OP.if, 0x40);
-      depth++;
-      i64(target);
-      s(NRIP);
-      i32(0);
-      s(REASON);
-      c.push(OP.br);
-      uleb(c, depthX(k));
-      depth--;
-      c.push(OP.end);
-      c.push(OP.br);
-      uleb(c, depth - loopAt);
-      return;
-    }
-    if (last && chainNext !== null && target === chainNext) return; // next block of the loop chain follows inline
-    if (last && FALL && depth === 0 && k + 1 < N && starts[k + 1] === target) return; // next block's code follows
-    if (index.has(target)) {
-      i32(index.get(target));
-      s(0);
-      c.push(OP.br);
-      uleb(c, depthL(k));
-    } else {
-      i64(target);
-      s(NRIP);
-      i32(0);
-      s(REASON);
-      c.push(OP.br);
-      uleb(c, depthX(k));
-    }
-  };
-  const goDynamic = (k, tl) => {
-    // indirect target: NRIP = target, to block D: a binary search over the sorted block starts, else leave the region
-    if (!DX) throw new Error('indirect jump without block D');
-    g(tl);
-    s(NRIP);
-    c.push(OP.br);
-    uleb(c, depthX(k) - 1);
-  };
-  const emitDynamic = () => {
-    // the end of block D (after the last guest block): depth 0 is the exit block, 1 the dispatch loop
-    const tl = NRIP,
-      sorted = [...index].sort((x, y) => (x[0] < y[0] ? -1 : x[0] > y[0] ? 1 : 0));
-    const tree = (lo, hi) => {
-      // entries [lo, hi)
-      if (hi - lo <= 3) {
-        for (let e = lo; e < hi; e++) {
-          g(tl);
-          i64(sorted[e][0]);
-          c.push(OP.i64eq, OP.if, 0x40);
-          depth++;
-          i32(sorted[e][1]);
-          s(0);
-          c.push(OP.br);
-          uleb(c, 1 + depth);
-          depth--;
-          c.push(OP.end);
-        }
-        return;
-      }
-      const mid = (lo + hi) >> 1;
-      g(tl);
-      i64(sorted[mid][0]);
-      c.push(OP.i64ltu, OP.if, 0x40);
-      depth++;
-      tree(lo, mid);
-      c.push(OP.else);
-      tree(mid, hi);
-      depth--;
-      c.push(OP.end);
-    };
-    tree(0, sorted.length);
-    i32(0); // not a block start: leave with NRIP = the target
-    s(REASON);
-    c.push(OP.br, 0); // to the exit block (its end follows)
-  };
-
-  // §7 prologue: load regs and flags
-  const emitEntry = () => {
-    for (let r = 0; r < 16; r++) {
-      i32(0);
-      c.push(OP.i64load, 3);
-      uleb(c, r * 8);
-      s(RL(r));
-    }
-    i32(0);
-    c.push(OP.i64load, 3);
-    uleb(c, 136);
-    c.push(OP.wrap);
-    s(LF.fk);
-    for (const [l, off] of [
-      [LF.fa, 144],
-      [LF.fb, 152],
-      [LF.fr, 160],
-      [LF.fc, 168],
-    ]) {
-      i32(0);
-      c.push(OP.i64load, 3);
-      uleb(c, off);
-      s(l);
-    }
-    for (let sl = 0; sl < 17; sl++) {
-      i64(1n << 63n);
-      s(PG(sl));
-    }
-    i32(BUDGET);
-    s(BUD);
-    c.push(OP.loop, 0x40, OP.block, 0x40);
-    if (DX) c.push(OP.block, 0x40); // block D
-    for (let k = 0; k < N; k++) c.push(OP.block, 0x40);
-  };
-  emitEntry(); // load regs and flags
-  // §8 flag liveness: which writers must set the lazy state, and whether an inc/dec needs carry-in. Live-out of a block
-  // is the union of the live-in of its successors in this region (fixpoint); anything else counts as all live.
-  const analyze = (list, outAll, outCf) => {
-    const need = new Array(list.length).fill(false),
-      needCf = new Array(list.length).fill(false);
-    let liveAll = outAll,
-      liveCf = outCf;
-    for (let i = list.length - 1; i >= 0; i--) {
-      const I = list[i],
-        op = I.op;
-      const condShift = ['shl', 'shr', 'sar'].includes(op) && (I.s.k !== 'i' || !(I.s.v & (I.w === 8 ? 63n : 31n)));
-      if (op === 'jcc' || op === 'syscall' || op === 'cmov' || op === 'setcc') {
-        liveAll = true;
-        liveCf = true;
-      } else if (op === 'rol' || op === 'ror') {
-        need[i] = liveAll || liveCf;
-        if (need[i]) {
-          liveAll = true;
-          liveCf = true;
-        }
-      } // keep SF ZF PF AF
-      else if (op === 'bsf' || op === 'bt') {
-        need[i] = true;
-        liveAll = true;
-        liveCf = true;
-      } else if (condShift) {
-        need[i] = true;
-        liveAll = true;
-        liveCf = true;
-      } // count may be 0: flags unchanged, so the old state must be there
-      else if (op === 'adc' || op === 'sbb') {
-        need[i] = liveAll || liveCf;
-        needCf[i] = true;
-        liveAll = false;
-        liveCf = true;
-      } else if (
-        [
-          'add',
-          'sub',
-          'cmp',
-          'and',
-          'or',
-          'xor',
-          'test',
-          'neg',
-          'shl',
-          'shr',
-          'sar',
-          'imul2',
-          'imul3',
-          'shld',
-          'shrd',
-        ].includes(op)
-      ) {
-        need[i] = liveAll || liveCf;
-        liveAll = false;
-        liveCf = false;
-      } else if (op === 'ssex' && PCMPSTR.has(I.sop)) {
-        // X86-V2-JIT: pcmpXstrX write CF ZF SF OF and clear AF PF (pshufb, the other ssex op compiled, writes none)
-        need[i] = liveAll || liveCf;
-        liveAll = false;
-        liveCf = false;
-      } else if (op === 'inc' || op === 'dec') {
-        need[i] = liveAll || liveCf;
-        needCf[i] = need[i];
-        liveAll = false; /* liveCf unchanged */
-        if (need[i]) liveCf = true;
-      }
-    }
-    return { need, needCf, inAll: liveAll, inCf: liveCf };
-  };
-  const succ = blocks.map((list) => {
-    const I = list[list.length - 1];
-    if (!I) return null;
-    const t =
-      I.op === 'jcc'
-        ? [I.target, I.next]
-        : I.op === 'jmp' || I.op === 'call'
-          ? [I.target]
-          : ENDS.has(I.op)
-            ? null
-            : [I.next];
-    return t && t.every((x) => index.has(x)) ? t.map((x) => index.get(x)) : null;
-  });
-  let live = blocks.map(() => ({ inAll: false, inCf: false }));
-  for (let changed = true; changed; ) {
-    // monotone (live sets only grow), so this ends within 2N rounds
-    changed = false;
-    live = blocks.map((list, k) => {
-      let oa = !LIVEX || !succ[k],
-        oc = oa;
-      if (!oa)
-        for (const j of succ[k]) {
-          oa ||= live[j].inAll;
-          oc ||= live[j].inCf;
-        }
-      const r = analyze(list, oa, oc);
-      if (r.inAll !== live[k].inAll || r.inCf !== live[k].inCf) changed = true;
-      return r;
-    });
-  }
-  // §9 budget: leave the region every BUDGET dispatches, so the engine can swap in optimized code (V8 has no OSR in wasm);
-  // reason 2 = NRIP holds the block index, the driver maps it back to the address
-  const emitDispatch = () => {
-    g(BUD);
-    i32(1);
-    c.push(OP.i32sub);
-    s(BUD);
-    g(BUD);
-    c.push(OP.i32eqz, OP.if, 0x40);
-    g(0);
-    c.push(OP.extu);
-    s(NRIP);
-    i32(2);
-    s(REASON);
-    c.push(OP.br);
-    uleb(c, N + 1 + DX);
-    c.push(OP.end);
-    g(0);
-    c.push(OP.br_table);
-    uleb(c, N);
-    for (let k = 0; k < N; k++) uleb(c, k);
-    uleb(c, N + DX);
-  };
-  emitDispatch(); // budget check, then br_table on the block index
-  const emitBlocks = () => {
-    // §10
-    for (let k = 0; k < N; k++) {
-      c.push(OP.end);
-      const emitBlock = (j) => {
-        const list = blocks[j];
-        zx = new Set();
-        const { need, needCf } = live[j];
-        if (tlbMode && !tlbCache && BLOCKC) {
-          // block-local page cache for base registers used 2+ times in this block
-          const n = new Map();
-          for (const I of list)
-            for (const o of [I.d, I.s, I.s2])
-              if (o && o.k === 'm' && I.op !== 'lea' && !o.abs) {
-                const sl = o.base >= 0 ? o.base : 16;
-                n.set(sl, (n.get(sl) || 0) + 1);
-              }
-          if (['push', 'pop', 'call', 'ret'].some((x) => list.some((I) => I.op === x)))
-            n.set(4, (n.get(4) || 0) + list.filter((I) => ['push', 'pop', 'call', 'ret'].includes(I.op)).length);
-          blockSlots = new Set([...n].filter(([, c]) => c >= BLOCKC_N).map(([sl]) => sl));
-          for (const sl of blockSlots) {
-            i64(1n << 63n);
-            s(PG(sl));
-          }
-        } else blockSlots = new Set();
-        if (countJit) {
-          i32(0);
-          i32(0);
-          c.push(OP.i64load, 3);
-          uleb(c, JCOUNT);
-          i64(list.length);
-          c.push(OP.i64add, OP.i64store, 3);
-          uleb(c, JCOUNT);
-        } // instructions run by the JIT
-        if (m.jitProf && m.jitProf.slots.length < PROF_N) {
-          // profiling: entry counter per block at PROF_AT
-          const slot = m.jitProf.slots.length;
-          m.jitProf.slots.push({ rip: starts[j], list, flagCalls: 0 });
-          curSlot = m.jitProf.slots[slot];
-          i32(0);
-          i32(0);
-          c.push(OP.i64load, 3);
-          uleb(c, PROF_AT + slot * 8);
-          i64(1);
-          c.push(OP.i64add, OP.i64store, 3);
-          uleb(c, PROF_AT + slot * 8);
-        } else curSlot = null;
-        let known = null; // writer kind known statically in this block
-        const emitOps2 = (I, w, i) => {
-          switch (I.op) {
-            case 'nop':
-              break;
-            case 'add':
-            case 'sub':
-            case 'cmp':
-            case 'and':
-            case 'or':
-            case 'xor':
-            case 'test': {
-              const a = t64(),
-                b = t64(),
-                r = t64();
-              read(I.d, w);
-              s(a);
-              read(I.s, w);
-              s(b);
-              g(a);
-              g(b);
-              c.push(
-                OP[
-                  {
-                    add: 'i64add',
-                    sub: 'i64sub',
-                    cmp: 'i64sub',
-                    and: 'i64and',
-                    or: 'i64or',
-                    xor: 'i64xor',
-                    test: 'i64and',
-                  }[I.op]
-                ],
-              );
-              if (w !== 4 || !ZX) mask(w); // 32-bit: write() masks, the flag code ignores the upper half
-              s(r);
-              const kind = I.op === 'add' ? K_ADD : I.op === 'sub' || I.op === 'cmp' ? K_SUB : K_LOGIC;
-              if (need[i]) {
-                i32(kind * 16 + w);
-                s(LF.fk);
-                g(a);
-                s(LF.fa);
-                g(b);
-                s(LF.fb);
-                g(r);
-                s(LF.fr);
-                known = { kind, w };
-              }
-              if (I.op !== 'cmp' && I.op !== 'test') write(I.d, w, r);
-              break;
-            }
-            default:
-              emitOps3(I, w, i);
-          }
-        };
-        const emitOps3 = (I, w, i) => {
-          switch (I.op) {
-            case 'inc':
-            case 'dec': {
-              const a = t64(),
-                r = t64();
-              if (needCf[i]) {
-                carryIn(known);
-                s(LF.fc);
-              }
-              read(I.d, w);
-              s(a);
-              g(a);
-              i64(1);
-              c.push(I.op === 'inc' ? OP.i64add : OP.i64sub);
-              mask(w);
-              s(r);
-              if (need[i]) {
-                const kind = I.op === 'inc' ? K_INC : K_DEC;
-                i32(kind * 16 + w);
-                s(LF.fk);
-                g(a);
-                s(LF.fa);
-                i64(1);
-                s(LF.fb);
-                g(r);
-                s(LF.fr);
-                known = { kind, w };
-              }
-              write(I.d, w, r);
-              break;
-            }
-            case 'push': {
-              const v = t64();
-              g(RL(I.s.r));
-              s(v);
-              g(RL(4));
-              i64(8);
-              c.push(OP.i64sub);
-              s(RL(4));
-              memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'st', v);
-              break;
-            }
-            case 'pop': {
-              const v = t64();
-              memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'ld');
-              s(v);
-              g(RL(4));
-              i64(8);
-              c.push(OP.i64add);
-              s(RL(4));
-              g(v);
-              s(RL(I.d.r));
-              break;
-            }
-            case 'leave': {
-              // X86-V2-FLAGS: mov rsp, rbp; pop rbp (64-bit; the load first, so nothing changes before it)
-              const v = t64();
-              memOp({ k: 'm', base: 5, idx: -1, sc: 1, disp: 0n }, 8, 'ld');
-              s(v);
-              g(RL(5));
-              i64(8);
-              c.push(OP.i64add);
-              s(RL(4));
-              g(v);
-              s(RL(5));
-              break;
-            }
-            case 'jcc':
-              condExpr(I.cc, known);
-              c.push(OP.if, 0x40);
-              depth++;
-              goStatic(k, I.target);
-              depth--;
-              c.push(OP.end);
-              if (i === list.length - 1) goStatic(k, I.next, true); // else fall through into the rest of the superblock
-              break;
-            case 'jmp':
-              goStatic(k, I.target, true);
-              break;
-            case 'call': {
-              const v = t64();
-              i64(I.next);
-              s(v);
-              g(RL(4));
-              i64(8);
-              c.push(OP.i64sub);
-              s(RL(4));
-              memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'st', v);
-              if (!I.inl) goStatic(k, I.target);
-              break;
-            }
-            default:
-              emitOps4(I, w, i);
-          }
-        };
-        const emitOps4 = (I, w, i) => {
-          switch (I.op) {
-            case 'ret': {
-              const v = t64();
-              memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'ld');
-              s(v);
-              g(RL(4));
-              i64(8);
-              c.push(OP.i64add);
-              s(RL(4));
-              if (I.inlRet !== undefined) {
-                g(v);
-                i64(I.inlRet);
-                c.push(OP.i64ne, OP.if, 0x40);
-                depth++;
-                goDynamic(k, v);
-                depth--;
-                c.push(OP.end);
-                goStatic(k, I.inlRet, true);
-              } else goDynamic(k, v);
-              break;
-            }
-            case 'syscall':
-              i64(I.next);
-              s(NRIP);
-              i32(1);
-              s(REASON);
-              c.push(OP.br);
-              uleb(c, depthX(k));
-              break;
-            case 'movzx':
-            case 'movsx': {
-              const v = t64();
-              read(I.s, I.sw);
-              if (I.op === 'movsx') c.push(I.sw === 1 ? OP.ext8s : I.sw === 2 ? OP.ext16s : OP.ext32s);
-              s(v);
-              write(I.d, w, v, I.op === 'movzx');
-              break;
-            }
-            case 'neg':
-            case 'not': {
-              const a = t64(),
-                r = t64();
-              read(I.d, w);
-              s(a);
-              if (I.op === 'neg') {
-                i64(0);
-                g(a);
-                c.push(OP.i64sub);
-              } else {
-                g(a);
-                i64(-1);
-                c.push(OP.i64xor);
-              }
-              mask(w);
-              s(r);
-              if (I.op === 'neg' && need[i]) {
-                setLazy(
-                  K_SUB,
-                  w,
-                  () => i64(0),
-                  () => g(a),
-                  () => g(r),
-                );
-                known = { kind: K_SUB, w };
-              }
-              write(I.d, w, r);
-              break;
-            }
-            default:
-              emitOps5(I, w, i);
-          }
-        };
-        const emitOps5 = (I, w, i) => {
-          switch (I.op) {
-            case 'adc':
-            case 'sbb': {
-              const a = t64(),
-                b = t64(),
-                r = t64(),
-                ci = t64();
-              carryIn(known);
-              s(ci);
-              read(I.d, w);
-              s(a);
-              read(I.s, w);
-              s(b);
-              g(a);
-              g(b);
-              c.push(I.op === 'adc' ? OP.i64add : OP.i64sub);
-              g(ci);
-              c.push(I.op === 'adc' ? OP.i64add : OP.i64sub);
-              mask(w);
-              s(r);
-              if (need[i]) {
-                setLazy(
-                  I.op === 'adc' ? K_ADC : K_SBB,
-                  w,
-                  () => g(a),
-                  () => g(b),
-                  () => g(r),
-                );
-                g(ci);
-                s(LF.fc);
-                known = { kind: K_EXPL, w };
-              }
-              write(I.d, w, r);
-              break;
-            }
-            default:
-              emitOps6(I, w, i);
-          }
-        };
-        const emitOps6 = (I, w, i) => {
-          switch (I.op) {
-            case 'shl':
-            case 'shr':
-            case 'sar': {
-              const a = t64(),
-                cn = t64(),
-                r = t64(),
-                cm = w === 8 ? 63n : 31n;
-              if (I.s.k === 'i' && !(I.s.v & cm)) {
-                if (w === 4 && I.d.k === 'r') {
-                  g(RL(I.d.r));
-                  i64(0xffffffff);
-                  c.push(OP.i64and);
-                  s(RL(I.d.r));
-                }
-                break;
-              }
-              read(I.d, w);
-              s(a);
-              if (I.s.k === 'i') i64(I.s.v & cm);
-              else {
-                g(RL(1));
-                i64(cm);
-                c.push(OP.i64and);
-              }
-              s(cn);
-              if (I.op === 'sar' && w < 8) {
-                g(a);
-                c.push(w === 4 ? OP.ext32s : OP.ext16s);
-              } else g(a);
-              g(cn);
-              c.push(I.op === 'shl' ? OP.i64shl : I.op === 'shr' ? OP.i64shru : OP.i64shrs);
-              mask(w);
-              s(r);
-              const kind = I.op === 'shl' ? K_SHL : I.op === 'shr' ? K_SHR : K_SAR;
-              if (need[i]) {
-                if (I.s.k === 'i')
-                  setLazy(
-                    kind,
-                    w,
-                    () => g(a),
-                    () => g(cn),
-                    () => g(r),
-                  );
-                else {
-                  // count 0 keeps the old flag state
-                  const nz = () => {
-                    g(cn);
-                    c.push(OP.i64eqz, OP.i32eqz);
-                  };
-                  i32(kind * 16 + w);
-                  g(LF.fk);
-                  nz();
-                  c.push(OP.select);
-                  s(LF.fk);
-                  for (const [l, v] of [
-                    [LF.fa, a],
-                    [LF.fb, cn],
-                    [LF.fr, r],
-                  ]) {
-                    g(v);
-                    g(l);
-                    nz();
-                    c.push(OP.select);
-                    s(l);
-                  }
-                }
-                known = I.s.k === 'i' ? { kind, w } : null;
-              }
-              write(I.d, w, r);
-              break;
-            }
-            default:
-              emitOps7(I, w, i);
-          }
-        };
-        const emitOps7 = (I, w, i) => {
-          switch (I.op) {
-            case 'rol':
-            case 'ror': {
-              const a = t64(),
-                cn = t64(),
-                r = t64(),
-                f = t32(),
-                cm = w === 8 ? 63n : 31n,
-                B = w * 8;
-              if (I.s.k === 'i' && !(I.s.v & cm)) {
-                if (w === 4 && I.d.k === 'r') {
-                  g(RL(I.d.r));
-                  i64(0xffffffff);
-                  c.push(OP.i64and);
-                  s(RL(I.d.r));
-                }
-                break;
-              }
-              read(I.d, w);
-              s(a);
-              if (I.s.k === 'i') i64(I.s.v & cm);
-              else {
-                g(RL(1));
-                i64(cm);
-                c.push(OP.i64and);
-              }
-              s(cn);
-              if (w === 8) {
-                g(a);
-                g(cn);
-                c.push(I.op === 'rol' ? OP.i64rotl : OP.i64rotr);
-              } else {
-                g(a);
-                c.push(OP.wrap);
-                g(cn);
-                c.push(OP.wrap, I.op === 'rol' ? OP.i32rotl : OP.i32rotr, OP.extu);
-              }
-              s(r);
-              if (need[i]) {
-                // CF/OF from the result; the other flags keep their value; count 0 changes nothing
-                const bitAt = (n) => {
-                  g(r);
-                  i64(n);
-                  c.push(OP.i64shru);
-                  i64(1);
-                  c.push(OP.i64and, OP.wrap);
-                };
-                if (I.op === 'rol') {
-                  bitAt(0);
-                  bitAt(0);
-                  bitAt(B - 1);
-                  c.push(OP.i32xor);
-                } else {
-                  bitAt(B - 1);
-                  bitAt(B - 1);
-                  bitAt(B - 2);
-                  c.push(OP.i32xor);
-                }
-                i32(11);
-                c.push(OP.i32shl, OP.i32or);
-                s(f);
-                flagsNow();
-                i32(~0x801);
-                c.push(OP.i32and);
-                g(f);
-                c.push(OP.i32or);
-                s(f);
-                const nz = () => {
-                  g(cn);
-                  c.push(OP.i64eqz, OP.i32eqz);
-                };
-                i32(K_EXPL * 16 + 8);
-                g(LF.fk);
-                nz();
-                c.push(OP.select);
-                s(LF.fk);
-                g(f);
-                c.push(OP.extu);
-                g(LF.fr);
-                nz();
-                c.push(OP.select);
-                s(LF.fr);
-                known = null;
-              }
-              write(I.d, w, r);
-              break;
-            }
-            default:
-              emitOps8(I, w, i);
-          }
-        };
-        const emitOps8 = (I, w, i) => {
-          switch (I.op) {
-            case 'cmov': {
-              const v = t64(),
-                d = t64();
-              read(I.s, w);
-              s(v);
-              read(I.d, w);
-              s(d);
-              g(v);
-              g(d);
-              condExpr(I.cc, known);
-              c.push(OP.select);
-              s(v);
-              write(I.d, w, v);
-              break;
-            }
-            case 'setcc': {
-              const v = t64();
-              condExpr(I.cc, known);
-              c.push(OP.extu);
-              s(v);
-              write(I.d, 1, v);
-              break;
-            }
-            case 'imul2':
-            case 'imul3': {
-              const a = t64(),
-                b = t64(),
-                p = t64(),
-                r = t64();
-              read(I.op === 'imul2' ? I.d : I.s, w);
-              s(a);
-              read(I.op === 'imul2' ? I.s : I.s2, w);
-              s(b);
-              if (w === 4) {
-                g(a);
-                c.push(OP.ext32s);
-                g(b);
-                c.push(OP.ext32s);
-                c.push(OP.i64mul);
-                s(p);
-                g(p);
-                mask(4);
-                s(r);
-              } else {
-                g(a);
-                g(b);
-                c.push(OP.i64mul);
-                s(r);
-              }
-              if (need[i]) {
-                // K_MUL: fa = overflow (CF = OF), fr = low result
-                if (w === 4) {
-                  g(p);
-                  g(p);
-                  c.push(OP.ext32s, OP.i64ne, OP.extu);
-                } else {
-                  g(a);
-                  g(b);
-                  c.push(OP.call, 1);
-                  c.push(OP.extu);
-                }
-                s(LF.fc);
-                i32(K_MUL * 16 + w);
-                s(LF.fk);
-                i64(0);
-                s(LF.fa);
-                i64(0);
-                s(LF.fb);
-                g(r);
-                s(LF.fr);
-                known = { kind: K_EXPL, w };
-              }
-              write(I.d, w, r);
-              break;
-            }
-            default:
-              emitOps9(I, w, i);
-          }
-        };
-        const emitOps9 = (I, w, i) => {
-          switch (I.op) {
-            case 'callr': {
-              const t = t64(),
-                v = t64();
-              read(I.d, 8);
-              s(t);
-              i64(I.next);
-              s(v);
-              g(RL(4));
-              i64(8);
-              c.push(OP.i64sub);
-              s(RL(4));
-              memOp({ k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }, 8, 'st', v);
-              goDynamic(k, t);
-              break;
-            }
-            case 'jmpr': {
-              const t = t64();
-              read(I.d, 8);
-              s(t);
-              goDynamic(k, t);
-              break;
-            }
-            case 'movx':
-              vload(I.s);
-              vstore(I.d);
-              break;
-            case 'sse': {
-              const [opc, swap] = SIMD[I.sop];
-              if (swap) {
-                vload(I.s);
-                vload(I.d);
-              } else {
-                vload(I.d);
-                vload(I.s);
-              }
-              simd(opc);
-              vstore(I.d);
-              break;
-            }
-            case 'pmovmskb': {
-              const v = t64();
-              vload(I.s);
-              simd(0x64);
-              c.push(OP.extu);
-              s(v);
-              write(I.d, 4, v);
-              break;
-            }
-            case 'movd_to': {
-              const v = t64();
-              read(I.s, I.w);
-              s(v);
-              vzero();
-              g(v);
-              simd(0x1e);
-              c.push(0);
-              vstore(I.d);
-              break;
-            }
-            case 'movd_from': {
-              const v = t64();
-              vload(I.s);
-              simd(0x1d);
-              c.push(0);
-              mask(I.w);
-              s(v);
-              write(I.d, I.w, v);
-              break;
-            }
-            default:
-              emitOps10(I, w, i);
-          }
-        };
-        const emitOps10 = (I, w, i) => {
-          switch (I.op) {
-            case 'movq_x': {
-              const v = t64();
-              if (I.d.k === 'm') {
-                vload(I.s);
-                simd(0x1d);
-                c.push(0);
-                s(v);
-                write(I.d, 8, v);
-                break;
-              }
-              if (I.s.k === 'm') read(I.s, 8);
-              else {
-                vload(I.s);
-                simd(0x1d);
-                c.push(0);
-              }
-              s(v);
-              vzero();
-              g(v);
-              simd(0x1e);
-              c.push(0);
-              vstore(I.d);
-              break;
-            }
-            case 'movlp':
-            case 'movhp': {
-              const lane = I.op === 'movhp' ? 1 : 0,
-                v = t64();
-              if (I.d.k === 'm') {
-                vload(I.s);
-                simd(0x1d);
-                c.push(lane);
-                s(v);
-                write(I.d, 8, v);
-                break;
-              }
-              read(I.s, 8);
-              s(v);
-              vload(I.d);
-              g(v);
-              simd(0x1e);
-              c.push(lane);
-              vstore(I.d);
-              break;
-            }
-            case 'bsf': {
-              // ZF = (src == 0); the other flags keep their value; dest unchanged when src == 0
-              const v = t64(),
-                f = t32(),
-                d = t64();
-              read(I.s, w);
-              s(v);
-              read(I.d, w);
-              s(d);
-              flagsNow();
-              i32(~0x40);
-              c.push(OP.i32and);
-              g(v);
-              c.push(OP.i64eqz);
-              i32(6);
-              c.push(OP.i32shl, OP.i32or);
-              s(f);
-              i32(K_EXPL * 16 + 8);
-              s(LF.fk);
-              g(f);
-              c.push(OP.extu);
-              s(LF.fr);
-              known = { kind: K_EXPL, w: 8 };
-              if (I.d.k === 'r') {
-                g(RL(I.d.r));
-                s(d);
-              } // src == 0 keeps the whole register (also the upper half for 32-bit)
-              g(v);
-              c.push(OP.i64ctz);
-              g(d);
-              g(v);
-              c.push(OP.i64eqz, OP.i32eqz, OP.select);
-              s(v);
-              write(I.d, I.d.k === 'r' ? 8 : w, v);
-              break;
-            }
-            default:
-              emitOps11(I, w, i);
-          }
-        };
-        const emitOps11 = (I, w, i) => {
-          switch (I.op) {
-            case 'bt': {
-              // CF = bit; the other flags keep their value
-              const v = t64(),
-                f = t32();
-              read(I.d, w);
-              if (I.s.k === 'i') i64(I.s.v & BigInt(w * 8 - 1));
-              else {
-                read(I.s, w);
-                i64(w * 8 - 1);
-                c.push(OP.i64and);
-              }
-              c.push(OP.i64shru);
-              i64(1);
-              c.push(OP.i64and, OP.wrap);
-              s(f);
-              flagsNow();
-              i32(~1);
-              c.push(OP.i32and);
-              g(f);
-              c.push(OP.i32or);
-              s(f);
-              i32(K_EXPL * 16 + 8);
-              s(LF.fk);
-              g(f);
-              c.push(OP.extu);
-              s(LF.fr);
-              known = { kind: K_EXPL, w: 8 };
-              break;
-            }
-            case 'shld':
-            case 'shrd': {
-              // X86-JIT-SEG: immediate count 1..bits-1 (jitable); flags as cpu/interp.mjs: CF last bit out, OF = sign
-              // changed, SF ZF PF of the result, AF 0
-              const B = w * 8,
-                n = Number(I.s2.v & BigInt(B - 1)),
-                a = t64(),
-                r = t64(),
-                x = t64(),
-                f = t32(),
-                shl = I.op === 'shld';
-              read(I.d, w);
-              s(a);
-              g(a);
-              i64(n);
-              c.push(shl ? OP.i64shl : OP.i64shru);
-              read(I.s, w);
-              i64(B - n);
-              c.push(shl ? OP.i64shru : OP.i64shl, OP.i64or);
-              mask(w);
-              s(r);
-              if (need[i]) {
-                const bit = (l, k) => {
-                  g(l);
-                  i64(k);
-                  c.push(OP.i64shru);
-                  i64(1);
-                  c.push(OP.i64and, OP.wrap);
-                };
-                bit(a, shl ? B - n : n - 1); // CF
-                g(r);
-                g(a);
-                c.push(OP.i64xor);
-                s(x);
-                bit(x, B - 1);
-                i32(11);
-                c.push(OP.i32shl, OP.i32or); // OF
-                g(r);
-                c.push(OP.i64eqz);
-                i32(6);
-                c.push(OP.i32shl, OP.i32or); // ZF
-                bit(r, B - 1);
-                i32(7);
-                c.push(OP.i32shl, OP.i32or); // SF
-                g(r);
-                c.push(OP.wrap);
-                i32(0xff);
-                c.push(OP.i32and, OP.i32popcnt);
-                i32(1);
-                c.push(OP.i32and);
-                i32(1);
-                c.push(OP.i32xor);
-                i32(2);
-                c.push(OP.i32shl, OP.i32or); // PF: even number of ones
-                s(f);
-                i32(K_EXPL * 16 + 8);
-                s(LF.fk);
-                g(f);
-                c.push(OP.extu);
-                s(LF.fr);
-                known = { kind: K_EXPL, w: 8 };
-              }
-              write(I.d, w, r);
-              break;
-            }
-            case 'ssex': {
-              const e = { c, g, s, i32, i64, simd, vzero, vload, vstore, tv, t32, t64, write };
-              const kf = ssexEmitter(e)(I, need[i]); // null: no flags written; X86-V2-FLAGS: false or K_PCMP
-              if (kf !== null) known = kf || null;
-              break;
-            }
-            default:
-              throw new Error('jit op ' + I.op);
-          }
-        };
-        for (let i = 0; i < list.length; i++) {
-          const I = list[i],
-            w = I.w;
-          u64 = base64;
-          u32 = base32;
-          if (m.jitStats) {
-            const key = I.op + (I.sop ? ':' + I.sop : '');
-            m.jitStats.set(key, (m.jitStats.get(key) || 0) + 1);
-          }
-          if (ZX_CLEAR.has(I.op)) zx = new Set(); // these write registers directly, not through write()
-          const c0 = c.length;
-          switch (I.op) {
-            case 'mov': {
-              const v = t64();
-              read(I.s, w);
-              s(v);
-              write(I.d, w, v, w === 4);
-              break;
-            } // read() of 4 bytes is zero-extended
-            case 'lea': {
-              const v = t64();
-              addr(I.s, true);
-              s(v);
-              write(I.d, w, v);
-              break;
-            }
-            default:
-              emitOps2(I, w, i);
-          }
-          if (m.jitBytes) {
-            const key = I.op + I.w + (I.d && I.d.k === 'm' ? 'Md' : I.s && I.s.k === 'm' ? 'Ms' : '');
-            const e = m.jitBytes.get(key) || [0, 0];
-            e[0]++;
-            e[1] += c.length - c0;
-            m.jitBytes.set(key, e);
-          }
-          if (i === list.length - 1 && !ENDS.has(I.op)) goStatic(k, I.next, true);
-        }
-      };
-      // a block (or a chain of up to 3 blocks linked by not-taken jccs) that jumps back to its own start becomes a wasm
-      // loop: the back edge is a direct br instead of a trip through the br_table dispatch
-      const chain = findChain(k);
-      if (chain) {
-        c.push(OP.loop, 0x40);
-        depth++;
-        loopAt = depth;
-        loopTarget = starts[k];
-      }
-      const seq = chain || [k];
-      for (let ci = 0; ci < seq.length; ci++) {
-        chainNext = ci + 1 < seq.length ? starts[seq[ci + 1]] : null;
-        emitBlock(seq[ci]);
-      }
-      chainNext = null;
-      if (chain) {
-        depth--;
-        c.push(OP.end);
-        loopTarget = null;
-      }
-    }
-  };
-  emitBlocks(); // one wasm block per guest block
-  const emitExit = () => {
-    // §11
-    if (DX) {
-      c.push(OP.br, 1, OP.end); // code that falls off the last block goes to the exit block as before; end of D
-      depth = 0;
-      emitDynamic();
-    }
-    c.push(OP.end); // exit block
-    // epilogue: store regs, rip, flags; return reason
-    if (blocks.some(hasPcmp)) {
-      // X86-V2-FLAGS: K_PCMP stays inside the region (the interpreter and other regions do not know it): explicit bits
-      g(LF.fk);
-      i32(4);
-      c.push(OP.i32shru);
-      i32(K_PCMP);
-      c.push(OP.i32eq, OP.if, 0x40);
-      flagsNow();
-      c.push(OP.extu);
-      s(LF.fr);
-      i32(K_EXPL * 16 + 8);
-      s(LF.fk);
-      c.push(OP.end);
-    }
-    for (let r = 0; r < 16; r++) {
-      i32(0);
-      g(RL(r));
-      c.push(OP.i64store, 3);
-      uleb(c, r * 8);
-    }
-    i32(0);
-    g(NRIP);
-    c.push(OP.i64store, 3);
-    uleb(c, 128);
-    i32(0);
-    g(LF.fk);
-    c.push(OP.extu, OP.i64store, 3);
-    uleb(c, 136);
-    for (const [l, off] of [
-      [LF.fa, 144],
-      [LF.fb, 152],
-      [LF.fr, 160],
-      [LF.fc, 168],
-    ]) {
-      i32(0);
-      g(l);
-      c.push(OP.i64store, 3);
-      uleb(c, off);
-    }
-    g(REASON);
-    c.push(OP.ret, OP.end); // end loop
-    c.push(OP.unreachable, OP.end); // end func
-  };
-  emitExit(); // exit block, then store regs, rip, flags and return the reason
-  return finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN, blocks.some(hasPcmp));
 }
 
-function wineLinear(E, w, acc) {
-  const { m, c, g, s, i64, i32, t64 } = E;
-  // X86-WINE-MEM2 (cpu/mem2.mjs, X86_MEM=wine only): area L first (one subtract + compare, as the flat check), then
-  // area H (a second subtract + compare and an add); any other address traps like the flat check. The flat layout
-  // never comes here, so its modules stay byte-identical.
-  const lay = m.mem2;
-  // X86-BRIDGE-SHM (os/shm.mjs): with a shared map, the fast windows end below the lowest one in area L and start
-  // above the highest one in area H (same check, other constants); any other address calls shAcc (import 0, which
-  // the Wine layout never uses for the TLB). Without one: the constants and code of before, byte for byte.
-  const shm = !!(m.shm && m.shm.maps.length),
-    fL = shm ? lay.fastL : lay.lEnd,
-    fH = shm ? lay.fastH : lay.hBase;
-  const t = t64(),
-    lb = lay.lBase; // X86-WINE-WEBKIT: area L's first guest address (linear WIN); BASE unless X86_WINE_L shrinks it
-  i64(lb);
-  c.push(OP.i64sub);
-  s(t);
-  g(t);
-  i64(fL - lb - 16n);
-  c.push(OP.i64ltu, OP.if, I32);
-  g(t);
-  c.push(OP.wrap);
-  c.push(OP.else);
-  g(t);
-  i64(fH - lb);
-  c.push(OP.i64sub);
-  s(t);
-  g(t);
-  i64(lay.end - fH - 16n);
-  if (!shm) {
-    c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
-    g(t);
-    c.push(OP.wrap);
-    i32(lay.hDelta);
-    c.push(OP.i32add);
-  } else {
-    c.push(OP.i64ltu, OP.if, I32);
-    g(t);
-    c.push(OP.wrap);
-    i32((lay.hDelta + Number(fH - lay.hBase)) | 0);
-    c.push(OP.i32add);
-    c.push(OP.else);
-    shmSlow(E, w, acc, t, fH);
+// §10 one wasm block per guest block, in dispatch order. A block (or a chain of up to 3 blocks linked by not-taken
+// jccs) that jumps back to its own start becomes a wasm loop: the back edge is a direct br instead of a trip through
+// the br_table dispatch.
+function emitBlocks(x) {
+  for (let k = 0; k < x.N; k++) {
+    x.c.push(OP.end);
+    x.k = k;
+    const chain = findChain(x, k);
+    if (chain) {
+      x.c.push(OP.loop, 0x40);
+      x.depth++;
+      x.loopAt = x.depth;
+      x.loopTarget = x.starts[k];
+    }
+    const seq = chain || [k];
+    for (let ci = 0; ci < seq.length; ci++) {
+      x.chainNext = ci + 1 < seq.length ? x.starts[seq[ci + 1]] : null;
+      emitBlock(x, seq[ci]);
+    }
+    x.chainNext = null;
+    if (chain) {
+      x.depth--;
+      x.c.push(OP.end);
+      x.loopTarget = null;
+    }
   }
-  c.push(OP.end);
-  return WIN;
 }
 
-// X86-BRIDGE-SHM: the part of wineLinear outside the fast windows (guest address - fH in t): a shared byte calls shAcc,
-// the rest is translated inline. Leaves the access's i32 address (linear - WIN) on the stack.
-function shmSlow(E, w, acc, t, fH) {
-  const { m, c, g, s, i64, i32, st, simd } = E,
-    lay = m.mem2;
-  // outside the windows: the guest address again; in a shared map (each one's bounds are constants here, as
-  // any change of the maps recompiles) or up to 16 bytes below it: shAcc; else the program's own memory, inline
-  g(t);
-  i64(fH);
-  c.push(OP.i64add);
-  s(t);
-  c.push(OP.block, I32);
-  const sw = (lay.scr - WIN) | 0;
-  for (const r of m.shm.maps) {
-    g(t);
-    i64(r.lo - 16n);
-    c.push(OP.i64sub);
-    i64(r.hi - r.lo + 16n);
-    c.push(OP.i64ltu, OP.if, 0x40);
-    // the access's width and kind at scratch + 24, a store's value at the scratch, then shAcc(guest address)
-    i32(sw);
-    i32(w | (acc && acc.st ? 256 : 0));
-    c.push(0x36, 2);
-    uleb(c, WIN + 24);
-    if (acc && acc.st) {
-      i32(sw);
-      g(acc.val);
-      if (acc.v) {
-        simd(0x0b);
-        c.push(0);
-      } else st(w);
-      uleb(c, WIN);
+// The code of guest block j (inside the wasm block of block x.k, the head of its chain).
+function emitBlock(x, j) {
+  const { m } = x;
+  const list = x.blocks[j];
+  x.list = list;
+  x.zx = new Set();
+  x.need = x.live[j].need;
+  x.needCf = x.live[j].needCf;
+  emitBlockStart(x, j);
+  x.known = null; // writer kind known statically in this block
+  for (let i = 0; i < list.length; i++) {
+    const I = list[i],
+      w = I.w;
+    x.u64 = x.base64;
+    x.u32 = x.base32;
+    if (m.jitStats) {
+      const key = I.op + (I.sop ? ':' + I.sop : '');
+      m.jitStats.set(key, (m.jitStats.get(key) || 0) + 1);
     }
-    g(t);
-    c.push(OP.call, 0, OP.br, 1, OP.end);
+    if (ZX_CLEAR.has(I.op)) x.zx = new Set(); // these write registers directly, not through write()
+    const c0 = x.c.length;
+    const emit = EMIT[I.op];
+    if (!emit) throw new Error('jit op ' + I.op);
+    emit(x, I, w, i);
+    if (m.jitBytes) {
+      const key = I.op + I.w + (I.d && I.d.k === 'm' ? 'Md' : I.s && I.s.k === 'm' ? 'Ms' : '');
+      const e = m.jitBytes.get(key) || [0, 0];
+      e[0]++;
+      e[1] += x.c.length - c0;
+      m.jitBytes.set(key, e);
+    }
+    if (i === list.length - 1 && !ENDS.has(I.op)) goStatic(x, x.k, I.next, true);
   }
-  g(t);
-  i64(lay.lBase);
-  c.push(OP.i64sub);
-  s(t);
-  g(t);
-  i64(lay.lSize - 16n);
-  c.push(OP.i64ltu, OP.if, I32);
-  g(t);
-  c.push(OP.wrap, OP.else);
-  g(t);
-  i64(lay.hBase - lay.lBase);
-  c.push(OP.i64sub);
-  s(t);
-  g(t);
-  i64(lay.hSize - 16n);
-  c.push(OP.i64geu, OP.if, 0x40, OP.unreachable, OP.end);
-  g(t);
-  c.push(OP.wrap);
-  i32(lay.hDelta);
-  c.push(OP.i32add, OP.end, OP.end, OP.end);
+}
+
+// Block entry: the block-local page cache (BLOCKC), the instruction counter (count) and the profile counter (jitProf).
+function emitBlockStart(x, j) {
+  const { m, c, list } = x;
+  if (x.tlbMode && !x.tlbCache && BLOCKC) {
+    // block-local page cache for base registers used 2+ times in this block
+    const n = new Map();
+    for (const I of list)
+      for (const o of [I.d, I.s, I.s2])
+        if (o && o.k === 'm' && I.op !== 'lea' && !o.abs) {
+          const sl = o.base >= 0 ? o.base : 16;
+          n.set(sl, (n.get(sl) || 0) + 1);
+        }
+    if (['push', 'pop', 'call', 'ret'].some((op) => list.some((I) => I.op === op)))
+      n.set(4, (n.get(4) || 0) + list.filter((I) => ['push', 'pop', 'call', 'ret'].includes(I.op)).length);
+    x.blockSlots = new Set([...n].filter(([, uses]) => uses >= BLOCKC_N).map(([sl]) => sl));
+    for (const sl of x.blockSlots) {
+      x.i64(1n << 63n);
+      x.s(PG(sl));
+    }
+  } else x.blockSlots = new Set();
+  if (countJit) {
+    // instructions run by the JIT
+    x.i32(0);
+    x.i32(0);
+    c.push(OP.i64load, 3);
+    uleb(c, JCOUNT);
+    x.i64(list.length);
+    c.push(OP.i64add, OP.i64store, 3);
+    uleb(c, JCOUNT);
+  }
+  if (m.jitProf && m.jitProf.slots.length < PROF_N) {
+    // profiling: entry counter per block at PROF_AT
+    const slot = m.jitProf.slots.length;
+    m.jitProf.slots.push({ rip: x.starts[j], list, flagCalls: 0 });
+    x.curSlot = m.jitProf.slots[slot];
+    x.i32(0);
+    x.i32(0);
+    c.push(OP.i64load, 3);
+    uleb(c, PROF_AT + slot * 8);
+    x.i64(1);
+    c.push(OP.i64add, OP.i64store, 3);
+    uleb(c, PROF_AT + slot * 8);
+  } else x.curSlot = null;
 }
 
 // Allocate the temps, then wrap the run body with the flags and TLB helpers into a wasm module and instantiate it.
-function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN, pcmp) {
+function finishRegion(m, x) {
+  const { c, temps64, temps32, tempsV, pending, index, starts, pcmp } = x;
   // §12 allocate temps: i64 after 21, then i32
   let li = 56;
   for (const t of temps64) t.i = li++;
