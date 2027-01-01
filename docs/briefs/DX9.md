@@ -14,8 +14,10 @@ source, nothing run. Nothing here ran on an iPhone or iPad.
 
 ## 0. Page run (pending)
 
-`tests/dx9/d9-page.mjs` run 1 [container-WebKit] was still in `winefex-setup` at handoff (log
-`scratchpad/d9-wk.log`); run 2 [container-Chromium, SwiftShader WebGPU] not started. Pass criterion: `winefex-setup`
+`tests/dx9/d9-page.mjs` run 1 [container-WebKit] (01/01): `winefex-setup` rc=0 in 84.8 s on the 2 GB root,
+removed 423 files, kept the 13 D3D/GL files, disk +821 MB (was +775); `mesa-add` OK; then the script stopped on two test
+bugs (eglinfo is in `mesa-demos`, not `mesa-utils`; an undefined variable before the D3D9 rows), both fixed after the
+run, not re-run. Run 2 [container-Chromium, SwiftShader WebGPU] not started. Pass criterion: `winefex-setup`
 rc=0 with the 13 D3D/GL files present; `egl-zink` prints the compat profile version and which WineD3D extensions Zink
 has (`has GL_ARB_shader_texture_lod`, FBO, NPOT); `d3d9-zink-64` prints `d3d9 OK ... clear=ff8000 tri=0000ff`
 (Chromium only: WebKit's Linux build has no WebGPU, so there only the llvmpipe rows can pass).

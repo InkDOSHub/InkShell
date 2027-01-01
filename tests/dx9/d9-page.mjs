@@ -272,6 +272,7 @@ await step(
   `cp /etc/apk/repositories /tmp/repos.orig; printf '${M}/v3.24/main\\n${M}/v3.24/community\\n' > /etc/apk/repositories; apk update 2>&1 | tail -3`,
   300000,
 );
+const W = 'export WINEDEBUG=-all;';
 const E = `-X ${M}/edge/main -X ${M}/edge/community`;
 const KEYEXT =
   'GL_ARB_shader_texture_lod GL_EXT_gpu_shader4 GL_ARB_framebuffer_object GL_EXT_framebuffer_object ' +
@@ -289,7 +290,7 @@ await step(
 // 2. Mesa drivers (same edge Mesa as Wine pulled) + eglinfo + vulkaninfo
 await step(
   'mesa-add',
-  `apk add ${E} vulkan-loader vulkan-tools mesa-dri-gallium mesa-utils 2>&1 | tail -2; apk info -v mesa-dri-gallium 2>/dev/null; df -m / | tail -1`,
+  `apk add ${E} vulkan-loader vulkan-tools mesa-dri-gallium mesa-utils mesa-demos 2>&1 | tail -2; apk info -v mesa-dri-gallium 2>/dev/null; df -m / | tail -1`,
   1800000,
 );
 await step(
