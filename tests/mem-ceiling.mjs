@@ -71,8 +71,13 @@ try {
   say(`floor (light page) ${blank} MB; fresh boot ${fresh} MB; isolated ${iso}; device ${DEVICE || 'desktop'}; guest: ${g.out.split('\n').pop()}`);
   if (!MEM) { // RAM-BIG: the page picks the default; read what the guest got
     const tot = +((/Mem:\s+(\d+)/.exec(g.out) || [])[1] || 0); MEM = tot; MT = Math.round(tot * 0.9) + 'M';
-    const want = WANT, okRam = want ? Math.abs(tot - want) <= want * 0.06 : true;
-    say(`${okRam ? 'OK  ' : 'FAIL'} default guest RAM ${tot} MB (want ~${want || 'any'})`); if (!okRam) throw new Error('default RAM ' + tot + ' not ~' + want);
+    // CORES-DEFAULT: every CPU past the first takes ~15 MB of the guest's RAM for itself (kwemu's state and per-CPU memory;
+    // 320 MB at 4 CPUs showed 276 MB total [CI-WebKit]), so the wanted total is lowered by that
+    const pres = (await run('echo NP=$(cat /sys/devices/system/cpu/present)', 30000)).out; // "0" or "0-3"
+    const np = 1 + +((/NP=(?:\d+-)?(\d+)/.exec(pres) || [])[1] || 0);
+    const want = WANT ? WANT - 15 * (np - 1) : 0, okRam = want ? Math.abs(tot - want) <= want * 0.06 : true;
+    say(`${okRam ? 'OK  ' : 'FAIL'} default guest RAM ${tot} MB (want ~${want || 'any'}, ${np} CPUs)`);
+    if (!okRam) throw new Error('default RAM ' + tot + ' not ~' + want);
   }
   for (let L = 1; L <= LAPS; L++) {
     peak = 0; const t0 = Date.now(), parts = [];

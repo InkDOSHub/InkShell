@@ -2,6 +2,7 @@
 //   find     the find bar: opens, finds forward and back, says "not found", closes
 //   fail     a start that fails: 1 core instead of more; again after 5 s and 10 s; then Settings opens
 //   trace    a start that dies: the next one says how far it got, once, and starts with the safe defaults
+//   cores    CORES-DEFAULT: the default cores (this device's, up to 4), a saved choice kept, a dead start with the default
 //   room     roomtest: asks first, saves every step, reports the room, and a closed tab is reported by the next roomtest
 //   put      a file from the device is in Linux: what the page says, and the paths that it types
 //   folder   what Linux changes in a mounted folder reaches the folder: write, big write, ranges, move, delete, a folder that is
@@ -298,6 +299,69 @@ const parts = {
     await page.reload();
     await shows(page, 'alpine:~#');
     check(!/BOOT-TRACE|safe defaults/.test(await screen(page)), 'trace: the start after that says nothing');
+    await close(page);
+  },
+
+  // CORES-DEFAULT: with no saved choice Linux gets this device's cores up to 4; a saved choice is kept; a start that died with
+  // the default many cores makes only the next start use 1 core, and the second such death saves 1 core
+  async cores() {
+    let page = await open(['ok']);
+    await shows(page, 'alpine:~#');
+    const [hc, def] = await page.evaluate(() => [navigator.hardwareConcurrency, DEF_CPUS]);
+    const want = Math.max(...[1, 2, 4].filter((n) => n <= Math.min(hc || 1, 8)));
+    let [start] = await page.evaluate(() => testStarts);
+    check(
+      def === want && start.cpus === want && !(await stored(page, 'uk-machine'))?.cpus,
+      'cores: the default is the cores of this device up to 4, nothing saved',
+      [hc, def, start.cpus],
+    );
+    await close(page);
+
+    page = await open(['ok'], { 'uk-machine': { cpus: 1 } });
+    await shows(page, 'alpine:~#');
+    [start] = await page.evaluate(() => testStarts);
+    check(start.cpus === 1, 'cores: a saved 1 core is kept', start.cpus);
+    await close(page);
+    if (want < 2) return;
+
+    // a start that the browser killed (no pagehide): its marks stay, and a new page with the same storage is that case
+    const killed = async (saved) => {
+      const p = await open(['hang'], saved);
+      await shows(p, 'kernel line before the end');
+      const left = {};
+      for (const key of ['inkshell-boot', 'uk-machine']) {
+        const v = await stored(p, key);
+        if (v) left[key] = v;
+      }
+      await close(p);
+      return left;
+    };
+    let left = await killed({});
+    check((left['inkshell-boot'] || {}).cpus === want, 'cores: the start mark says how many cores it used', left);
+    page = await open(['ok'], left);
+    await shows(page, 'alpine:~#');
+    [start] = await page.evaluate(() => testStarts);
+    let machine = (await stored(page, 'uk-machine')) || {};
+    check(
+      start.cpus === 1 && machine.cpus === undefined && machine.cpusDied === 1,
+      'cores: after one dead start with the default, 1 core this time only',
+      [start.cpus, machine],
+    );
+    await page.reload();
+    await shows(page, 'alpine:~#');
+    [start] = await page.evaluate(() => testStarts);
+    check(start.cpus === want, 'cores: the start after that has the default again', start.cpus);
+    await close(page);
+
+    left = await killed({ 'uk-machine': machine });
+    page = await open(['ok'], left);
+    await shows(page, 'alpine:~#');
+    [start] = await page.evaluate(() => testStarts);
+    machine = (await stored(page, 'uk-machine')) || {};
+    check(start.cpus === 1 && machine.cpus === 1, 'cores: a second dead start with the default saves 1 core', [
+      start.cpus,
+      machine,
+    ]);
     await close(page);
   },
 

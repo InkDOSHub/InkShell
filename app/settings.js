@@ -82,7 +82,7 @@ function showMachine() {
   slider(
     'cpu',
     CPU_PTS,
-    ISO ? UKP.cpus || 1 : 1,
+    ISO ? UKP.cpus || DEF_CPUS : 1,
     (n) => String(n),
     (n) => ISO || n === 1,
     (n) => {
@@ -92,7 +92,10 @@ function showMachine() {
   );
   $('cpu-r').disabled = !ISO || CPU_PTS.length < 2;
   $('cpu-n').textContent = ISO
-    ? '1 = fastest for one task. 2 or more = the kernel in Web Workers: faster when several programs run at once, about 20% slower for one. ' +
+    ? 'More cores = several programs (or one that uses many threads) run at once: about 1.7x faster on 4 cores. One program ' +
+      'alone is about 10-15% slower than on 1 core. Default: ' +
+      DEF_CPUS +
+      '; ' +
       HW +
       ' on this device.'
     : 'One core here: more cores need a cross-origin isolated page.';
@@ -233,7 +236,7 @@ const ukStart = () => {
     saveUKP();
   }
   return {
-    cpus: ISO ? UKP.cpus || 1 : 1,
+    cpus: cpusNow(),
     mem: Math.min(memEff(), memMax()),
     diskGiB: UKP.disk || 0,
     hub: UKP.hub !== false,

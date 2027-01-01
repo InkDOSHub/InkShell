@@ -1,0 +1,50 @@
+From: InkShell <noreply@inkdoshub.github.io>
+Subject: [PATCH] jit: a plain load for the interrupt poll on a shared memory too
+
+Compiled code polls the CPU's interrupt word at every self-loop back edge and
+checked member entry. With a shared memory (the SMP build) that was an
+i32.atomic.load, which JavaScriptCore runs at ~5.6 ns like every wasm atomic
+op (V8: free). It becomes a plain i32.load, as tier.epochNow already is for
+the code epoch. Correctness: an aligned i32 load is never torn and sees
+another thread's store once it reaches this thread; should an engine hoist
+it out of a compiled self-loop that stores nothing, the loop still ends when
+its budget (at most the kernel's slice) runs out, and run/the kernel read the
+word again, so an interrupt or IPI waits at most one slice. The 1-CPU build
+already used the plain load and is unchanged.
+---
+diff --git a/src/emu/jitcore.zig b/src/emu/jitcore.zig
+index d32ca13..820774e 100644
+--- a/src/emu/jitcore.zig
++++ b/src/emu/jitcore.zig
+@@ -1617,18 +1617,22 @@ pub fn Jit(comptime I: type) type {
+             }
+             /// Push *irqp (the CPU's word of pending interrupts). With a shared
+             /// memory another CPU sets it (an IPI: a TLB shootdown waits for the
+-            /// answer), so the load is atomic (i32.atomic.load: a plain load in V8,
+-            /// a read-modify-write in JavaScriptCore, so each CPU's word needs a
+-            /// cache line of its own): an engine may hoist a plain load out of a loop
+-            /// that stores nothing, which would leave a compiled self-loop deaf.
++            /// answer). A plain load there too, as tier.epochNow: JavaScriptCore
++            /// runs every wasm atomic op, i32.atomic.load included, at ~5.6 ns,
++            /// and this load runs at every compiled back edge and checked member
++            /// entry (InkShell SMP-COST: the SMP build on 1 CPU ran gzip at 1.7x
++            /// the time of the 1-CPU build in WebKit). An aligned i32 load is
++            /// never torn, and a load that executes sees another thread's store
++            /// once it reaches this thread. Should an engine hoist the load out
++            /// of a compiled self-loop that stores nothing, the loop still ends
++            /// when the budget (l_jl, at most the kernel's slice) runs out, and
++            /// `run` and the kernel look at the word again; so an interrupt or
++            /// IPI waits at most one slice, never forever. The setter's ordering
++            /// is the kernel's business: this load only says "leave now".
+             pub fn irqWord(e: *Emit) void {
+                 e.get(l_irq);
+                 e.addr();
+-                if (e.shared) {
+-                    e.ops(&.{ 0xfe, 0x10 }); // i32.atomic.load
+-                    e.uleb(2);
+-                    e.uleb(0);
+-                } else e.mem(W.i32_load, 2, 0);
++                e.mem(W.i32_load, 2, 0);
+             }
+             pub fn open(e: *Emit, kind: u8, bt: u8) void {
+                 e.op(kind);
