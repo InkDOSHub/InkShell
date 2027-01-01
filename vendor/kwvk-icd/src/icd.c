@@ -653,6 +653,20 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 	f->robustBufferAccess = 1;
 	f->occlusionQueryPrecise = 1;
 	f->multiViewport = 1;
+	/* item KWVK-D3D9-B (path D rows 4-6):
+	 * fillModeNonSolid: the page draws a LINE pipeline's triangles as a
+	 * line list of their edges (indices built on the CPU, or by a compute
+	 * pass for indexed draws) and a POINT pipeline's as a point list.
+	 * Faces are not culled in these modes, lines are 1 pixel wide.
+	 * shaderCullDistance: the page's shader step turns cull distances into
+	 * clip distances (WebGPU has no cull distances): a primitive wholly out
+	 * is dropped as Vulkan does; one partly out is clipped at distance 0
+	 * where Vulkan draws it whole. So only where clip-distances exists.
+	 * shaderStorageImageWriteWithoutFormat: the page compiles a pipeline
+	 * per format of the bound storage image views (cached). */
+	f->fillModeNonSolid = 1;
+	f->shaderCullDistance = f->shaderClipDistance;
+	f->shaderStorageImageWriteWithoutFormat = 1;
 	pd->f16 = HAS("shader-f16");
 	if (HAS("timestamp-query")) {
 		l->timestampComputeAndGraphics = VK_TRUE;
@@ -668,6 +682,8 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
 		l->maxFragmentDualSrcAttachments = 1;
 	if (f->shaderClipDistance)
 		l->maxClipDistances = l->maxCombinedClipAndCullDistances = 8;
+	if (f->shaderCullDistance) /* one shader's clip and cull distances share the 8 */
+		l->maxCullDistances = 8;
 
 	const char *fm = js_get(rep->json, "formats"), *k, *v, *q = fm;
 	size_t kl;

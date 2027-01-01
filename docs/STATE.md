@@ -10,7 +10,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | MEM-RELOAD-CONTROL | none | the chromium "no fix" control row no longer shows the fault (failed on #1078 and #1040 heads); make the control reproduce it or mark it report-only with the reason | - |
 | WEBKIT-AB | none yet | CI workflow with paired main/head WebKit runs; measure main-vs-main noise before using it for merges | - |
 | DX9 | `claude/dx9-measure-1798770000` (`docs/briefs/DX9.md`) | owner 01/01: path D (kwvk features for DXVK D3D9, then D3D11); step 2 = kwvk rows 1-7 of the brief's section 5 | page: Direct3DCreate9 NULL was the trim removing libgallium/libLLVM (fixed); llvmpipe `d3d9 OK` not yet seen |
-| KWVK-D3D9-A | this PR (`claude/kwvk-d3d9-a-1798801000`) | path D rows 1-3: kwvk reports robustBufferAccess, occlusionQueryPrecise, multiViewport; merge if the CTS runs in the PR pass as many or more, no new crash | CTS runs |
+| KWVK-D3D9-B | this PR (`claude/kwvk-d3d9-b-1798820000`) | path D rows 4-6: kwvk reports fillModeNonSolid, shaderCullDistance (where clip-distances is), shaderStorageImageWriteWithoutFormat; merge if vk-on (incl. the new drawn-pixels job) is green and vk-scan-cts passes as many as main (167/328) | CI runs |
 | KWVK-GUEST-FIND | #1092 (`kwvk-guest-find`) | merge; then why Zink (edge Mesa 26.3.3) still fails `eglInitialize` on kwvk (a report row, `zink-why`) | - |
 | DX9-PHONE | this PR (`dx9-phone`) | owner's device check: page with `&wl=1`, then `winefex-test d3d9` (D3D9 sample on llvmpipe, 64 + 32-bit, `ms_per_frame`) | owner's iPhone run |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
