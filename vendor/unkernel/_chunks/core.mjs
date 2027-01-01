@@ -30705,7 +30705,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b11");
+	return import("./client.mjs?v=261211-8c60aa6.b12");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
@@ -35220,7 +35220,66 @@ var Exec = class {
 	}
 	fan() {
 		const p = this.gfx.pipeline;
-		return !!p && (effectiveExt(p, this.ext).topology ?? p.topology) === 5;
+		return !!p && !p.polygonMode && (effectiveExt(p, this.ext).topology ?? p.topology) === 5;
+	}
+	wire() { // 1: a LINE pipeline drawing triangles (their edges are drawn); 0 otherwise
+		const p = this.gfx.pipeline;
+		if (p?.polygonMode !== 1) return 0;
+		const t = effectiveExt(p, this.ext).topology ?? p.topology;
+		return t >= 3 && t <= 5 ? 1 : 0;
+	}
+	wireLists = new Map();
+	wireIndices(kind, n) { // the edges of triangles 0..n-1 without indices, in list (0), strip (1) or fan (2) order
+		const prims = kind === 0 ? Math.floor(n / 3) : Math.max(0, n - 2);
+		const all = this.c.r.wireIndex ||= [];
+		let w = all[kind];
+		if (!w || w.prims < prims) {
+			if (w) this.scratch.push(w.buf);
+			const count = Math.max(1024, 1 << Math.ceil(Math.log2(prims || 1)));
+			const buf = this.dev.createBuffer({ size: count * 24, usage: BU.INDEX, mappedAtCreation: true, label: "kwvk wireframe indices" });
+			const a = new Uint32Array(buf.getMappedRange());
+			for (let i = 0; i < count; i++) {
+				const x = kind === 0 ? 3 * i : kind === 1 ? i : 0, y = kind === 0 ? 3 * i + 1 : i + 1, z = kind === 0 ? 3 * i + 2 : i + 2;
+				a.set([x, y, y, z, z, x], i * 6);
+			}
+			buf.unmap();
+			all[kind] = w = { buf, prims: count };
+		}
+		return { ib: { buf: w.buf, offset: 0, format: "uint32" }, count: 6 * prims };
+	}
+	prepareWires(jobs) {
+		let total = 0;
+		const at = jobs.map((j) => {
+			const o = total;
+			total += alignUp(j.out * 4, ALIGN);
+			return o;
+		});
+		const out = this.dev.createBuffer({ size: total, usage: BU.INDEX | BU.STORAGE, label: "kwvk wireframe lists" });
+		this.scratch.push(out);
+		const h = wirePipeline(this.c);
+		const pass = this.enc.beginComputePass({ label: "kwvk wireframe lists" });
+		pass.setPipeline(h.pipeline);
+		jobs.forEach((j, n) => {
+			const isz = j.ib.format === "uint16" ? 2 : 4;
+			const start = j.ib.offset + j.first * isz;
+			const base = alignDown(start, ALIGN);
+			const size = Math.min(alignUp(start - base + j.count * isz, 4), j.ib.buf.size - base);
+			if (!(size > 0)) return;
+			const pb = this.params(new Uint32Array([start - base, j.count, isz, j.restart ? 1 : 0, size >> 2, j.kind, j.out, 0]), false);
+			pass.setBindGroup(0, this.dev.createBindGroup({ layout: h.bgl, entries: [
+				{ binding: 0, resource: { buffer: j.ib.buf, offset: base, size } },
+				{ binding: 1, resource: { buffer: out, offset: at[n], size: j.out * 4 } },
+				{ binding: 2, resource: { buffer: pb.buf, offset: pb.offset, size: pb.size } }
+			] }));
+			pass.dispatchWorkgroups(1);
+			this.wireLists.set(j.i, { ib: j.ib, buf: out, offset: at[n], count: j.out });
+		});
+		pass.end();
+	}
+	wireLog(what) {
+		if (this.c.wireLogged) return;
+		this.c.wireLogged = true;
+		this.c.log(`kwvk: ${what} in polygon mode LINE: drawn as a line list of its indices (logged once)`);
 	}
 	activeQuery;
 	byteScratch;
@@ -35316,6 +35375,8 @@ var Exec = class {
 	fanLists = /* @__PURE__ */ new Map();
 	prepareFans() {
 		this.fanLists.clear();
+		this.wireLists.clear();
+		const wires = [];
 		let p = this.gfx.pipeline;
 		let ext = this.ext;
 		let ib = this.ib;
@@ -35338,7 +35399,14 @@ var Exec = class {
 					offset: k.offset || 0,
 					format: k.indexType === 0 ? "uint16" : "uint32"
 				} : void 0;
-			} else if (kc === "vkCmdDrawIndexed" && p && ib && (effectiveExt(p, ext).topology ?? p.topology) === 5) {
+			} else if (kc === "vkCmdDrawIndexed" && p?.polygonMode === 1 && ib && [3, 4, 5].includes(effectiveExt(p, ext).topology ?? p.topology)) {
+				const count = k.indexCount;
+				const first = k.firstIndex || 0;
+				const kind = (effectiveExt(p, ext).topology ?? p.topology) - 3;
+				if (!(Number.isInteger(count) && count >= 3 && count <= 1 << 24 && Number.isInteger(first) && first >= 0)) continue;
+				const restart = kind > 0 && !!p.msg?.inputAssemblyState?.primitiveRestartEnable;
+				wires.push({ i, ib, first, count, kind, restart, out: 6 * (kind === 0 ? Math.floor(count / 3) : count - 2) });
+			} else if (kc === "vkCmdDrawIndexed" && p && !p.polygonMode && ib && (effectiveExt(p, ext).topology ?? p.topology) === 5) {
 				const count = k.indexCount;
 				const first = k.firstIndex || 0;
 				if (!(Number.isInteger(count) && count >= 3 && count <= 1 << 24 && Number.isInteger(first) && first >= 0)) continue;
@@ -35351,6 +35419,7 @@ var Exec = class {
 				});
 			}
 		}
+		if (wires.length) this.prepareWires(wires);
 		if (!jobs.length) return;
 		let total = 0;
 		const at = jobs.map((j) => {
@@ -36357,13 +36426,28 @@ var Exec = class {
 			}
 			case "vkCmdDraw":
 				if ((k.firstVertex || k.firstInstance) && this.gfx.pipeline?.usesBase) this.baseWarn();
-				if (this.fan()) {
+				if (this.wire()) {
+					if (!(k.vertexCount >= 0 && k.vertexCount <= 1 << 22)) throw new Error("wireframe vertex count out of range");
+					const t = effectiveExt(this.gfx.pipeline, this.ext).topology ?? this.gfx.pipeline.topology;
+					const wi = this.wireIndices(t - 3, k.vertexCount);
+					if (this.flushDraw(true, wi.ib)) this.pass.drawIndexed(wi.count, k.instanceCount ?? 1, 0, k.firstVertex || 0, k.firstInstance || 0);
+				} else if (this.fan()) {
 					if (!(k.vertexCount >= 0 && k.vertexCount <= 1 << 22)) throw new Error("fan vertex count out of range");
 					if (this.flushDraw(true, this.fanIndices(k.vertexCount))) this.pass.drawIndexed(3 * Math.max(0, k.vertexCount - 2), k.instanceCount ?? 1, 0, k.firstVertex || 0, k.firstInstance || 0);
 				} else if (this.flushDraw(false)) this.pass.draw(k.vertexCount, k.instanceCount ?? 1, k.firstVertex || 0, k.firstInstance || 0);
 				break;
 			case "vkCmdDrawIndexed":
 				if ((k.vertexOffset || k.firstInstance) && this.gfx.pipeline?.usesBase) this.baseWarn();
+				if (this.wire()) {
+					const f = this.wireLists.get(this.index);
+					const ib = this.ib;
+					if (f && ib && f.ib.buf === ib.buf && f.ib.offset === ib.offset && f.ib.format === ib.format) {
+						if (this.flushDraw(true, { buf: f.buf, offset: f.offset, format: "uint32" }))
+							this.pass.drawIndexed(f.count, k.instanceCount ?? 1, 0, k.vertexOffset || 0, k.firstInstance || 0);
+						break;
+					}
+					if (k.indexCount >= 3) this.wireLog("vkCmdDrawIndexed not rewritten before its render pass");
+				}
 				if (this.fan()) {
 					const f = this.fanLists.get(this.index);
 					const ib = this.ib;
@@ -36388,6 +36472,7 @@ var Exec = class {
 				const stride = Math.max(4, k.stride || rec);
 				const n = Math.max(0, Math.min(k.drawCount ?? 1, Math.floor((b.size - (k.offset || 0) - rec) / stride) + 1));
 				if (this.fan()) this.c.log("kwvk: indirect draws of triangle fans are unsupported (drawn as lists)");
+				if (this.wire()) this.wireLog("an indirect draw");
 				for (let i = 0; i < n; i++) if (indexed) this.pass.drawIndexedIndirect(b, (k.offset || 0) + i * stride);
 				else this.pass.drawIndirect(b, (k.offset || 0) + i * stride);
 				break;
@@ -36687,6 +36772,57 @@ function nopPipeline(c) {
 		}
 	});
 	c.r.helpers.set("nop", h);
+	return h;
+}
+function wirePipeline(c) { // triangle indices (list, strip or fan) -> the line list of their edges
+	let h = c.r.helpers.get("wirelists");
+	if (h) return h;
+	const dev = c.dev;
+	const module = dev.createShaderModule({ label: "kwvk wireframe lists", code: `
+struct P { start: u32, count: u32, isz: u32, restart: u32, words: u32, kind: u32, total: u32, pad: u32 }
+@group(0) @binding(0) var<storage, read> src: array<u32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<u32>;
+@group(0) @binding(2) var<uniform> p: P;
+var<private> o: u32 = 0u;
+fn index(k: u32) -> u32 {
+	let b = p.start + k * p.isz;
+	let w = b >> 2u;
+	if (w >= p.words) { return 0u; }
+	if (p.isz == 2u) { return (src[w] >> ((b & 2u) * 8u)) & 0xffffu; }
+	return src[w];
+}
+fn edges(x: u32, y: u32, z: u32) {
+	if (o + 6u > p.total) { return; }
+	dst[o] = x; dst[o + 1u] = y; dst[o + 2u] = y; dst[o + 3u] = z; dst[o + 4u] = z; dst[o + 5u] = x;
+	o += 6u;
+}
+@compute @workgroup_size(1) fn main() {
+	let rv = select(0xffffffffu, 0xffffu, p.isz == 2u);
+	var have = 0u;
+	var a = 0u;
+	var b = 0u;
+	for (var k = 0u; k < p.count; k++) {
+		let v = index(k);
+		if (p.restart != 0u && v == rv) { have = 0u; continue; }
+		if (have == 0u) { a = v; }
+		else if (have == 1u) { b = v; }
+		else {
+			edges(a, b, v);
+			if (p.kind == 0u) { have = 0u; continue; }
+			if (p.kind == 1u) { a = b; }
+			b = v;
+		}
+		have += 1u;
+	}
+	for (; o < p.total; o++) { dst[o] = a; }
+}` });
+	const bgl = dev.createBindGroupLayout({ entries: [
+		{ binding: 0, visibility: 4, buffer: { type: "read-only-storage" } },
+		{ binding: 1, visibility: 4, buffer: { type: "storage" } },
+		{ binding: 2, visibility: 4, buffer: { type: "uniform" } }
+	] });
+	h = { pipeline: dev.createComputePipeline({ layout: dev.createPipelineLayout({ bindGroupLayouts: [bgl] }), compute: { module, entryPoint: "main" } }), bgl };
+	c.r.helpers.set("wirelists", h);
 	return h;
 }
 function fanPipeline(c) {
@@ -38673,6 +38809,24 @@ function uboVec4(code) {
 	out[3] = bound;
 	return new Uint8Array(Uint32Array.from(out).buffer);
 }
+function cullToClip(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const bis = [], caps = [];
+	let clipCap = false;
+	for (let i = 5; i < w.length && (w[i] & 65535) !== 54; i += w[i] >>> 16 || 1) {
+		const op = w[i] & 65535;
+		const bi = op === 71 && w[i + 2] === 11 ? i + 3 : op === 72 && w[i + 3] === 11 ? i + 4 : 0;
+		if (bi && (w[bi] === 3 || w[bi] === 4)) bis.push(bi);
+		if (op === 17 && w[i + 1] === 33) caps.push(i + 1);
+		if (op === 17 && w[i + 1] === 32) clipCap = true;
+	}
+	if (!caps.length || clipCap) return code;
+	for (const bi of bis) w[bi] = 7 - w[bi];
+	for (const c of caps) w[c] = 32;
+	return new Uint8Array(w.buffer);
+}
 function spirv1dTo2d(code) {
 	if (code.length < 20 || code.length & 3) return code;
 	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
@@ -39051,7 +39205,7 @@ const handlers = {
 	vkCreateShaderModule(c, msg, bin) {
 		let code = bin;
 		if (!code.length && Array.isArray(msg.code)) code = Uint8Array.from(msg.code);
-		code = uboVec4(defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice()))));
+		code = cullToClip(uboVec4(defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice())))));
 		c.put(msg.id, {
 			t: "shader",
 			id: msg.id,
@@ -39511,7 +39665,6 @@ function graphicsPipeline(c, msg) {
 	}));
 	const topo = msg.inputAssemblyState?.topology ?? 3;
 	if (!(topo >= 0 && topo <= 5)) throw new VkResultError(`primitive topology ${topo} (adjacency or patch list) is unsupported`, -8);
-	if ((msg.rasterizationState || {}).polygonMode) c.log("kwvk: vkCreateGraphicsPipelines: polygon modes other than FILL are unsupported (drawn filled)");
 	const p = {
 		t: "pipeline",
 		kind: "graphics",
@@ -39520,6 +39673,7 @@ function graphicsPipeline(c, msg) {
 		stages,
 		buffers,
 		topology: topo,
+		polygonMode: [1, 2].includes(msg.rasterizationState?.polygonMode) ? msg.rasterizationState.polygonMode : 0,
 		dynamic: new Set(msg.dynamicState?.dynamicStates || []),
 		variants: /* @__PURE__ */ new Map(),
 		usesBase: stages.some((st) => st.mod.baseBuiltins)
@@ -39655,7 +39809,7 @@ function fragmentOutputs(wgsl) {
 function pipelineVariant(c, p, sp, dyn, stripFormat, refined) {
 	const eff = effectiveExt(p, dyn.ext);
 	const topoN = eff.topology ?? p.topology;
-	const topo = TOPOLOGY[topoN];
+	const topo = p.polygonMode && topoN >= 3 && topoN <= 5 ? p.polygonMode === 1 ? "line-list" : "point-list" : TOPOLOGY[topoN];
 	if (!topo) throw new Error(`primitive topology ${topoN} (adjacency or patch list) is unsupported`);
 	const strip = topo.endsWith("strip") ? stripFormat : void 0;
 	const useBias = p.dynamic.has(3) ? dyn.bias : void 0;
@@ -39708,7 +39862,7 @@ function pipelineVariant(c, p, sp, dyn, stripFormat, refined) {
 		...b.desc,
 		arrayStride: eff.strides[b.binding]
 	} : b.desc);
-	const tri = topo.startsWith("triangle");
+	const tri = topo.startsWith("triangle") || !!p.polygonMode && topoN >= 3 && topoN <= 5;
 	const cullAll = tri && rs.cullMode === 3;
 	const desc = {
 		label: `kwvk pipeline ${m.id}`,

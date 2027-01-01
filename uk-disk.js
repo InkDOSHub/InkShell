@@ -136,7 +136,7 @@ export function dataLostNotice(log, plan, memMB, told) {
 /* item MOVE-CUT: the disk was refused as "an unfinished copy". When its move was cut off and the whole old disk is still in
    IndexedDB, the next start can move it again (datamove-worker.js): it must not find the note that the move is done. */
 export async function moveCutNotice() {
-  const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=19');
+  const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=20');
   const old = await dataDiskInfo();
   if (old.fencedFor !== 'migrating' || !(old.blocks > 0)) return '';
   localStorage.removeItem('inksoc-data-backend');
@@ -167,7 +167,7 @@ async function dataToOpfs(dim) {
   const r = await new Promise((res) => {
     let w;
     try {
-      w = new Worker('datamove-worker.js?v=21', { type: 'module' });
+      w = new Worker('datamove-worker.js?v=22', { type: 'module' });
     } catch (e) {
       res({ err: { name: 'Error', message: String((e && e.message) || e) } });
       return;
@@ -237,7 +237,7 @@ async function dataToOpfs(dim) {
 export async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=19');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=20');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) {

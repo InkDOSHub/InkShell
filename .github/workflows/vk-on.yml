@@ -4,7 +4,7 @@ name: VK-ON guest Vulkan on WebGPU
 # device when the engine probes a canvas). vk=0: no kwvk device. default/nogpu: VK-DEFAULT, on without ?vk (tests/vk-on.mjs)
 on:
   pull_request:
-    paths: ['tests/vk-on.mjs', 'tests/vk-1d.mjs', 'tests/zink-one-index.mjs', 'tests/kwvk-d3d9a.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'uk-*.js', 'vendor/unkernel/**', 'vendor/kwvk-icd/**']
+    paths: ['tests/vk-on.mjs', 'tests/vk-1d.mjs', 'tests/zink-one-index.mjs', 'tests/kwvk-d3d9a.mjs', 'tests/kwvk-d3d9b.mjs', 'tests/kwvk-d3d9b-page.mjs', 'tests/kwvk-d3d9b/**', 'tools/patch-unkernel-vk.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'uk-*.js', 'vendor/unkernel/**', 'vendor/kwvk-icd/**']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: vk-on-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -36,6 +36,10 @@ jobs:
         if: ${{ matrix.vk == '1' }}
         timeout-minutes: 2
         run: node tests/kwvk-d3d9a.mjs
+      - name: fillModeNonSolid, shaderCullDistance, shaderStorageImageWriteWithoutFormat (item KWVK-D3D9-B, tests/kwvk-d3d9b.mjs)
+        if: ${{ matrix.vk == '1' }}
+        timeout-minutes: 2
+        run: node tests/kwvk-d3d9b.mjs
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
         uses: ./.github/actions/playwright
@@ -48,3 +52,28 @@ jobs:
       - name: Summary
         if: always()
         run: sed -n '/=== SUMMARY ===/,$p' vk.log | tail -n 12
+  kwvk-d3d9b:
+    # item KWVK-D3D9-B: a guest program draws with polygon modes LINE/POINT, a cull distance and a storage image without
+    # format on kwvk, and reads the pixels back (tests/kwvk-d3d9b-page.mjs)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    name: kwvk-d3d9b chromium (rows 4-6 drawn)
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: build the guest program (Alpine aarch64)
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq lld glslang-tools >/dev/null
+          sh tests/kwvk-d3d9b/build.sh d3d9b && gzip -9c d3d9b | base64 -w0 > d3d9b.b64
+      - name: Playwright 1.65.1 (Chromium)
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with: { browsers: chromium }
+      - name: KWVK-D3D9-B [CI-Chromium]
+        timeout-minutes: 15
+        env: { HEADED: '1' }
+        run: timeout 850 xvfb-run -a node tests/kwvk-d3d9b-page.mjs 2>&1 | tee d3d9b.log; grep -q 'RESULT OK' d3d9b.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' d3d9b.log | tee -a "$GITHUB_STEP_SUMMARY"
