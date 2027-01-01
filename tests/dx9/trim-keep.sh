@@ -1,6 +1,8 @@
 #!/bin/sh
 # DX9 step 1: winefex-setup's trim keeps the Direct3D 9 / OpenGL files (KEEP, read from the script itself) and trims
-# nothing when / has FULL_MB free. No network, no Wine: checks the list and the decision only.
+# nothing when / has FULL_MB free. WINEFEX-RESTORE: an install whose kept files an older setup removed is not "done" and
+# --files brings them back with apk fix (apk, df, uname, dl and wine are stubs, the root is a temp folder).
+# No network, no Wine.
 # usage (repository root): sh tests/dx9/trim-keep.sh      Ends with === SUMMARY ===.
 S=overlay/usr/local/bin/winefex-setup; T=winefex/trim.txt; fail=0
 ok() { if [ "$1" = 0 ]; then echo "OK   $2"; else echo "FAIL $2"; fail=$((fail + 1)); fi; }
@@ -24,6 +26,51 @@ for c in '1000::0' '3999::0' '4000::1' '15000::1' '15000:0:0' '2000:1:1'; do
   full=$(WINEFEX_FULL=$w free=$free FULL_MB=$FULL_MB sh -c "$dec; echo \$full")
   [ "$full" = "$want_full" ]; ok $? "free=$free MB WINEFEX_FULL='$w' -> full=$full (want $want_full)"
 done
+# ---- an older setup's install: .sha and the FEX DLLs there, the kept files removed
+R=$(mktemp -d); B=$R/stub; L=$R/apk.log; W=$R/usr/lib/wine; D=$R/usr/local/share/winefex
+mkdir -p $B $D $R/etc/apk $W/aarch64-windows $W/i386-windows
+echo 'https://example.invalid/alpine/v3.24/main' > $R/etc/apk/repositories
+cp $T $D/trim.txt
+sed -n 's/^SHA=//p' $S > $D/.sha
+for f in $W/aarch64-windows/xtajit.dll $W/aarch64-windows/libarm64ecfex.dll; do : > $f; done
+kept_files=$(grep -E "$KEEP" $T)
+for f in $kept_files; do mkdir -p $R${f%/*}; : > $R$f; done
+cat > $B/apk <<'STUB'
+#!/bin/sh
+echo "$*" >> $STUB_LOG
+case "$*" in
+  *--who-owns*) for a; do f=$a; done
+    case $f in */libgallium*) echo mesa ;; */libLLVM*) echo llvm23-libs ;; *) echo wine ;; esac ;;
+  fix*) for f in $(grep -E "$STUB_KEEP" $STUB_ROOT/usr/local/share/winefex/trim.txt); do : > $STUB_ROOT$f; done
+        : > $STUB_ROOT/usr/lib/wine/i386-windows/d3dx9_43.dll ;;
+esac
+STUB
+printf '#!/bin/sh\necho aarch64\n' > $B/uname
+printf '#!/bin/sh\necho h; echo "x 9 100 ${STUB_FREE} 1%% /"\n' > $B/df
+printf '#!/bin/sh\nexit 0\n' > $B/wine
+printf '#!/bin/sh\necho dl >> $STUB_LOG; exit 1\n' > $B/dl
+chmod +x $B/*
+run() { : > $L; out=$(PATH=$B:$PATH STUB_LOG=$L STUB_ROOT=$R STUB_KEEP="$KEEP" STUB_FREE=$1 WINEFEX_ROOT=$R sh $S --files 2>&1); r=$?; }
+gone() { for f in $kept_files; do rm -f "$R$f"; done; }
+fn=$(sed -n '/^fex_ok()/,/^files_ok()/p' $S)
+files() { PATH=$B:$PATH sh -c "R=$R; W=$W/aarch64-windows; W32=$W/i386-windows; S=$D; SHA=$(cat $D/.sha); $fn; $1"; }
+files files_ok; ok $? "complete install: files_ok is true"
+run 2000; [ $r = 0 ] && [ -z "$out" ] && [ ! -s $L ]; ok $? "complete install: --files says and runs nothing"
+rm "$W/aarch64-windows/d3d9.dll"; ! files files_ok && files fex_ok; ok $? "d3d9.dll removed: files_ok is false (.sha still there)"
+for free in 2000 5000; do
+  gone; run $free
+  [ $r = 0 ] && echo "$out" | grep -q 'restoring Direct3D/OpenGL files removed by an older winefex-setup'; ok $? "free=$free MB: restore path chosen (exit $r)"
+  E=https://example.invalid/alpine/edge
+  grep -qx "fix --no-progress --reinstall --upgrade -X $E/main -X $E/community llvm23-libs mesa wine" $L
+  ok $? "free=$free MB: apk fix from edge for llvm23-libs, mesa, wine"
+  ! grep -qE '^(add|dl)' $L; ok $? "free=$free MB: nothing else downloaded"
+  files files_ok; ok $? "free=$free MB: files_ok is true afterwards"
+  left=0; [ -f $W/i386-windows/d3dx9_43.dll ] && left=1
+  want_left=0; [ $free -ge $FULL_MB ] && want_left=1
+  [ $left = $want_left ]; ok $? "free=$free MB: d3dx9_43.dll left=$left (want $want_left)"
+  rm -f "$W/i386-windows/d3dx9_43.dll"
+done
+[ -n "$R" ] && rm -rf "${R:?}"
 echo "=== SUMMARY ==="
 [ $fail = 0 ] && echo "OK trim-keep: kept $kept, trimmed $removed of $total; full from $FULL_MB MB free" || echo "FAIL trim-keep: $fail check(s) failed"
 [ $fail = 0 ]

@@ -8,11 +8,15 @@
 # (d3dx, d3dcompiler, mshtml, ...: about 880 MB) when / is small (under 4000 MB free: a full Wine does not fit a 2 GB
 # disk). Direct3D 8/9, DirectDraw, DXGI, WineD3D and OpenGL (13 files, about 52 MB) always stay (item DX9). Then wineboot.
 # WINEFEX_FULL=1 keeps every file, WINEFEX_FULL=0 always trims.
+# An older winefex-setup removed the Direct3D/OpenGL files too: when any is missing, "apk fix" brings back the packages
+# that own them (then the same trim rule), and "wineboot -u" puts the DLLs back into ~/.wine.
 # A second run with everything in place writes nothing. Then: winefex-test, or wine PROGRAM.exe.
 PKG=winefex-2612.1.tar.gz
 SHA=38984921dcc4b377be50307469249efea307004b35de74690461fb9bbc90299e
-W=/usr/lib/wine/aarch64-windows
-S=/usr/local/share/winefex
+R=${WINEFEX_ROOT:-}                                               # tests only: another root folder
+W=$R/usr/lib/wine/aarch64-windows
+W32=$R/usr/lib/wine/i386-windows
+S=$R/usr/local/share/winefex
 KEY='HKLM\Software\Microsoft\Wow64\amd64'
 # never trimmed: DX9 through WineD3D on OpenGL, and Mesa's libgallium + the libLLVM it links (libEGL/libGL need both;
 # without them Direct3DCreate9 returns NULL: DX9 step 1, [container-Chromium] 01/01)
@@ -21,8 +25,26 @@ FULL_MB=4000                                                      # free MB on /
 say() { echo "winefex-setup: $*"; }
 die() { echo "winefex-setup: $*" >&2; exit 1; }
 sha() { set -- $(/bin/busybox sha256sum "$1" 2>/dev/null); echo "$1"; }
-files_ok() { [ "$(cat $S/.sha 2>/dev/null)" = "$SHA" ] && [ -f $W/xtajit.dll ] && [ -f $W/libarm64ecfex.dll ] && command -v wine > /dev/null; }
+fex_ok() { [ "$(cat $S/.sha 2>/dev/null)" = "$SHA" ] && [ -f $W/xtajit.dll ] && [ -f $W/libarm64ecfex.dll ] && command -v wine > /dev/null; }
+have() { [ -f "$1" ]; }                                           # a pattern that matches nothing stays as it is
+keep_ok() {                                                       # the Direct3D/OpenGL files an older setup removed
+  for d in $W $W32; do for f in d3d9 wined3d opengl32; do [ -f $d/$f.dll ] || return 1; done; done
+  have $R/usr/lib/libgallium-*.so && have $R/usr/lib/libLLVM.so.*
+}
+files_ok() { fex_ok && keep_ok; }
 reg_ok() { grep -qi 'libarm64ecfex.dll' "${WINEPREFIX:-$HOME/.wine}/system.reg" 2>/dev/null; }
+# wineboot copies each Wine DLL into the prefix: one made while d3d9.dll was missing has none
+prefix_ok() { P=${WINEPREFIX:-$HOME/.wine}; [ -f "$P/drive_c/windows/system32/d3d9.dll" ] && [ -f "$P/drive_c/windows/syswow64/d3d9.dll" ]; }
+# apk fix: reinstall the packages that own the missing kept files (apk's database still lists deleted files);
+# --upgrade takes the edge version when the installed one is gone from the mirror
+restore() {
+  say "restoring Direct3D/OpenGL files removed by an older winefex-setup"
+  pk=$(for f in $(grep -E "$KEEP" $S/trim.txt 2>/dev/null); do
+    [ -e $R$f ] || apk info -q --who-owns $R$f 2>/dev/null; done | sort -u)
+  apk fix --no-progress --reinstall --upgrade -X "$b/edge/main" -X "$b/edge/community" ${pk:-wine mesa} ||
+    die "apk fix failed (offline? see above)"
+  keep_ok || die "Direct3D/OpenGL files still missing after apk fix; try: apk del wine && winefex-setup"
+}
 
 case $1 in
   -h|--help)
@@ -38,15 +60,17 @@ esac
 # --files: the root part (run through sudo by the part below when you are not root)
 if [ "$1" = --files ]; then
   files_ok && exit 0
-  REPO=/etc/apk/repositories
+  REPO=$R/etc/apk/repositories
   m=$(grep -m1 -E '^[^#].*/main/?$' $REPO) || die "no main repository in $REPO"
   m=${m%/}; b=${m%/main}; b=${b%/*}   # .../alpine/v3.24/main -> .../alpine
   t0=$(date +%s); d0=$(df -m / | awk 'NR==2{print $3}'); free=$(df -m / | awk 'NR==2{print $4}')
   # peak during apk add: Wine unpacks 1427 MB + 215 MB of libraries before the trim below (measured, WebKit page)
   [ "$free" -ge 1700 ] || die "needs about 1700 MB free on / while installing (1.8 GB stays); here $free MB free (df -m /)"
   case ${WINEFEX_FULL:-} in 1) full=1 ;; 0) full=0 ;; *) full=0; [ "$free" -ge $FULL_MB ] && full=1 ;; esac
+  if fex_ok; then restore; else
   say "1/4 Wine for aarch64 from Alpine edge ($b/edge): apk add wine (about 425 MB to download)"
   apk add --no-progress -X "$b/edge/main" -X "$b/edge/community" wine || die "apk add wine failed (offline? see above)"
+  keep_ok || restore      # wine was already there (apk add did nothing)
   say "2/4 FEX 2612.1 DLLs and the test programs from InkShell's site (3 MB)"
   tmp=/tmp/winefex.$$; rm -f $tmp
   trap 'rm -f $tmp' EXIT
@@ -54,28 +78,33 @@ if [ "$1" = --files ]; then
   [ "$(sha $tmp)" = "$SHA" ] || die "winefex/$PKG: wrong sha256 (expected $SHA)"
   tar -xzf $tmp -C / || die "could not unpack winefex/$PKG (disk full?)"
   rm -f $tmp
+  fi
   if [ $full = 1 ]; then
     say "3/4 keeping every Wine file ($free MB free; d3dx9, d3dcompiler, mshtml, ...)"
   else
     say "3/4 removing $(grep -cvE "$KEEP" $S/trim.txt) Wine files that do not fit a small disk (d3dx, d3dcompiler, mshtml, ...; Direct3D 9, OpenGL and Mesa stay)"
-    grep -vE "$KEEP" $S/trim.txt | xargs rm -f
+    grep -vE "$KEEP" $S/trim.txt | sed "s|^|$R|" | xargs rm -f
   fi
   echo "$SHA" > $S/.sha
   say "files ready in $(( $(date +%s) - t0 )) s, disk +$(( $(df -m / | awk 'NR==2{print $3}') - d0 )) MB"
   exit 0
 fi
 
+wrote=
 if ! files_ok; then
+  wrote=1
   if [ "$(id -u)" = 0 ]; then "$0" --files || exit 1; else sudo "$0" --files || exit 1; fi
 fi
-if reg_ok; then
-  say "already set up (nothing written). Try: winefex-test"
+if reg_ok && prefix_ok; then
+  [ -n "$wrote" ] || quiet=' (nothing written)'
+  say "already set up$quiet. Try: winefex-test"
   exit 0
 fi
 export WINEDEBUG=${WINEDEBUG--all}
 t0=$(date +%s)
-say "4/4 wineboot: makes ${WINEPREFIX:-~/.wine} (a minute or more the first time)"
-wineboot -i > /dev/null 2>&1; wineserver -w
+u=-i; [ -f "${WINEPREFIX:-$HOME/.wine}/system.reg" ] && u=-u     # an existing prefix gets the DLLs it lacks
+say "4/4 wineboot $u: ${WINEPREFIX:-~/.wine} (a minute or more the first time)"
+wineboot $u > /dev/null 2>&1; wineserver -w
 wine reg add "$KEY" /ve /d libarm64ecfex.dll /f > /dev/null 2>&1; wineserver -w
 reg_ok || die "wineboot or the amd64 key failed; run it by hand to see why: wineboot -i"
 say "done in $(( $(date +%s) - t0 )) s ($(du -sm "${WINEPREFIX:-$HOME/.wine}" | cut -f1) MB in ${WINEPREFIX:-~/.wine}). Now: winefex-test"
