@@ -7,7 +7,11 @@
 //    (kwvk-naga.wasm) gives WGSL with no location of 16 or more;
 // 2. graphicsPipeline's vertex state: the attributes take the new locations, one no input reads is dropped;
 // 3. a pipeline within the limits is left as it was (no options, same attributes);
-// 4. a pipeline with 17 vertex inputs is refused with a clear error.
+// 4. a pipeline with 17 vertex inputs is refused with a clear error;
+// 5. 18 inputs declared at 0-17, 10 read (one only in a called function): the 8 unread leave the interface and their
+//    attributes are dropped, the 10 map to 0..9;
+// 6. DXVK's fixed-function shape: 18 inputs all read, 16 of them (14 vec4, 2 float) on the stride-0 dummy binding 16 at
+//    offset 0: they merge into one input per type, 4 locations in all.
 // needs glslangValidator and spirv-val (apt: glslang-tools spirv-tools).   run: node tests/kwvk-7a.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -20,9 +24,9 @@ const t = (n, c, info = '') => {
   c ? ok++ : fail++;
 };
 const core = fs.readFileSync('vendor/unkernel/_chunks/core.mjs', 'utf8');
-const src = core.slice(core.indexOf('function shaderLocations('), core.indexOf('function fragmentInputs('));
+const src = core.slice(core.indexOf('function idOperands('), core.indexOf('function fragmentInputs('));
 const L = new Function(
-  `${src}; return { shaderLocations, denseLocations, remapLocations, pipelineLocations, relinkLocations };`,
+  `${src}; return { shaderLocations, denseLocations, remapLocations, pipelineLocations, relinkLocations, trimInputs };`,
 )();
 const gsrc = core.slice(
   core.indexOf('function graphicsPipeline(c, msg) {'),
@@ -206,7 +210,109 @@ t(
   why,
 );
 
-// 5. wired into the renderer
+// 5. 18 declared, 10 read
+const trimmed = (code, o) => L.remapLocations(L.trimInputs(code, o.inDrop, o.inAlias), 1, o.locIn);
+const decl18 = (ty) => Array.from({ length: 18 }, (_, i) => `layout(location = ${i}) in ${ty(i)} a${i};`).join('\n');
+const vs5 = spv(
+  'e.vert',
+  `#version 450\n${decl18(() => 'vec4')}\nvec4 f() { return a9; }\n` +
+    `void main() { gl_Position = a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7 + a8 + f(); }`,
+);
+objs.set(5, { t: 'shader', code: vs5 });
+const sl5 = L.shaderLocations(vs5);
+t(
+  '18 inputs declared, 10 read',
+  sl5.vars.length === 18 && sl5.vars.filter((v) => v[4]).length === 10,
+  JSON.stringify(sl5.vars),
+);
+const vi5 = {
+  vertexBindingDescriptions: [
+    { binding: 0, stride: 16, inputRate: 0 },
+    { binding: 16, stride: 0, inputRate: 0 },
+  ],
+  vertexAttributeDescriptions: Array.from({ length: 18 }, (_, i) => ({
+    location: i,
+    binding: i ? 16 : 0,
+    format: 109,
+    offset: 0,
+  })),
+};
+let pl5,
+  why5 = '';
+try {
+  pl5 = L.pipelineLocations(c, { stages: [{ stage: 1, module: 5 }], vertexInputState: vi5 });
+} catch (e) {
+  why5 = e.message;
+}
+t(
+  '18 declared, 10 read: OK, inputs 0-9 keep 0-9, 8 dropped',
+  JSON.stringify(pl5?.vertex?.locIn) ===
+    JSON.stringify(Object.fromEntries(Array.from({ length: 10 }, (_, i) => [i, i]))) &&
+    pl5.vertex.inDrop.length === 8 &&
+    !Object.keys(pl5.vertex.inAlias).length,
+  why5 || JSON.stringify(pl5),
+);
+const v5 = pl5 && trimmed(vs5, pl5.vertex);
+t('the trimmed shader passes spirv-val', !!v5 && val(v5));
+const w5 = v5 ? wgsl(v5, 'vertex') : 'ERROR';
+t(
+  'its WGSL has inputs 0-9 only',
+  JSON.stringify(locs(w5).sort((x, y) => x - y)) === '[0,1,2,3,4,5,6,7,8,9]',
+  w5.startsWith('ERROR') ? w5 : JSON.stringify(locs(w5)),
+);
+const gp5 = graphicsPipeline(
+  { ...gc, stages: () => [{ kind: 'vertex', opts: pl5?.vertex || {}, mod: {} }] },
+  { layout: 1, vertexInputState: vi5, stages: [] },
+);
+const got5 = gp5.buffers.map((b) => b.desc.attributes.map((a) => a.shaderLocation).join(',')).join(' | ');
+t('attributes of the unread inputs are dropped', got5 === '0 | 1,2,3,4,5,6,7,8,9', got5);
+
+// 6. DXVK's fixed-function shape: all 18 read, 16 on the dummy binding
+const vs6 = spv(
+  'f.vert',
+  `#version 450\n${decl18((i) => (i === 14 || i === 15 ? 'float' : 'vec4'))}\nvoid main() { gl_Position = ` +
+    Array.from({ length: 18 }, (_, i) => (i === 14 || i === 15 ? `vec4(a${i})` : `a${i}`)).join(' + ') +
+    '; }',
+);
+objs.set(6, { t: 'shader', code: vs6 });
+const vi6 = {
+  vertexBindingDescriptions: vi5.vertexBindingDescriptions,
+  vertexAttributeDescriptions: Array.from({ length: 18 }, (_, i) =>
+    i === 12
+      ? { location: 12, binding: 0, format: 37, offset: 16 }
+      : { location: i, binding: i ? 16 : 0, format: 109, offset: 0 },
+  ),
+};
+let pl6,
+  why6 = '';
+try {
+  pl6 = L.pipelineLocations(c, { stages: [{ stage: 1, module: 6 }], vertexInputState: vi6 });
+} catch (e) {
+  why6 = e.message;
+}
+t(
+  'dummy-binding inputs merge: 4 locations (0, 1 = the vec4s, 12, 14 = the floats)',
+  JSON.stringify(pl6?.vertex?.locIn) === '{"0":0,"1":1,"12":2,"14":3}' && Object.keys(pl6.vertex.inAlias).length === 14,
+  why6 || JSON.stringify(pl6?.vertex),
+);
+const v6 = pl6 && trimmed(vs6, pl6.vertex);
+t('the merged shader passes spirv-val', !!v6 && val(v6));
+const w6 = v6 ? wgsl(v6, 'vertex') : 'ERROR';
+t(
+  'its WGSL has inputs 0-3 only',
+  JSON.stringify(locs(w6).sort((x, y) => x - y)) === '[0,1,2,3]',
+  w6.startsWith('ERROR') ? w6 : JSON.stringify(locs(w6)),
+);
+const gp6 = graphicsPipeline(
+  { ...gc, stages: () => [{ kind: 'vertex', opts: pl6?.vertex || {}, mod: {} }] },
+  { layout: 1, vertexInputState: vi6, stages: [] },
+);
+const got6 = gp6.buffers
+  .map((b) => b.desc.attributes.map((a) => `${a.shaderLocation}@${a.offset}`).join(','))
+  .join(' | ');
+t('one attribute per merged group is kept', got6 === '0@0,2@16 | 1@0,3@0', got6);
+
+// 7. wired into the renderer
 t(
   'stages() computes the maps per pipeline',
   core.includes('const locs = pipelineLocations(this, msg);') &&
@@ -214,7 +320,8 @@ t(
 );
 t(
   'translate() rewrites the SPIR-V before the translator',
-  core.includes('if (locIn) code = remapLocations(code, 1, locIn);') &&
+  core.includes('if (inDrop) code = trimInputs(code, inDrop, inAlias);') &&
+    core.includes('if (locIn) code = remapLocations(code, 1, locIn);') &&
     core.includes('res = this.r.shaders.translate(code, topts);'),
 );
 t(
