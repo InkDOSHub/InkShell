@@ -28,13 +28,13 @@ import {
   removeSwapOnLeaving,
   clearMovedIdb,
   dataInMemory,
-} from './uk-disk.js?v=21';
+} from './uk-disk.js?v=22';
 import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=11';
-import { mountFolder, fileJob } from './uk-files.js?v=14';
+import { mountFolder, fileJob } from './uk-files.js?v=15';
 import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=22';
-import { findDistro, bootKernel } from './uk-kernel.js?v=23';
+import { findDistro, bootKernel } from './uk-kernel.js?v=24';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=12';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=90';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=91';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
 import { dropOldSession } from './uk-session.js?v=11';
 
@@ -587,4 +587,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=4';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=21';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=22';

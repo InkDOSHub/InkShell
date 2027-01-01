@@ -3,7 +3,7 @@
 // mnt-store.js — where the overlay of a /mnt folder (mnt-overlay.js) keeps its 64 KB extents: IndexedDB, or RAM when
 // IndexedDB is missing or full.
 // MIT (InkShell). An extent that was stored must read back or the read must fail: never zeros or old bytes in its place.
-import { err } from './mnt-common.js?v=2';
+import { err } from './mnt-common.js?v=3';
 
 const LOCK = 'inkshell-mnt-'; // + session: a Web Lock held while its tab is open
 const STORE = 'ext';
@@ -53,7 +53,7 @@ export class ExtentStore {
       const rq = indexedDB.open('inkshell-mnt-overlay', 1);
       rq.onupgradeneeded = () => rq.result.createObjectStore(STORE);
       rq.onsuccess = () => {
-        if (this.first) removeOldSessions(rq.result).catch(() => {});
+        if (this.first) removeOldSessions(rq.result).catch(() => {}); // old sessions only: tried again next time
         this.first = false;
         res(rq.result);
       };
@@ -78,7 +78,7 @@ export class ExtentStore {
             t.oncomplete = res;
             t.onabort = () => rej(t.error || err('EIO'));
           });
-        if (end) end.catch(() => {});
+        if (end) end.catch(() => {}); // awaited below; this only avoids an unhandled rejection meanwhile
         const v = await request(fn(t.objectStore(STORE)));
         if (end) await end; // a full storage can fail only here, at the commit
         return v;
@@ -137,7 +137,7 @@ export class ExtentStore {
     }
     if (this.gone) return;
     this.mem.set(key, u8);
-    this.retry().catch(() => {}); // not awaited: the guest's write does not wait for the move
+    this.retry().catch(() => {}); // the change stays in RAM and the page warns (kind()); not awaited: the guest's write does not wait for the move
   }
   forget() {
     this.gone = true;
@@ -150,7 +150,7 @@ export class ExtentStore {
     if (await this.db()) {
       try {
         await this.run('readwrite', (s) => s.delete(IDBKeyRange.bound(from, from + '~')));
-      } catch (er) {}
+      } catch (er) {} // a deleted file's leftovers: never read again (ids are not reused), gone with the session after a day
     }
   }
 }

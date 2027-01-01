@@ -4,7 +4,7 @@ name: M4 host folder on unkernel
 on:
   push:
     branches: ['claude/**']
-    paths: ['mnt-*.js', 'tests/m4-fs.mjs', 'tests/mnt-race.mjs', 'tests/mnt-open.mjs', 'tests/mnt-store.mjs', 'tests/mnt-files.mjs', 'tests/mnt-fakes.mjs', 'tests/mnt-persist-note.mjs', 'app/mount-changes.js', '.github/workflows/m4-fs.yml']
+    paths: ['mnt-*.js', 'tests/m4-fs.mjs', 'tests/mnt-race.mjs', 'tests/mnt-open.mjs', 'tests/mnt-store.mjs', 'tests/mnt-files.mjs', 'tests/mnt-fakes.mjs', 'tests/mnt-persist-note.mjs', 'tests/mnt-close-fail.mjs', 'app/mount-changes.js', '.github/workflows/m4-fs.yml']
   workflow_dispatch:
 env:
   UK_VERSION: 0.3.0-261211-8c60aa6
@@ -45,4 +45,8 @@ jobs:
       - name: a warning while the overlay's changes are only in memory, cleared after recovery (SEC-PERSIST)
         if: always()
         run: node tests/mnt-persist-note.mjs | tee -a $GITHUB_STEP_SUMMARY; exit ${PIPESTATUS[0]}
+        shell: bash
+      - name: the folder's close() when the last write fails warns and keeps the changes (DATA-WRITE-ERRORS)
+        if: always()
+        run: node tests/mnt-close-fail.mjs | tee -a $GITHUB_STEP_SUMMARY; exit ${PIPESTATUS[0]}
         shell: bash
