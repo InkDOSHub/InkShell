@@ -14,6 +14,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | SAFARI-VK-FEATURES | none | owner runs the vulkaninfo feature list on the iPhone; rows 8-10 of the DX9 brief where Safari lacks them | owner |
 | MEMORY-4CORES | none | deferred by the owner 01/01 (WebKit garbage with 4 cores; 1 GB guest peaks ~1.4 GB, owner uses 700-768 MB) | owner: later |
 | ZINK-EGL | none | report only: edge Mesa 26.3.3 Zink fails `eglInitialize` on kwvk (`zink-why` row); path A not chosen | - |
+| SED-SPEED | none | [iPhone 01/01, 4 CPUs, 768 MB] xbench total 4090 ms; `sed-replace` 1650 ms (40% of the total) and `200-cmd-starts` 810 ms (20%); find why sed is slow (which sed runs, wasm or BusyBox; the pattern) and compare with native; after DX9 (owner: "Sim") | after DX9 |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after DX9 |
 
 Stage 4 done 01/01: owner's iPhone (4 CPUs, 1024 MB) `winefex-setup && winefex-test`: hello64 loop_ms=200, hello32 loop_ms=237, apk 424 MB in 46 s (#1087).
