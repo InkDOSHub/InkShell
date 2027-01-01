@@ -328,7 +328,7 @@ if (PHASE === 'x') {
   // with dl site: from the page's own server, sha256 checked), then winefex-test; a second setup must write nothing
   await step('winefex-setup', 'echo $PATH; ls -la /usr/local/bin/winefex* /etc/apk/cache 2>&1; df -m / | tail -1; s=$(date +%s); winefex-setup; echo rc=$? wall_s=$(( $(date +%s) - s )); df -m / | tail -1', 3600000);
   await step('winefex-test', 'winefex-test', 1800000);
-  await step('winefex-setup-again', 'winefex-setup; ls /tmp | grep -c winefex', 600000);
+  await step('winefex-setup-again', 'winefex-setup; r=$?; echo left=$(ls /tmp | grep -c winefex); [ $r = 0 ]', 600000);
 } else if (PHASE === 'b') {
   // X86-LSE2 A/B: the COMPARE kinds (sh loop, GNU gzip, python, 7z) as Alpine aarch64 programs, REPS times
   await step(

@@ -21,7 +21,7 @@ if [ -n "${EXE:-}" ]; then cp "$EXE/hello32.exe" "$EXE/hello64.exe" "$S/"; else
   i686-w64-mingw32-gcc -O1 -o "$S/hello32.exe" "$HERE/hello.c"
   x86_64-w64-mingw32-gcc -O1 -o "$S/hello64.exe" "$HERE/hello.c"
 fi
-cp "$HERE/trim.txt" "$HERE/LICENSE.FEX" "$S/"
+cp "$HERE/trim.txt" "$HERE/LICENSE.FEX" "$HERE/LICENSE.bundled" "$S/"
 echo "fex-emu-wine 2612.1-1~n" > "$S/VERSION"
 # files only (no directory entries: extracting at / must not change /usr's modes), owner root
 (cd "$R" && find . -type f | sed 's|^\./||' | sort > "$T/list" &&
