@@ -1,12 +1,12 @@
 /* The WebAssembly programs of the guest: installs the catalog in Linux, answers the programs' calls (inkwasi.js), finds
    their modules on this site, and runs the Store. */
-import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=10';
+import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=11';
 
 const OVERLAY = new URL('overlay.tar?v=222', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
 
 /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
-const loadBridge = () => import('./inkwasi.js?v=123');
+const loadBridge = () => import('./inkwasi.js?v=124');
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {

@@ -3,18 +3,60 @@
 // Next: jit/region.mjs calls ssexOp for each such instruction; cpu/ssex.mjs is the interpreter with the same results.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { K_EXPL } from '../cpu/consts.mjs?v=3';
-import { SSEX_SIMD } from './ops.mjs?v=4';
+import { SSEX_SIMD } from './ops.mjs?v=5';
 import { OP } from './wasm.mjs?v=1';
 
-const LF = { fk: 17, fr: 20 }; // jit/region.mjs: lazy flag kind and result locals
+const LF = { fk: 17, fa: 18, fb: 19, fr: 20 }; // jit/region.mjs: lazy flag kind and result locals
 const RL = (r) => 1 + r; // register r's local
+// X86-V2-FLAGS: lazy flag kind of pcmpXstrX, used inside a JIT region only (cpu/consts.mjs K_* end at 12): width 1 =
+// bytes (16 elements), 2 = words (8); fa = IntRes2 bits, fb, fr = valid elements of a, b as bit masks
+export const K_PCMP = 13;
+const pcmpAll = (w) => (w === 1 ? 0xffff : 0xff);
+
+// X86-V2-FLAGS: condition cc (base = cc >> 1, neg = cc & 1) from the K_PCMP lazy state of width w, as i32, for
+// jit/region.mjs condExpr: CF = fa != 0, ZF = fr != all, SF = fb != all, OF = fa bit 0, PF = 0
+export function pcmpCond({ c, g, i32, i64 }, base, neg, w) {
+  const all = pcmpAll(w);
+  const ne = (l) => {
+    g(l);
+    i64(all);
+    c.push(OP.i64ne);
+  };
+  const of = () => {
+    g(LF.fa);
+    c.push(OP.wrap);
+    i32(1);
+    c.push(OP.i32and);
+  };
+  if (base === 0) of();
+  else if (base === 1) {
+    g(LF.fa);
+    c.push(OP.i64eqz, OP.i32eqz);
+  } else if (base === 2) ne(LF.fr);
+  else if (base === 3) {
+    g(LF.fa);
+    c.push(OP.i64eqz, OP.i32eqz);
+    ne(LF.fr);
+    c.push(OP.i32or);
+  } else if (base === 4) ne(LF.fb);
+  else if (base === 5) i32(0);
+  else {
+    ne(LF.fb);
+    of();
+    c.push(OP.i32xor);
+    if (base === 7) {
+      ne(LF.fr);
+      c.push(OP.i32or);
+    }
+  }
+  if (neg) c.push(OP.i32eqz);
+}
 
 // e: the emit helpers of one compileRegion (code array, locals, SIMD loads and stores, register write)
 export function ssexEmitter(e) {
   const { c, g, s, i32, i64, simd, vzero, vload, vstore, tv, t32, t64, write } = e;
-  // X86-V2-JIT: the ssex ops jit/ops.mjs lets through (SSEX_JIT); true when the flags were set (pcmpXstrX with flags read
-  // later): the caller then knows they are explicit bits in fr
+  // X86-V2-JIT: the ssex ops jit/ops.mjs lets through (SSEX_JIT). Returns null for ops that leave the flags alone, else
+  // pcmpXstrX: { kind: K_PCMP, w } when it set the lazy flags (read later), false when no one reads them
   const ssexOp = (I, flags) => {
     if (I.sop === 'pshufb') {
       // byte i = d[s[i] & 15], or 0 when s[i] bit 7 is set: swizzle gives 0 for indexes >= 16
@@ -44,7 +86,7 @@ export function ssexEmitter(e) {
       simd(SSEX_SIMD[I.sop]);
       vstore(I.d);
     } else return pcmpstr(I, flags);
-    return false;
+    return null;
   };
   // X86-V2-JIT: pcmpestri/pcmpestrm/pcmpistri/pcmpistrm, specialized on imm8 at compile time; the same result as
   // cpu/ssex.mjs pcmpstr. a = first operand (xmm), b = xmm/m128. The 16x16 (or 8x8) compare matrix is built one
@@ -239,38 +281,27 @@ export function ssexEmitter(e) {
   };
   // flags, then ecx (i forms) or xmm0 (m forms)
   const pcmpOut = (I, flags, p) => {
-    const { imm, word, n, all, r, va, vb, x } = p;
+    const { imm, word, n, r, va, vb, x } = p;
     const v128c = (bytes) => {
       simd(0x0c);
       c.push(...bytes);
     };
     if (flags) {
-      // CF = r != 0, ZF = b short, SF = a short, OF = r bit 0; AF PF 0
-      const f = t32();
-      g(r);
-      i32(0);
-      c.push(OP.i32ne);
-      g(vb);
-      i32(all);
-      c.push(OP.i32ne);
-      i32(6);
-      c.push(OP.i32shl, OP.i32or);
-      g(va);
-      i32(all);
-      c.push(OP.i32ne);
-      i32(7);
-      c.push(OP.i32shl, OP.i32or);
-      g(r);
-      i32(1);
-      c.push(OP.i32and);
-      i32(11);
-      c.push(OP.i32shl, OP.i32or);
-      s(f);
-      i32(K_EXPL * 16 + 8);
+      // X86-V2-FLAGS: lazy, as the other flag writers: kind K_PCMP, fa = r, fb = va, fr = vb; flags() works out CF = r != 0,
+      // ZF = b short, SF = a short, OF = r bit 0 (AF PF 0) only when something reads them, and a jcc/setcc/cmov in the
+      // same block reads the one or two it needs (jit/region.mjs condExpr). K_PCMP never leaves a region: its exit
+      // turns it into K_EXPL bits.
+      i32(K_PCMP * 16 + (word ? 2 : 1));
       s(LF.fk);
-      g(f);
-      c.push(OP.extu);
-      s(LF.fr);
+      for (const [l, v] of [
+        [LF.fa, r],
+        [LF.fb, va],
+        [LF.fr, vb],
+      ]) {
+        g(v);
+        c.push(OP.extu);
+        s(l);
+      }
     }
     if (I.sop.endsWith('i')) {
       // ecx (zero-extended into rcx) = index of the lowest (or, imm bit 6, highest) set bit, n when none
@@ -313,7 +344,7 @@ export function ssexEmitter(e) {
       }
       vstore({ k: 'x', r: 0 });
     }
-    return flags;
+    return flags && { kind: K_PCMP, w: word ? 2 : 1 };
   };
   return ssexOp;
 }
