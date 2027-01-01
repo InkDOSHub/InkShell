@@ -152,6 +152,19 @@ Step 2 = rows 1-6 (all S-M, no WebGPU gap), then row 7 for D3D9 only, then DXVK 
 `tests/dx9/d3d9clear.c` in the page. **Pass:** `d3d9 OK bits=64 clear=ff8000 tri=0000ff` through DXVK on kwvk
 [CI-Chromium], then [iPhone]. D3D11 (rows 11-12, then 13-17 for DXVK 2.x) follows as its own items.
 
+## DXVK on kwvk: the triangle (KWVK-7C, 01/01)
+
+#1102 binds a zeroed vertex buffer for DXVK's dummy binding. Same sample, 64-bit, 60 frames (smaller is faster):
+
+| path | ms per frame |
+|---|---|
+| WineD3D on llvmpipe (CPU) [iPhone, 4 CPUs, 768 MiB] | 22.9 |
+| WineD3D on llvmpipe (CPU) [iPhone, 4 CPUs, 1024 MiB] | 44.95 |
+| DXVK 1.10.3 on kwvk (Safari WebGPU) [iPhone, 4 CPUs, 1024 MiB] | **2.32**, `tri=0000ff` |
+| DXVK 1.10.3 on kwvk [container-Chromium, SwiftShader] | 12.46 |
+
+After a fresh Linux, DXVK first stopped at `Failed to load libvulkan.so.1`: winefex-setup did not install vulkan-loader (earlier runs had it from vulkaninfo). winefex-setup now installs it and adds it to an existing install. 32-bit DXVK still stops at CreateDevice (KWVK-7B).
+
 ## DXVK on kwvk: first run
 
 Item DXVK-D3D9-TRY. **Question:** what stops DXVK 1.10.3's d3d9.dll from running `tests/dx9/d3d9clear.c` on kwvk in the
