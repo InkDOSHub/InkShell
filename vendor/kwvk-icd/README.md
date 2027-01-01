@@ -2,7 +2,7 @@
 
 `libvulkan_kw.so` is the Vulkan driver (ICD) that guest programs load. It sends their Vulkan calls to the page's WebGPU renderer.
 
-- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch`, `vk-win.patch`, `vk-lost.patch`, `vk-callcost.patch` `vk-nulldesc.patch` (VK-FIXES: `VK_EXT_robustness2` with `nullDescriptor` only) and `vk-devtype.patch` (GL-ZINK-PRESENT: `KWVK_DEVICE_TYPE=cpu` reports a CPU-type device, opt-in, for Zink's window path).
+- **Source:** the unkernel engine's [`vk/icd`](https://github.com/pithings/unkernel/tree/8c60aa603a3e57e385b2abc7217702faf9a6cf81/vk/icd), at the engine version InkShell vendors (8c60aa6, which is the same `vk/icd` as upstream 580e63d), plus `vk-scan.patch`, `vk-dedicated.patch`, `vk-scan2.patch`, `vk-json.patch`, `vk-bin.patch`, `vk-hot.patch`, `vk-hot2.patch`, `vk-hot3.patch`, `vk-submit-stats.patch`, `vk-win.patch`, `vk-lost.patch`, `vk-callcost.patch` `vk-nulldesc.patch` (VK-FIXES: `VK_EXT_robustness2` with `nullDescriptor` only) `vk-devtype.patch` (GL-ZINK-PRESENT: `KWVK_DEVICE_TYPE=cpu` reports a CPU-type device, opt-in, for Zink's window path) and `vk-d3d9a.patch` (KWVK-D3D9-A: reports robustBufferAccess, occlusionQueryPrecise and multiViewport, below).
 - **License:** GPL-2.0-or-later (`LICENSE`). This is part of the GPL engine, kept in its own folder apart from InkShell's MIT code.
 - **Owner's decision (21/12):** "Faça essa parte sem precisar dos autores".
 
@@ -195,3 +195,13 @@ sh vendor/kwvk-icd/build.sh
 `unkernel.js` installs it with `?vk=1`. It writes `/usr/lib/kw/libvulkan_kw.so` in the root's upper layer only when the file differs.
 
 **When the engine is updated:** take the new `vk/icd`, apply the patch, rebuild, and bump `?v=` in `unkernel.js`.
+
+## What vk-d3d9a.patch changes (item KWVK-D3D9-A, path D rows 1-3 of docs/briefs/DX9.md)
+
+DXVK 1.10.3's d3d9 asks for these three features. The guest ICD now reports them:
+
+| feature | Vulkan asks | kwvk now |
+|---|---|---|
+| robustBufferAccess | a shader read out of range gives a value from inside the buffer binding or 0; a write out of range is dropped or lands inside it; no crash | reported: WebGPU bounds-checks every shader buffer access the same way. Not the same: a vertex fetch past a vertex buffer is a WebGPU validation error (that draw is dropped), where Vulkan draws with values in range or 0 |
+| occlusionQueryPrecise | with `VK_QUERY_CONTROL_PRECISE_BIT`, the query gives the number of samples that passed | reported: the renderer patch (`tools/patch-unkernel-vk.mjs`, tag .b10) gives WebGPU's occlusion count to `vkGetQueryPoolResults` (before: 0/1; `vkCmdCopyQueryPoolResults` already gave the count). Dawn gives a sample count on Vulkan, Metal and D3D12; Safari/Metal still to confirm on a device (count or 0/1; 0/1 still works for "> 0" tests) |
+| multiViewport | up to `maxViewports` (at least 16) viewports and scissors per pipeline | reported, `maxViewports` 1 -> 16: the page honours viewport and scissor 0 only (D3D9 uses one). A pipeline or command with more, or from index > 0, is logged once: `... only the first is used (logged once)` |

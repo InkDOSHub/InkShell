@@ -5,6 +5,7 @@
 # The sysroot is Alpine v3.24's musl, musl-dev, linux-headers and vulkan-headers packages (sha256 checked).
 # VK-FIXES: + vk-nulldesc.patch (VK_EXT_robustness2, nullDescriptor only).
 # GL-ZINK-PRESENT: + vk-devtype.patch (KWVK_DEVICE_TYPE=cpu reports a CPU device, opt-in).
+# KWVK-D3D9-A: + vk-d3d9a.patch (robustBufferAccess, occlusionQueryPrecise, multiViewport with viewport 0 honoured).
 set -e
 cd "$(dirname "$0")"
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
