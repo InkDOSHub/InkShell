@@ -20,13 +20,16 @@ node tools/patch-unkernel-opfs.mjs "$P/dist/web.mjs"
 node tools/patch-unkernel-vk.mjs "$P/dist/_chunks/core.mjs"
 # item APK-SLOW: a list of Wisp relays is an order, not a race (both copies of the SDK's connect)
 node tools/patch-unkernel-relay.mjs "$P/dist/web.mjs" "$P/dist/_chunks/core.mjs"
+# item X86-WINE-GARBAGE: opt-ins that drop a copy of each vsock byte in the page (a reused packet array, ownedWrites)
+node tools/patch-unkernel-vsock.mjs "$P/dist/_chunks/core.mjs"
 FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/vk-shader.mjs kwvk-naga.wasm" # kwvk-naga.wasm: item VK-ON, the guest Vulkan shader translator (loaded on the first Vulkan program, ?vk=1)
 # item UK-UPDATE: the SDK files import each other with ?v=<version date-hash> (sw.js keeps unversioned files until UPDATE)
 # the tag has a suffix for each change of our patches (.b1: ICD-BIN, .b2: CTS-CRASH depth/stencil copies, .b3: CTS-CRASH
 # groups B-F, .b4: APK-SLOW relay order, .b5: VK-LOST-HANG, .b6: VK-FIXES null descriptors, one-element arrays,
-# .b7: GL-ZINK-PRESENT default Index 0 dropped, .b8: GL-ZINK-WEBKIT stride-16 uniform arrays), so pages
+# .b7: GL-ZINK-PRESENT default Index 0 dropped, .b8: GL-ZINK-WEBKIT stride-16 uniform arrays, .b9: X86-WINE-GARBAGE vsock
+# copies), so pages
 # load the patched chunks, not a kept copy
-TAG=${V#*-}.b8
+TAG=${V#*-}.b9
 grep -q "?v=$TAG'" uk-graphics.js || { echo "uk-graphics.js: the ?vk=1 prefetch must name ?v=$TAG (offline windows, item WL-OFFLINE)" >&2; exit 1; }
 node tools/patch-unkernel-version.mjs "$TAG" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
 if [ "$1" = --check ]; then

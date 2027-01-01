@@ -7,7 +7,7 @@
 // over the same SharedArrayBuffer channel as inkwasi-worker.js (x86jit/remote.mjs), so its files and terminal are
 // the guest Linux's. Messages: 'up', 'call' (a call waits), { type: 'done', code }. X86-M5: fork posts { type: 'fork', s, pid }
 // (the used memory and CPU state, x86jit forkSnapshot); the page starts the child in another of these Workers ({ fork: s }).
-import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=46';
+import { makeMachine, loadElf, elfInterp, run, restoreFork, resetCaches, wineLayout } from './x86jit/core.mjs?v=47';
 import { remoteBackend } from './x86jit/remote.mjs?v=39';
 
 const node =
@@ -229,7 +229,7 @@ onMsg(async (m) => {
   // X86-WARMUP: X86_HOT=n in the program's environment sets x86jit's compile threshold (core.mjs HOT, WARMUP); its forks keep it
   let hot = m.fork?.hot;
   // X86-BRIDGE-SHM: os/shm.mjs only once the page has a pool (a Wine-mode program ran): other programs never load it
-  if (m.shm && !shm) shm = await import('./x86jit/os/shm.mjs?v=3');
+  if (m.shm && !shm) shm = await import('./x86jit/os/shm.mjs?v=4');
   const { sys, done, sigF } = channel(m);
   const say = (s) => {
     const b = new TextEncoder().encode(s + '\n');
