@@ -11,5 +11,5 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | JIT1-TAG | branch `claude/jit1-reference` | tag `jit1-reference` at e2813f77 before deleting any branch | - |
 | CORES-DEFAULT check | merged #1083 | one long iPhone session at the new default (`bench --par 4`, then normal use) | owner |
 | WEBKIT-AB | none yet | CI workflow with paired main/head WebKit runs; measure main-vs-main noise before using it for merges | - |
-| DX9 | none yet | measure Zink's GL version on kwvk, compare DXVK 1.10.x / DXVK-macOS needs, pick the path for the first D3D sample | after WINE-HELLO |
+| DX9 | `claude/dx9-measure-1798770000` (`docs/briefs/DX9.md`) | path A (WineD3D -> GL 2.1 Zink -> kwvk) chosen on code + native numbers; page runs `tests/dx9/d9-page.mjs` WebKit then Chromium: `d3d9 OK` on Zink | page runs pending |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |

@@ -5,13 +5,17 @@
 #   libarm64ecfex.dll = FEX libarm64ecfex.dll  runs 64-bit x86 programs (ARM64EC; key HKLM\Software\Microsoft\Wow64\amd64)
 # The FEX DLLs (MIT, fex-emu-wine 2612.1 of FEX's Ubuntu PPA) come from InkShell's own site (dl site:, the browser's
 # network, sha256 checked) with hello64.exe / hello32.exe (winefex-test) and a list of Wine files this setup removes
-# (Direct3D, OpenGL, mshtml, ...: about 880 MB; a full Wine does not fit the 2 GB disk). Then wineboot.
+# (d3dx, d3dcompiler, mshtml, ...: about 880 MB) when / is small (under 4000 MB free: a full Wine does not fit a 2 GB
+# disk). Direct3D 8/9, DirectDraw, DXGI, WineD3D and OpenGL (13 files, about 52 MB) always stay (item DX9). Then wineboot.
+# WINEFEX_FULL=1 keeps every file, WINEFEX_FULL=0 always trims.
 # A second run with everything in place writes nothing. Then: winefex-test, or wine PROGRAM.exe.
 PKG=winefex-2612.1.tar.gz
 SHA=38984921dcc4b377be50307469249efea307004b35de74690461fb9bbc90299e
 W=/usr/lib/wine/aarch64-windows
 S=/usr/local/share/winefex
 KEY='HKLM\Software\Microsoft\Wow64\amd64'
+KEEP='/(d3d8|d3d8thk|d3d9|ddraw|dxgi|wined3d|opengl32)\.dll$'   # never trimmed (DX9 through WineD3D on OpenGL)
+FULL_MB=4000                                                      # free MB on / from which nothing is trimmed
 say() { echo "winefex-setup: $*"; }
 die() { echo "winefex-setup: $*" >&2; exit 1; }
 sha() { set -- $(/bin/busybox sha256sum "$1" 2>/dev/null); echo "$1"; }
@@ -22,7 +26,8 @@ case $1 in
   -h|--help)
     echo "usage: winefex-setup    install Wine (aarch64) + FEX, then: winefex-test, or wine PROGRAM.exe"
     echo "  downloads about 425 MB (Wine from Alpine) + 3 MB (FEX, InkShell's site); needs 1.7 GB free on / while"
-    echo "  installing, about 1.5 GB stays (Wine 775 MB + ~/.wine 705 MB); about 2 minutes on a fast network"
+    echo "  installing, about 1.5 GB stays (Wine 775 MB + ~/.wine 705 MB; with 4000 MB free nothing is trimmed: +0.9 GB);"
+    echo "  about 2 minutes on a fast network"
     echo "  (test page in WebKit: 111 s, 7.6 MB/s), longer on a phone network"
     exit 0 ;;
 esac
@@ -37,6 +42,7 @@ if [ "$1" = --files ]; then
   t0=$(date +%s); d0=$(df -m / | awk 'NR==2{print $3}'); free=$(df -m / | awk 'NR==2{print $4}')
   # peak during apk add: Wine unpacks 1427 MB + 215 MB of libraries before the trim below (measured, WebKit page)
   [ "$free" -ge 1700 ] || die "needs about 1700 MB free on / while installing (1.5 GB stays); here $free MB free (df -m /)"
+  case ${WINEFEX_FULL:-} in 1) full=1 ;; 0) full=0 ;; *) full=0; [ "$free" -ge $FULL_MB ] && full=1 ;; esac
   say "1/4 Wine for aarch64 from Alpine edge ($b/edge): apk add wine (about 425 MB to download)"
   apk add --no-progress -X "$b/edge/main" -X "$b/edge/community" wine || die "apk add wine failed (offline? see above)"
   say "2/4 FEX 2612.1 DLLs and the test programs from InkShell's site (3 MB)"
@@ -46,8 +52,12 @@ if [ "$1" = --files ]; then
   [ "$(sha $tmp)" = "$SHA" ] || die "winefex/$PKG: wrong sha256 (expected $SHA)"
   tar -xzf $tmp -C / || die "could not unpack winefex/$PKG (disk full?)"
   rm -f $tmp
-  say "3/4 removing $(wc -l < $S/trim.txt) Wine files that do not fit the 2 GB disk (Direct3D, OpenGL, mshtml, ...)"
-  xargs rm -f < $S/trim.txt
+  if [ $full = 1 ]; then
+    say "3/4 keeping every Wine file ($free MB free; d3dx9, d3dcompiler, mshtml, ...)"
+  else
+    say "3/4 removing $(grep -cvE "$KEEP" $S/trim.txt) Wine files that do not fit a small disk (d3dx, d3dcompiler, mshtml, ...; Direct3D 9 and OpenGL stay)"
+    grep -vE "$KEEP" $S/trim.txt | xargs rm -f
+  fi
   echo "$SHA" > $S/.sha
   say "files ready in $(( $(date +%s) - t0 )) s, disk +$(( $(df -m / | awk 'NR==2{print $3}') - d0 )) MB"
   exit 0

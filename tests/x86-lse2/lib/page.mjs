@@ -10,7 +10,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import crypto from 'node:crypto';
-import { REAL_HEADERS } from '../real-headers.mjs';
+import { REAL_HEADERS } from '../../real-headers.mjs';
 
 const TYPES = {
   '.html': 'text/html',
