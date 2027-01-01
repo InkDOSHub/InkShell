@@ -97,6 +97,11 @@
 <input type="checkbox" id="net-hub" hidden>
 <input type="checkbox" id="net-pub" hidden>
   </fieldset>
+  <fieldset><legend>Graphics</legend>
+    <label class="chk"><input type="checkbox" id="wl-on"><span><strong>Windows</strong> <span class="nota">a screen for
+      graphical programs: Wine, games, Wayland apps</span></span></label>
+    <div class="nota" id="wl-n"></div>
+  </fieldset>
   <fieldset><legend>Your Linux</legend>
     <div class="nota" id="data-text"></div>
     <div class="nota">To start over, see <em>Erase and start from zero</em> in the danger zone below.</div>
@@ -353,7 +358,7 @@
       <code>man NAME</code> shows the full manual of a command (the first time it installs the manual with apk, so it
       needs the network).</p>
     <p><strong>Monitor</strong> shows guest RAM, CPU and the page memory. <strong>Settings</strong> chooses the
-      distro, cores, memory, disk and network.</p>
+      distro, cores, memory, disk, network and graphics.</p>
     <p><strong>Swap</strong>: programs that need more memory than the guest RAM use swap: memory kept on the disk,
       much slower than RAM but the page is not closed. On iPad, iPhone and Safari it is a swap disk in this browser's
       private storage (8 GB by default, never more than this browser's storage quota allows: Settings &gt; Memory
@@ -422,7 +427,7 @@
 <script src="app/terminal.js?v=2"></script>
 <script src="app/memory-plan.js?v=3"></script>
 <script src="app/start-safety.js?v=4"></script>
-<script src="app/settings.js?v=6"></script>
+<script src="app/settings.js?v=7"></script>
 <script src="app/self-test.js?v=3"></script>
 <script src="app/update.js?v=6"></script>
 <script src="app/erase.js?v=2"></script>
@@ -435,7 +440,7 @@
 <script src="app/store.js?v=2"></script>
 <script src="app/mounts.js?v=3"></script>
 <script src="app/mount-changes.js?v=3"></script>
-<script src="app.js?v=624"></script>
+<script src="app.js?v=625"></script>
 <script src="monitor.js?v=17"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
 # FEX's default settings (TSO on), after winefex-setup. Each prints "hello-exe bits=N sum=2842895744 loop_ms=T"
 # (T = time of a 100-million-step x86 loop inside the program; smaller is faster) and this adds the whole run's time.
 # winefex-test d3d9 (item DX9-PHONE): the Direct3D 9 sample (tests/dx9/d3d9clear.c: clear, one triangle, read back,
-# 60 frames) through Wine's WineD3D -> OpenGL -> Mesa llvmpipe (CPU), in a Wayland window (page opened with &wl=1),
+# 60 frames) through Wine's WineD3D -> OpenGL -> Mesa llvmpipe (CPU), in a Wayland window (Settings > Graphics > Windows, or &wl=1),
 # 64-bit and 32-bit. It fetches winefex/d3d9clear.tar.gz from InkShell's site (dl site:, 48 KB, sha256 checked) and
 # Mesa's drivers (apk: mesa-dri-gallium, from the same Alpine edge as Wine) when missing, and sets Wine's display
 # driver to Wayland (HKCU\Software\Wine\Drivers Graphics=wayland); a second run writes nothing.
@@ -14,7 +14,7 @@ D9PKG=d3d9clear.tar.gz
 D9SHA=fa80845c7bb362fdc4e0f52eddc802529c8e2860b682bd32a3ba1e4d5abddffd
 case $1 in
   -h|--help) echo "usage: winefex-test        hello64.exe + hello32.exe (after winefex-setup)"
-    echo "       winefex-test d3d9   the Direct3D 9 sample on llvmpipe, 64-bit + 32-bit (page with &wl=1)"; exit 0 ;;
+    echo "       winefex-test d3d9   the Direct3D 9 sample on llvmpipe, 64-bit + 32-bit (needs Settings > Graphics > Windows)"; exit 0 ;;
   ''|d3d9) ;;
   *) echo "winefex-test: unknown mode '$1' (try: winefex-test --help)" >&2; exit 2 ;;
 esac
@@ -43,9 +43,9 @@ fail() { echo "winefex-test d3d9: FAIL: $*"; exit 1; }
 for a in aarch64 i386; do
   [ -f /usr/lib/wine/$a-windows/d3d9.dll ] || fail "Direct3D files missing (older setup): run winefex-setup"
 done
-# a window needs the page's Wayland display: the kernel gets kw.wayland=1 only when the page has ?wl=1 (remembered after)
+# a window needs the page's Wayland display: the kernel gets kw.wayland=1 only with Settings > Graphics > Windows (or ?wl=1)
 grep -q 'kw.wayland=1' /proc/cmdline && command -v wland > /dev/null ||
-  fail "no window display: open InkShell once with &wl=1 at the end of its address (example: https://inkterminal.github.io/InkShell/?wl=1), then run winefex-test d3d9 again"
+  fail "no window display: turn on Settings > Graphics > Windows, tap Restart with these settings, then run winefex-test d3d9 again"
 asroot() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
 if [ "$(cat $S/.d3d9sha 2>/dev/null)" != "$D9SHA" ] || [ ! -f $S/d3d9clear64.exe ] || [ ! -f $S/d3d9clear32.exe ]; then
   echo "winefex-test d3d9: fetching the sample from InkShell's site (winefex/$D9PKG, 48 KB)"

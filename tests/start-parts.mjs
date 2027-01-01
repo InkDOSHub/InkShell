@@ -162,6 +162,43 @@ async function gfx(ctx) {
   check(!r.vk && !r.wayland && !r.line, `gfx: the next visit has none (${show(r)})`);
   r = await visit('&vk=1');
   check(r.vk && !r.wayland && r.saved === '{"wl":false,"vk":true}', `gfx: ?vk=1 turns it on again (${show(r)})`);
+
+  // SET-WINDOWS: Settings > Graphics > Windows does the same with a plain address (the Home Screen app has no ?vk=1&wl=1)
+  const box = () => p.evaluate(() => ({ on: $('wl-on').checked, off: $('wl-on').disabled }));
+  const tick = async () => {
+    await p.evaluate(() => $('settings').click());
+    await p.click('#wl-on');
+    await p.evaluate(() => (window.__oldVm = window.__uk.vm));
+    await p.click('#apply');
+    await p.waitForFunction(() => window.__uk?.vm && window.__uk.vm !== window.__oldVm, null, {
+      timeout: BOOT_MS,
+      polling: 300,
+    });
+    await booted(p);
+    const dev = await guest(p, 'grep -o kw.wayland=1 /proc/cmdline');
+    return {
+      wayland: dev !== '',
+      vk: await p.evaluate(() => window.__uk.vk),
+      search: await p.evaluate(() => location.search),
+    };
+  };
+  await p.evaluate(() => localStorage.removeItem('inkshell-gfx'));
+  r = await visit('');
+  check(r.vk && !r.wayland, `set-windows: nothing chosen, no windows (${show(r)})`);
+  r = await tick();
+  check(
+    r.vk && r.wayland && !/wl=/.test(r.search),
+    `set-windows: ticked + Restart, windows on, same address (${show(r)})`,
+  );
+  r = await visit('');
+  check(r.wayland && r.line === 'Vulkan + windows', `set-windows: kept at the next visit (${show(r)})`);
+  r = await tick();
+  check(r.vk && !r.wayland, `set-windows: unticked + Restart, windows off (${show(r)})`);
+  await visit('&vk=1&wl=1');
+  await p.evaluate(() => $('settings').click());
+  r = await box();
+  check(r.on && r.off, `set-windows: with ?vk=1&wl=1 the address decides, the box is on and locked (${show(r)})`);
+  await p.click('#fechar');
 }
 
 // a stand-in for WebGPU that keeps the shader it was given and fails to build a pipeline, as WebKit's Metal compiler does

@@ -2,7 +2,7 @@
    running machine, or throws with the reason. */
 import { ConsoleRouter, createAudioOut, createKernel } from './vendor/unkernel/web.mjs?v=22';
 import { dataInMemory, dataLostNotice, moveCutNotice } from './uk-disk.js?v=26';
-import { vkAsked } from './uk-graphics.js?v=26';
+import { vkAsked } from './uk-graphics.js?v=27';
 import {
   KERNEL,
   DISTRO_SHA,
