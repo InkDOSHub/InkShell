@@ -9,7 +9,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | CORES-DEFAULT check | merged #1083 | one long iPhone session at the new default (`bench --par 4`, then normal use) | owner |
 | WEBKIT-AB | none yet | CI workflow with paired main/head WebKit runs; measure main-vs-main noise before using it for merges | - |
 | DX9 | `claude/dx9-measure-1798770000` (`docs/briefs/DX9.md`) | owner 01/01: path D (kwvk features for DXVK D3D9, then D3D11); step 2 = kwvk rows 1-7 of the brief's section 5 | page: Direct3DCreate9 NULL was the trim removing libgallium/libLLVM (fixed); llvmpipe `d3d9 OK` not yet seen |
-| KWVK-GUEST-FIND | branch `kwvk-guest-find` (PR) | merge; then why Zink (edge Mesa 26.3.3) still fails `eglInitialize` on kwvk (a report row, `zink-why`) | - |
+| KWVK-GUEST-FIND | #1092 (`kwvk-guest-find`) | merge; then why Zink (edge Mesa 26.3.3) still fails `eglInitialize` on kwvk (a report row, `zink-why`) | - |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
 
 Stage 4 done 01/01: owner's iPhone (4 CPUs, 1024 MB) `winefex-setup && winefex-test`: hello64 loop_ms=200, hello32 loop_ms=237, apk 424 MB in 46 s (#1087).
