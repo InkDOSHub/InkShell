@@ -4,7 +4,7 @@ name: VK-ICD-AB two builds of the guest Vulkan driver, same bytes and time per c
 # vendor/kwvk-icd alone. tests/vk-icd-ab.mjs
 on:
   pull_request:
-    paths: ['tests/vk-icd-ab.mjs', 'tests/vk-stream/**', '.github/workflows/vk-icd-ab.yml', 'vendor/kwvk-icd/vk-callcost.patch']
+    paths: ['tests/vk-icd-ab.mjs', 'tests/vk-stream/**', 'tools/alpine-get.py', '.github/workflows/vk-icd-ab.yml', 'vendor/kwvk-icd/vk-callcost.patch']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: vk-icd-ab-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}

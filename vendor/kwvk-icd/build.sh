@@ -1,17 +1,17 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Builds libvulkan_kw.so (the guest's Vulkan ICD, unkernel vk/icd at 8c60aa6 + vk-scan.patch + vk-dedicated.patch + vk-scan2.patch + vk-json.patch + vk-bin.patch + vk-hot.patch + vk-hot2.patch + vk-hot3.patch + vk-submit-stats.patch + vk-win.patch + vk-lost.patch + vk-callcost.patch) for Alpine
-# aarch64 musl with clang + lld, into libvulkan_kw.so.gz here. Needs: clang, ld.lld, curl, tar, sha256sum.
+# aarch64 musl with clang + lld, into libvulkan_kw.so.gz here. Needs: clang, ld.lld, curl, tar, python3, openssl.
 # The sysroot is Alpine v3.24's musl, musl-dev, linux-headers and vulkan-headers packages (sha256 checked).
 # VK-FIXES: + vk-nulldesc.patch (VK_EXT_robustness2, nullDescriptor only).
 # GL-ZINK-PRESENT: + vk-devtype.patch (KWVK_DEVICE_TYPE=cpu reports a CPU device, opt-in).
 set -e
 cd "$(dirname "$0")"
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-A=https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64
-get() { curl -fsSL -o "$w/$1.apk" "$A/$1-$2.apk"; echo "$3  $w/$1.apk" | sha256sum -c - >/dev/null; mkdir -p "$w/sr"; tar xzf "$w/$1.apk" -C "$w/sr" 2>/dev/null || :; }
-get musl 1.2.6-r3 2e17864102278d9049c3a56f1bceed9e8cf287065617e579325123443daed8a5
-get musl-dev 1.2.6-r3 45afe0a9f78de3402b6b5d11f5153ed955bf59d59b45344d9c3fed9f4bbf2f66
+# Pinned packages; tools/alpine-get.py takes today's one, verified, when Alpine has deleted a pin (404).
+get() { python3 "../../tools/alpine-get.py" "$w/$1.apk" "$1" "$2" "$3"; mkdir -p "$w/sr"; tar xzf "$w/$1.apk" -C "$w/sr" 2>/dev/null || :; }
+get musl 1.2.6-r5 04912da3d3c9e625407deda74692705f3d714eb9ff9bf0d3a051fe3dede515ac
+get musl-dev 1.2.6-r5 f80612338c6661ed2f5fb7c0f15734950c23e50dfd3f3340958bc96c24b59a34
 get linux-headers 7.0.0-r1 d61656e81116040ebac0bc8d9046a3ba97f01a00ee085809103576e8a437468f
 get vulkan-headers 1.4.347-r0 ef0c91b59fe605fc12e3aa8864e3bef22883f102c3a5bc7f0eae84bf002ef296
 rm -f "$w/sr/usr/lib/libc.so" && cp "$w/sr/lib/ld-musl-aarch64.so.1" "$w/sr/usr/lib/libc.so"
