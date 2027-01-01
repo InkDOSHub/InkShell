@@ -154,7 +154,7 @@ export function runWasi(x, pid, opts = {}) {
 /** JS programs: a module that is only a custom section "inkshell.js" whose content names the program
  *  (e.g. /usr/local/libexec/inkvideo-webcodecs = "inkvideo"); it runs as JS with the same calls. */
 const JS = {
-  dl: () => import('./dl.js?v=3'),
+  dl: () => import('./dl.js?v=4'),
   inkvideo: () => import('./inkvideo.js?v=6'),
   js: () => import('./js.js?v=4'),
 };

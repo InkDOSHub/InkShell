@@ -97,7 +97,7 @@ Measured: `python3 -c pass` takes 110 ms median in the guest [CI-Node] (M9; 85 m
 
 **`/dev/inksoc` bridge.** The retired x86 engine had a device `/dev/inksoc` for tty, process and network helpers. On the unkernel the same job is done by the `inkwasi` stub and vsock; programs that spawn children (make, git, subprocess) work through it (M3).
 
-**Overlay commands** (`overlay/usr/local/bin`): `dl` (download through the browser, section 7), `memtest SIZE` (touches memory to prove the swap plan on a device), `inkmenu` (wrapper of the Hub command menu), `inkvideo` (WebCodecs H.264/HEVC, a JavaScript program fed with the bytes), `apk` (wrapper that knows the catalog), `pip`, `openssl`, `sudo`, `bench`, `inksoc-help`. `inkdos-setup` installs what the Hub scripts need (python3, pillow, ffmpeg, imagemagick, qpdf, 7zip).
+**Overlay commands** (`overlay/usr/local/bin`): `dl` (download through the browser, section 7), `memtest SIZE` (touches memory to prove the swap plan on a device), `inkmenu` (wrapper of the Hub command menu), `inkvideo` (WebCodecs H.264/HEVC, a JavaScript program fed with the bytes), `apk` (wrapper that knows the catalog), `pip`, `openssl`, `sudo`, `bench`, `inksoc-help`. `inkdos-setup` installs what the Hub scripts need (python3, pillow, ffmpeg, imagemagick, qpdf, 7zip). `winefex-setup` (WINE-FEX-PKG, `winefex/README.md`) installs Wine aarch64 from Alpine edge plus FEX's Windows DLLs (MIT, served from `winefex/`, fetched with `dl site:`) for Windows x86 programs; `winefex-test` runs hello64.exe and hello32.exe.
 
 **Storage and network** are described in sections 6 and 7.
 
@@ -349,7 +349,7 @@ Reading: the slowness is on the relay side (pacing per WebSocket), medium confid
 ### 7.4 Limits and workarounds
 
 - **CORS.** A page `fetch` works only for hosts that send `Access-Control-Allow-Origin`: npm and PyPI do (`*`); the Alpine CDN, GitHub releases, `downloads.claude.ai` do not (D1, M11b).
-- **`dl URL [OUT]`** (D2): downloads through the browser inside the program's Worker (2 MB `Range` pieces, one guest write each) for `registry.npmjs.org`, `files.pythonhosted.org`, `pypi.org`. Measured [CI-WebKit], 33.7 MB PyPI wheel: **26 to 62 MB/s** end to end, against 0.58 MB/s for `wget` over Wisp; sha256 equal. D1: page `fetch` 92 to 99 MB/s (stream), 128 MB/s (arrayBuffer). The memory caveat is real (section 5): +158 to +290 MB of web PSS per 34 MB; do not chain several 100 MB downloads on an iPad.
+- **`dl URL [OUT]`** (D2): downloads through the browser inside the program's Worker (2 MB `Range` pieces, one guest write each) for `registry.npmjs.org`, `files.pythonhosted.org`, `pypi.org`, and `site:PATH` = a file of InkShell's own site (same origin; WINE-FEX-PKG). Measured [CI-WebKit], 33.7 MB PyPI wheel: **26 to 62 MB/s** end to end, against 0.58 MB/s for `wget` over Wisp; sha256 equal. D1: page `fetch` 92 to 99 MB/s (stream), 128 MB/s (arrayBuffer). The memory caveat is real (section 5): +158 to +290 MB of web PSS per 34 MB; do not chain several 100 MB downloads on an iPad.
 - **Same-origin mirror** (M11d): big catalog `.wasm` files are fetched by the page from GitHub Pages, no relay.
 - **No inbound.** Servers started in the guest are reachable only inside the terminal.
 - **Guest TLS.** The guest has no TLS client of its own in the plain image: `wget https` hung, `curl` was a shim (D1). The WASM catalog provides curl and Python with TLS through the bridge (item 82, 76).

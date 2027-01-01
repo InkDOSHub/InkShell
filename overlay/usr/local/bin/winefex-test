@@ -1,0 +1,21 @@
+#!/bin/busybox sh
+# winefex-test: runs hello64.exe (64-bit x86, FEX ARM64EC) and hello32.exe (32-bit x86, FEX WoW64) under Wine with
+# FEX's default settings (TSO on), after winefex-setup. Each prints "hello-exe bits=N sum=2842895744 loop_ms=T"
+# (T = time of a 100-million-step x86 loop inside the program; smaller is faster) and this adds the whole run's time.
+S=/usr/local/share/winefex
+case $1 in -h|--help) echo "usage: winefex-test   (after winefex-setup)"; exit 0 ;; esac
+[ -f $S/hello64.exe ] && command -v wine > /dev/null || { echo "winefex-test: run winefex-setup first" >&2; exit 1; }
+export WINEDEBUG=${WINEDEBUG--all}
+bad=0
+for e in hello64 hello32; do
+  t0=$(cut -d' ' -f1 /proc/uptime)
+  out=$(cd $S && timeout 1200 wine $e.exe 2>&1 | tr -d '\r' | grep 'hello-exe')
+  t1=$(cut -d' ' -f1 /proc/uptime)
+  s=$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.1f", b-a}')
+  case $out in
+    *sum=2842895744*) echo "$out run_s=$s" ;;
+    *) echo "$e.exe: FAIL after $s s (see: cd $S && WINEDEBUG=err wine $e.exe)"; bad=1 ;;
+  esac
+done
+[ $bad = 0 ] && echo "winefex-test: OK" || echo "winefex-test: FAIL"
+exit $bad
