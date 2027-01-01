@@ -1,7 +1,9 @@
 #!/bin/sh
 # DX9 step 1: winefex-setup's trim keeps the Direct3D 9 / OpenGL files (KEEP, read from the script itself) and trims
 # nothing when / has FULL_MB free. WINEFEX-RESTORE: an install whose kept files an older setup removed is not "done" and
-# --files brings them back with apk fix (apk, df, uname, dl and wine are stubs, the root is a temp folder).
+# --files brings them back with apk fix. KWVK-7C follow-up: an install without libvulkan.so.1 (vulkan-loader, needed by
+# DXVK) is not "done" either, and --files adds only that package (apk, df, uname, dl and wine are stubs, the root is a
+# temp folder).
 # No network, no Wine.
 # usage (repository root): sh tests/dx9/trim-keep.sh      Ends with === SUMMARY ===.
 S=overlay/usr/local/bin/winefex-setup; T=winefex/trim.txt; fail=0
@@ -35,6 +37,7 @@ sed -n 's/^SHA=//p' $S > $D/.sha
 for f in $W/aarch64-windows/xtajit.dll $W/aarch64-windows/libarm64ecfex.dll; do : > $f; done
 kept_files=$(grep -E "$KEEP" $T)
 for f in $kept_files; do mkdir -p $R${f%/*}; : > $R$f; done
+: > $R/usr/lib/libvulkan.so.1
 cat > $B/apk <<'STUB'
 #!/bin/sh
 echo "$*" >> $STUB_LOG
@@ -43,6 +46,7 @@ case "$*" in
     case $f in */libgallium*) echo mesa ;; */libLLVM*) echo llvm23-libs ;; *) echo wine ;; esac ;;
   fix*) for f in $(grep -E "$STUB_KEEP" $STUB_ROOT/usr/local/share/winefex/trim.txt); do : > $STUB_ROOT$f; done
         : > $STUB_ROOT/usr/lib/wine/i386-windows/d3dx9_43.dll ;;
+  *vulkan-loader*) : > $STUB_ROOT/usr/lib/libvulkan.so.1 ;;
 esac
 STUB
 printf '#!/bin/sh\necho aarch64\n' > $B/uname
@@ -56,6 +60,11 @@ fn=$(sed -n '/^fex_ok()/,/^files_ok()/p' $S)
 files() { PATH=$B:$PATH sh -c "R=$R; W=$W/aarch64-windows; W32=$W/i386-windows; S=$D; SHA=$(cat $D/.sha); $fn; $1"; }
 files files_ok; ok $? "complete install: files_ok is true"
 run 2000; [ $r = 0 ] && [ -z "$out" ] && [ ! -s $L ]; ok $? "complete install: --files says and runs nothing"
+rm "$R/usr/lib/libvulkan.so.1"; ! files files_ok && files fex_ok; ok $? "libvulkan.so.1 missing: files_ok is false"
+run 2000
+[ $r = 0 ] && grep -qx 'add --no-progress vulkan-loader' $L && ! grep -qE '^(fix|dl)' $L && [ "$(wc -l < $L)" = 1 ]
+ok $? "libvulkan.so.1 missing: --files adds only vulkan-loader (exit $r)"
+files files_ok; ok $? "libvulkan.so.1 missing: files_ok is true afterwards"
 rm "$W/aarch64-windows/d3d9.dll"; ! files files_ok && files fex_ok; ok $? "d3d9.dll removed: files_ok is false (.sha still there)"
 E=https://example.invalid/alpine/edge
 for free in 2000 5000; do

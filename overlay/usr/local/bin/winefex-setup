@@ -31,7 +31,9 @@ keep_ok() {                                                       # the Direct3D
   for d in $W $W32; do for f in d3d9 wined3d opengl32; do [ -f $d/$f.dll ] || return 1; done; done
   have $R/usr/lib/libgallium-*.so && have $R/usr/lib/libLLVM.so.*
 }
-files_ok() { fex_ok && keep_ok; }
+# libvulkan.so.1 (vulkan-loader): Wine's winevulkan and DXVK reach kwvk through it; a fresh Linux does not have it
+vk_ok() { have $R/usr/lib/libvulkan.so.1; }
+files_ok() { fex_ok && keep_ok && vk_ok; }
 reg_ok() { grep -qi 'libarm64ecfex.dll' "${WINEPREFIX:-$HOME/.wine}/system.reg" 2>/dev/null; }
 # wineboot copies each Wine DLL into the prefix: one made while d3d9.dll was missing has none
 prefix_ok() { P=${WINEPREFIX:-$HOME/.wine}; [ -f "$P/drive_c/windows/system32/d3d9.dll" ] && [ -f "$P/drive_c/windows/syswow64/d3d9.dll" ]; }
@@ -67,11 +69,15 @@ if [ "$1" = --files ]; then
   m=${m%/}; b=${m%/main}; b=${b%/*}   # .../alpine/v3.24/main -> .../alpine
   t0=$(date +%s); d0=$(df -m / | awk 'NR==2{print $3}'); free=$(df -m / | awk 'NR==2{print $4}')
   case ${WINEFEX_FULL:-} in 1) full=1 ;; 0) full=0 ;; *) full=0; [ "$free" -ge $FULL_MB ] && full=1 ;; esac
-  if fex_ok; then restore; else
+  if fex_ok; then
+    keep_ok || restore
+    vk_ok || { say "adding vulkan-loader (DXVK and Wine's Vulkan need it)"; apk add --no-progress vulkan-loader ||
+      die "apk add vulkan-loader failed (offline? see above)"; }
+  else
   # peak during apk add: Wine unpacks 1427 MB + 215 MB of libraries before the trim below (measured, WebKit page)
   room
   say "1/4 Wine for aarch64 from Alpine edge ($b/edge): apk add wine (about 425 MB to download)"
-  apk add --no-progress -X "$b/edge/main" -X "$b/edge/community" wine || die "apk add wine failed (offline? see above)"
+  apk add --no-progress -X "$b/edge/main" -X "$b/edge/community" wine vulkan-loader || die "apk add wine failed (offline? see above)"
   keep_ok || restore      # wine was already there (apk add did nothing)
   say "2/4 FEX 2612.1 DLLs and the test programs from InkShell's site (3 MB)"
   tmp=/tmp/winefex.$$; rm -f $tmp
