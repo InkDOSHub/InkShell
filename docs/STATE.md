@@ -8,7 +8,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | JIT1-TAG | branch `claude/jit1-reference` | tag `jit1-reference` at e2813f77 before deleting any branch | - |
 | CORES-DEFAULT check | merged #1083 | one long iPhone session at the new default (`bench --par 4`, then normal use) | owner |
 | WEBKIT-AB | none yet | CI workflow with paired main/head WebKit runs; measure main-vs-main noise before using it for merges | - |
-| DX9 | (agent working) | step 1: measure Zink GL on kwvk vs DXVK 1.10.x needs, pick the path; keep Wine's D3D files when / has room | - |
+| DX9 | `claude/dx9-measure-1798770000` (`docs/briefs/DX9.md`) | owner 01/01: path D (kwvk features for DXVK D3D9, then D3D11); step 2 = kwvk rows 1-7 of the brief's section 5 | page: Direct3DCreate9 NULL was the trim removing libgallium/libLLVM (fixed); llvmpipe `d3d9 OK` not yet seen |
 | KWVK-D3D9-A | this PR (`claude/kwvk-d3d9-a-1798801000`) | path D rows 1-3: kwvk reports robustBufferAccess, occlusionQueryPrecise, multiViewport; merge if the CTS runs in the PR pass as many or more, no new crash | CTS runs |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
 
