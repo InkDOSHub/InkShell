@@ -27,9 +27,9 @@ FILES="web.mjs _chunks/core.mjs _chunks/client.mjs _chunks/vk-host.mjs _chunks/v
 # the tag has a suffix for each change of our patches (.b1: ICD-BIN, .b2: CTS-CRASH depth/stencil copies, .b3: CTS-CRASH
 # groups B-F, .b4: APK-SLOW relay order, .b5: VK-LOST-HANG, .b6: VK-FIXES null descriptors, one-element arrays,
 # .b7: GL-ZINK-PRESENT default Index 0 dropped, .b8: GL-ZINK-WEBKIT stride-16 uniform arrays, .b9: X86-WINE-GARBAGE vsock
-# copies, .b10: KWVK-D3D9-A occlusion counts), so pages
+# copies, .b10: KWVK-D3D9-A occlusion counts, .b11: KWVK-GUEST-FIND canvas probe once), so pages
 # load the patched chunks, not a kept copy
-TAG=${V#*-}.b10
+TAG=${V#*-}.b11
 grep -q "?v=$TAG'" uk-graphics.js || { echo "uk-graphics.js: the ?vk=1 prefetch must name ?v=$TAG (offline windows, item WL-OFFLINE)" >&2; exit 1; }
 node tools/patch-unkernel-version.mjs "$TAG" $(for f in $FILES; do case $f in *.mjs) echo "$P/dist/$f";; esac; done)
 if [ "$1" = --check ]; then

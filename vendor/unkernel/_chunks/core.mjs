@@ -28176,6 +28176,11 @@ function askGpu(what, ask) {
 		}, VK_ASK_MS);
 	})]).finally(() => clearTimeout(timer));
 }
+let canvasProbe;
+function probeCanvasOnce(gpu) {
+	canvasProbe ??= probeCanvas(gpu);
+	return canvasProbe;
+}
 async function probeCanvas(gpu) {
 	const OC = globalThis.OffscreenCanvas;
 	if (!OC) return null;
@@ -28310,7 +28315,7 @@ var VkHost = class {
 			if (!device) {
 				const gpu = globalThis.navigator.gpu;
 				if (!gpu) throw new Error("no navigator.gpu");
-				canvas = probeCanvas(gpu);
+				canvas = Promise.resolve(await probeCanvasOnce(gpu));
 				adapter = await askGpu("requestAdapter()", () => gpu.requestAdapter(opts.powerPreference ? { powerPreference: opts.powerPreference } : void 0)) ?? void 0;
 				if (!adapter) throw new Error("navigator.gpu.requestAdapter() gave no adapter");
 				const requiredLimits = {};
@@ -30700,7 +30705,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b10");
+	return import("./client.mjs?v=261211-8c60aa6.b11");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
