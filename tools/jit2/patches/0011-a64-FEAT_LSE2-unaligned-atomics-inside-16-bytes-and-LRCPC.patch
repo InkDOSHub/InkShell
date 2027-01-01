@@ -1,0 +1,624 @@
+From: InkShell <noreply@inkdoshub.github.io>
+Subject: [PATCH] a64: FEAT_LSE2 (unaligned acquire/release, exclusive and LSE atomics inside 16 bytes) and LRCPC reported
+
+LDAR, LDAPR, STLR, LDXR, STXR, CAS, SWP and LD<op> may be unaligned when the
+access stays inside its 16-byte granule (KW_ISA_LSE2, HWCAP_USCAT,
+ID_AA64MMFR2_EL1.AT = 1), as on cores with FEAT_LSE2 and qemu's max cpu;
+across a granule, and for the pairs (LDXP/STXP/CASP), still an alignment
+fault. The aligned test comes first, so aligned accesses run as before; the
+JIT hands a misaligned atomic back to the interpreter as before. One CPU:
+plain accesses. SMP: the granule's two 64-bit words under pair_lock
+(excl.granuleShared). KW_ISA_LRCPC reports LDAPR (HWCAP_LRCPC,
+ID_AA64ISAR1_EL1.LRCPC = 1), which kwemu already ran as LDAR. A kernel patch
+at the end of the series lists them as uscat and lrcpc (kw.isa=-uscat,
+-lrcpc turn them off). A second kernel patch gives a SIGBUS for an alignment
+fault an esr_context record (DFSC 0x21), as arm64 does: Wine needs it to raise
+EXCEPTION_DATATYPE_MISALIGNMENT, which FEX handles for an access that crosses
+16 bytes (x86 code with TSO emulation on).
+---
+diff --git a/include/kw_emu.h b/include/kw_emu.h
+index 6e6c916..3956485 100644
+--- a/include/kw_emu.h
++++ b/include/kw_emu.h
+@@ -196,7 +196,7 @@ uint32_t kw_abi_version(void);
+ 
+ /*
+  * Optional ISA features beyond ARMv8.0-A with FP and AdvSIMD, one bit each
+- * (they map to the AT_HWCAP bits the kernel reports). Bits 10..63 are
++ * (they map to the AT_HWCAP bits the kernel reports). Bits 12..63 are
+  * reserved. An instruction of a feature that is not implemented, or not
+  * enabled, raises KW_EV_ILLEGAL like any other unknown encoding.
+  * kw_isa_supported() says which ones this build implements.
+@@ -213,6 +213,10 @@ uint32_t kw_abi_version(void);
+ #define KW_ISA_SHA3	(1ULL << 7)	/* EOR3, BCAX, RAX1, XAR (HWCAP_SHA3) */
+ #define KW_ISA_JSCVT	(1ULL << 8)	/* FJCVTZS (HWCAP_JSCVT) */
+ #define KW_ISA_DOTPROD	(1ULL << 9)	/* SDOT, UDOT, vector and by element (HWCAP_ASIMDDP) */
++#define KW_ISA_LSE2	(1ULL << 10)	/* FEAT_LSE2: LDAR, LDAPR, STLR, LDXR, STXR and the LSE
++					   atomics may be unaligned inside 16 bytes (HWCAP_USCAT) */
++#define KW_ISA_LRCPC	(1ULL << 11)	/* FEAT_LRCPC: LDAPR (HWCAP_LRCPC; kwemu runs LDAPR as
++					   LDAR either way, the bit only reports it) */
+ 
+ /* The KW_ISA_* features this kwemu build implements. */
+ uint64_t kw_isa_supported(void);
+diff --git a/kernel/patches/linux/series b/kernel/patches/linux/series
+index 1600ab5..b662d11 100644
+--- a/kernel/patches/linux/series
++++ b/kernel/patches/linux/series
+@@ -45,3 +45,5 @@ wasm-kwbt-a-Bluetooth-HCI-transport-to-the-JavaScrip.patch
+ wasm-kwusb-a-USB-host-controller-served-by-the-JavaS.patch
+ wasm-add-kw_defconfig.patch
+ wasm-yield-the-CPU-after-a-kwemu-spin-wait-stop.patch
++wasm-report-FEAT_LSE2-and-FEAT_LRCPC-as-uscat-and-lrcpc.patch
++wasm-give-an-alignment-fault-signal-an-ESR-record.patch
+diff --git a/kernel/patches/linux/wasm-give-an-alignment-fault-signal-an-ESR-record.patch b/kernel/patches/linux/wasm-give-an-alignment-fault-signal-an-ESR-record.patch
+new file mode 100644
+index 0000000..4882726
+--- /dev/null
++++ b/kernel/patches/linux/wasm-give-an-alignment-fault-signal-an-ESR-record.patch
+@@ -0,0 +1,91 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: InkShell <noreply@inkdoshub.github.io>
++Date: Thu, 31 Dec 2026 16:00:00 +0000
++Subject: [PATCH] wasm: give an alignment fault's signal frame an ESR record
++
++As arm64 does, a SIGBUS for an alignment fault (BUS_ADRALN) carries an
++esr_context record in __reserved[] after the FPSIMD one: a data abort with
++DFSC 0x21, or a PC alignment fault when the address is the pc. Wine's
++arm64 signal handler raises EXCEPTION_DATATYPE_MISALIGNMENT only from that
++syndrome (else a read access violation), and FEX, Wine's x86 emulator,
++handles that exception by running an atomic access that crosses 16 bytes
++(an x86 load or store with TSO emulation on) without the atomic.
++
++---
++diff --git a/arch/wasm/kernel/signal.c b/arch/wasm/kernel/signal.c
++--- a/arch/wasm/kernel/signal.c
+++++ b/arch/wasm/kernel/signal.c
++@@ -7,8 +7,12 @@
++  * pc and pstate (NZCV, EL0t) and, in __reserved[], an fpsimd_context record
++  * (FPSR, FPCR, V0..V31) followed by the null terminator; above the frame a
++  * frame record {x29, x30} that the handler's x29 points to. There is no SVE,
++- * SME, GCS, POE, TPIDR2 or FPMR state, and no ESR record (kwemu reports no
++- * syndrome). With nothing else in __reserved[] the frame has a fixed size.
+++ * SME, GCS, POE, TPIDR2 or FPMR state. An alignment fault (SIGBUS,
+++ * BUS_ADRALN) also gets an esr_context record, as on arm64, with the syndrome
+++ * of a data abort (DFSC 0x21) or of a PC alignment fault: Wine raises
+++ * EXCEPTION_DATATYPE_MISALIGNMENT only from that, and FEX (its x86 emulator)
+++ * then runs an atomic access that crosses 16 bytes. kwemu reports no other
+++ * syndrome. The frame has a fixed size (sizeof(struct rt_sigframe)).
++  *
++  * There is no vDSO: a handler returns (x30) to sa_restorer when SA_RESTORER
++  * is set (musl and glibc always set it), else to the [sigpage] trampoline
++@@ -39,8 +43,23 @@
++ 	u64 lr;
++ };
++ 
++-/* Records in uc.uc_mcontext.__reserved[]: FPSIMD at 0, then the terminator. */
+++/*
+++ * Records in uc.uc_mcontext.__reserved[]: FPSIMD at 0, then ESR (alignment
+++ * faults only), then the terminator.
+++ */
++ #define KW_SIG_END_OFFSET	round_up(sizeof(struct fpsimd_context), 16)
+++#define KW_ESR_ELx_IL		(1UL << 25)
+++#define KW_ESR_DABT_ALIGN	((0x24UL << 26) | KW_ESR_ELx_IL | 0x21)	/* EC DABT_LOW, DFSC alignment */
+++#define KW_ESR_PC_ALIGN		((0x22UL << 26) | KW_ESR_ELx_IL)
+++
+++/* The syndrome an arm64 kernel would put in the frame, or 0 for none. */
+++static u64 kw_signal_esr(struct ksignal *ksig, struct pt_regs *regs)
+++{
+++	if (ksig->sig != SIGBUS || ksig->info.si_code != BUS_ADRALN)
+++		return 0;
+++	return (unsigned long)ksig->info.si_addr == regs->user.pc ?
+++		KW_ESR_PC_ALIGN : KW_ESR_DABT_ALIGN;
+++}
++ 
++ unsigned long signal_minsigstksz __ro_after_init;
++ 
++@@ -181,7 +200,7 @@
++ }
++ 
++ static int setup_sigframe(struct rt_sigframe __user *sf, struct pt_regs *regs,
++-			  sigset_t *set)
+++			  sigset_t *set, u64 esr)
++ {
++ 	struct sigcontext __user *sc = &sf->uc.uc_mcontext;
++ 	struct fpsimd_context __user *fpsimd =
++@@ -190,6 +209,15 @@
++ 		(struct _aarch64_ctx __user *)(sc->__reserved + KW_SIG_END_OFFSET);
++ 	int err = 0;
++ 
+++	if (esr) {
+++		struct esr_context __user *e = (struct esr_context __user *)end;
+++
+++		err |= __put_user(ESR_MAGIC, &e->head.magic);
+++		err |= __put_user(sizeof(struct esr_context), &e->head.size);
+++		err |= __put_user(esr, &e->esr);
+++		end = (struct _aarch64_ctx __user *)(e + 1);
+++	}
+++
++ 	err |= __copy_to_user(sc->regs, regs->user.x, sizeof(sc->regs));
++ 	err |= __put_user(regs->user.sp, &sc->sp);
++ 	err |= __put_user(regs->user.pc, &sc->pc);
++@@ -230,7 +258,7 @@
++ 	err |= __put_user(0, &frame->uc.uc_flags);
++ 	err |= __put_user(NULL, &frame->uc.uc_link);
++ 	err |= __save_altstack(&frame->uc.uc_stack, regs->user.sp);
++-	err |= setup_sigframe(frame, regs, set);
+++	err |= setup_sigframe(frame, regs, set, kw_signal_esr(ksig, regs));
++ 	err |= __put_user(regs->user.x[29], &next_frame->fp);
++ 	err |= __put_user(regs->user.x[30], &next_frame->lr);
++ 	if (ksig->ka.sa.sa_flags & SA_SIGINFO)
+diff --git a/kernel/patches/linux/wasm-report-FEAT_LSE2-and-FEAT_LRCPC-as-uscat-and-lrcpc.patch b/kernel/patches/linux/wasm-report-FEAT_LSE2-and-FEAT_LRCPC-as-uscat-and-lrcpc.patch
+new file mode 100644
+index 0000000..121ec09
+--- /dev/null
++++ b/kernel/patches/linux/wasm-report-FEAT_LSE2-and-FEAT_LRCPC-as-uscat-and-lrcpc.patch
+@@ -0,0 +1,38 @@
++From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
++From: InkShell <noreply@inkdoshub.github.io>
++Date: Thu, 31 Dec 2026 12:00:00 +0000
++Subject: [PATCH] wasm: report FEAT_LSE2 and FEAT_LRCPC as uscat and lrcpc
++
++kwemu (InkShell's patch 0011) implements FEAT_LSE2 (KW_ISA_LSE2: LDAR,
++LDAPR, STLR, LDXR, STXR and the LSE atomics may be unaligned inside 16
++bytes) and reports FEAT_LRCPC (KW_ISA_LRCPC: LDAPR). AT_HWCAP and the
++/proc/cpuinfo Features line show them as uscat and lrcpc, in HWCAP bit
++order; kw.isa=-uscat (or -lse2) and -lrcpc turn them off.
++
++---
++diff --git a/arch/wasm/kernel/cpu.c b/arch/wasm/kernel/cpu.c
++--- a/arch/wasm/kernel/cpu.c
+++++ b/arch/wasm/kernel/cpu.c
++@@ -50,9 +50,11 @@
++ 	{ "atomics",	HWCAP_ATOMICS,	KW_ISA_LSE,	"lse" },
++ 	{ "cpuid",	HWCAP_CPUID,	0 },	/* only if KW_HWCAP_CPUID */
++ 	{ "jscvt",	HWCAP_JSCVT,	KW_ISA_JSCVT },
+++	{ "lrcpc",	HWCAP_LRCPC,	KW_ISA_LRCPC },
++ 	{ "sha3",	HWCAP_SHA3,	KW_ISA_SHA3 },
++ 	{ "asimddp",	HWCAP_ASIMDDP,	KW_ISA_DOTPROD,	"dotprod" },
++ 	{ "sha512",	HWCAP_SHA512,	KW_ISA_SHA512 },
+++	{ "uscat",	HWCAP_USCAT,	KW_ISA_LSE2,	"lse2" },
++ };
++ 
++ /* The KW_ISA_* features the command line leaves on (all of them). */
++@@ -72,8 +74,8 @@
++  * turns every optional feature off (ARMv8.0-A with FP and AdvSIMD only),
++  * "-feat" turns one off, "+feat" (or "feat") turns one back on if kwemu
++  * implements it; the names are those of the Features line (aes, pmull,
++- * sha1, sha2, crc32, atomics, jscvt, sha3, asimddp, sha512; "lse" is atomics
++- * and "dotprod" asimddp too). For example
+++ * sha1, sha2, crc32, atomics, jscvt, lrcpc, sha3, asimddp, sha512, uscat;
+++ * "lse" is atomics, "dotprod" asimddp and "lse2" uscat too). For example
++  * kw.isa=armv8, kw.isa=-pmull, kw.isa=-lse or kw.isa=armv8,+crc32.
++  * kwemu runs SHA512 only together with SHA2 (kw_set_isa drops it
++  * otherwise), so -sha2 turns both off.
+diff --git a/src/a64/branch.zig b/src/a64/branch.zig
+index 36cf61f..ac460e3 100644
+--- a/src/a64/branch.zig
++++ b/src/a64/branch.zig
+@@ -211,8 +211,10 @@ pub fn idReg(s: c.St, crm: u32, op2: u32) u64 {
+         (4 << 3) | 0 => id_aa64pfr0,
+         (5 << 3) | 0 => id_aa64dfr0,
+         (6 << 3) | 0 => idAa64isar0(s),
+-        (6 << 3) | 1 => if (c.has(s, .jscvt)) 1 << 12 else 0, // ID_AA64ISAR1_EL1.JSCVT
++        // ID_AA64ISAR1_EL1: JSCVT, LRCPC = 1 (LDAPR)
++        (6 << 3) | 1 => @as(u64, if (c.has(s, .jscvt)) 1 << 12 else 0) | @as(u64, if (c.has(s, .lrcpc)) 1 << 20 else 0),
+         (7 << 3) | 0 => id_aa64mmfr0,
++        (7 << 3) | 2 => if (c.has(s, .lse2)) 1 << 32 else 0, // ID_AA64MMFR2_EL1.AT (FEAT_LSE2)
+         else => 0,
+     };
+ }
+diff --git a/src/a64/common.zig b/src/a64/common.zig
+index 674219b..03cc971 100644
+--- a/src/a64/common.zig
++++ b/src/a64/common.zig
+@@ -55,12 +55,12 @@ pub const St = struct {
+ // `has(s, .x)` (else `ill`), test it, then add it to `implemented`; the
+ // kernel then advertises it (AT_HWCAP) through kw_set_isa.
+ 
+-pub const Feature = enum(u6) { aes = 0, pmull = 1, sha1 = 2, sha2 = 3, crc32 = 4, lse = 5, sha512 = 6, sha3 = 7, jscvt = 8, dotprod = 9 };
++pub const Feature = enum(u6) { aes = 0, pmull = 1, sha1 = 2, sha2 = 3, crc32 = 4, lse = 5, sha512 = 6, sha3 = 7, jscvt = 8, dotprod = 9, lse2 = 10, lrcpc = 11 };
+ pub inline fn featureBit(f: Feature) u64 {
+     return @as(u64, 1) << @intFromEnum(f);
+ }
+ /// The features this build implements (kw_isa_supported()).
+-pub const implemented: u64 = featureBit(.aes) | featureBit(.pmull) | featureBit(.sha1) | featureBit(.sha2) | featureBit(.crc32) | featureBit(.lse) | featureBit(.sha512) | featureBit(.sha3) | featureBit(.jscvt) | featureBit(.dotprod);
++pub const implemented: u64 = featureBit(.aes) | featureBit(.pmull) | featureBit(.sha1) | featureBit(.sha2) | featureBit(.crc32) | featureBit(.lse) | featureBit(.sha512) | featureBit(.sha3) | featureBit(.jscvt) | featureBit(.dotprod) | featureBit(.lse2) | featureBit(.lrcpc);
+ /// The features of `isa` that can be on together: SHA512 needs SHA2 (the
+ /// architecture has no SHA-512 without SHA-256, and ID_AA64ISAR0_EL1.SHA2
+ /// = 2 means both), so a set without SHA2 loses SHA512.
+@@ -439,6 +439,17 @@ pub inline fn checkAlign(s: St, va: u64, size: u64) bool {
+     _ = misaligned(s, va);
+     return false;
+ }
++/// checkAlign for the forms FEAT_LSE2 relaxes (`.lse2`: LDAR, LDAPR, STLR,
++/// LDXR, STXR, CAS, SWP, LD<op>; not the pairs): an access that is not
++/// aligned but stays inside its 16-byte granule is allowed (InkShell: real
++/// cores with LSE2 accept it, and x86 emulators such as FEX rely on it).
++/// The aligned test comes first, so aligned accesses take the same path.
++pub inline fn checkAlignLse2(s: St, va: u64, size: u64) bool {
++    if (va & (size - 1) == 0) return true;
++    if (has(s, .lse2) and (va & 15) + size <= 16) return true;
++    _ = misaligned(s, va);
++    return false;
++}
+ /// A full barrier when CPUs share the memory (DMB, DSB, acquire/release);
+ /// nothing for one CPU.
+ pub inline fn barrier(s: St) void {
+diff --git a/src/a64/excl.zig b/src/a64/excl.zig
+index a717da2..545a7b2 100644
+--- a/src/a64/excl.zig
++++ b/src/a64/excl.zig
+@@ -13,6 +13,8 @@
+ //!
+ //! Every access must be naturally aligned (to the whole pair for LDXP/STXP),
+ //! else KW_EV_MISALIGNED with the address, before anything else happens.
++//! With FEAT_LSE2 (`.lse2`, InkShell) LDXR, STXR, LDAR, STLR and LDAPR may be
++//! unaligned inside their 16-byte granule (`c.checkAlignLse2`, `granuleShared`).
+ //!
+ //! The monitor: Hart.resv (address, core.no_resv when open), Priv.excl_size
+ //! (bytes), Hart.resv_val and Priv.excl_val2 (what the load read: the value,
+@@ -82,7 +84,7 @@ pub fn exec(s: c.St, inst: u32) c.Error!c.Exit {
+ pub fn loadExclusive(s: c.St, size: u2, n: u32, t: u32) c.Error!c.Exit {
+     const va = c.xsp(s, n);
+     const bytes = @as(u32, 1) << size;
+-    if (!c.checkAlign(s, va, bytes)) return .trap;
++    if (!c.checkAlignLse2(s, va, bytes)) return .trap;
+     const v = try loadAtomic(s, size, va);
+     open(s, va, bytes, v, 0);
+     c.setX(s, t, v);
+@@ -94,7 +96,7 @@ pub fn loadExclusive(s: c.St, size: u2, n: u32, t: u32) c.Error!c.Exit {
+ pub fn storeExclusive(s: c.St, size: u2, rs: u32, n: u32, t: u32) c.Error!c.Exit {
+     const va = c.xsp(s, n);
+     const bytes = @as(u32, 1) << size;
+-    if (!c.checkAlign(s, va, bytes)) return .trap;
++    if (!c.checkAlignLse2(s, va, bytes)) return .trap;
+     const v = c.xr(s, t);
+     var ok = false;
+     if (holds(s, va, bytes)) ok = try storeConditional(s, size, va, s.h.resv_val, v);
+@@ -152,19 +154,24 @@ pub fn storeExclusivePair(s: c.St, x: bool, rs: u32, n: u32, t: u32, t2: u32) c.
+     return .next;
+ }
+ 
+-/// LDAR: an aligned load-acquire of 1 << size bytes.
++/// LDAR: an aligned load-acquire of 1 << size bytes (LSE2: or inside 16 bytes).
+ pub fn loadAcquire(s: c.St, size: u2, n: u32, t: u32) c.Error!c.Exit {
+     const va = c.xsp(s, n);
+-    if (!c.checkAlign(s, va, @as(u64, 1) << size)) return .trap;
++    if (!c.checkAlignLse2(s, va, @as(u64, 1) << size)) return .trap;
+     c.setX(s, t, try loadAtomic(s, size, va));
+     return .next;
+ }
+ 
+-/// STLR: an aligned store-release of the low 1 << size bytes of Xt.
++/// STLR: an aligned store-release of the low 1 << size bytes of Xt (LSE2: or
++/// inside 16 bytes).
+ pub fn storeRelease(s: c.St, size: u2, n: u32, t: u32) c.Error!c.Exit {
+     const va = c.xsp(s, n);
+-    if (!c.checkAlign(s, va, @as(u64, 1) << size)) return .trap;
++    if (!c.checkAlignLse2(s, va, @as(u64, 1) << size)) return .trap;
+     const v = c.xr(s, t);
++    if (c.smp and va & ((@as(u64, 1) << size) - 1) != 0) {
++        _ = try granuleShared(s, va, size, .store, v, 0, .swp);
++        return .next;
++    }
+     switch (size) {
+         0 => try storeAtomic(s, u8, va, @truncate(v)),
+         1 => try storeAtomic(s, u16, va, @truncate(v)),
+@@ -196,7 +203,9 @@ inline fn close(s: c.St) void {
+ // ---- accesses ---------------------------------------------------------------------
+ //
+ // All addresses here are naturally aligned, so every access stays in one
+-// page and the host pointers (Cpu.readPtr/rmwPtr) are aligned too.
++// page and the host pointers (Cpu.readPtr/rmwPtr) are aligned too; with
++// LSE2 an unaligned one stays inside its 16-byte granule, so in one page:
++// one CPU uses plain (unaligned) accesses, SMP `granuleShared`.
+ 
+ /// The aligned host pointer for an atomic builtin.
+ inline fn host(comptime T: type, p: anytype) *T {
+@@ -204,6 +213,7 @@ inline fn host(comptime T: type, p: anytype) *T {
+ }
+ 
+ fn loadAtomic(s: c.St, size: u2, va: u64) c.Error!u64 {
++    if (c.smp and va & ((@as(u64, 1) << size) - 1) != 0) return granuleShared(s, va, size, .load, 0, 0, .swp);
+     return switch (size) {
+         0 => try loadT(s, u8, va),
+         1 => try loadT(s, u16, va),
+@@ -225,6 +235,10 @@ inline fn storeAtomic(s: c.St, comptime T: type, va: u64, v: T) c.Error!void {
+ /// Store the low 1 << size bytes of `new` at va; on SMP only if memory still
+ /// holds `old` (the value the exclusive load read). Whether it stored.
+ fn storeConditional(s: c.St, size: u2, va: u64, old: u64, new: u64) c.Error!bool {
++    if (c.smp and va & ((@as(u64, 1) << size) - 1) != 0) {
++        const m = sizeMask(size);
++        return try granuleShared(s, va, size, .cas, old & m, new, .swp) == old & m;
++    }
+     return switch (size) {
+         0 => try casT(s, u8, va, @truncate(old), @truncate(new)),
+         1 => try casT(s, u16, va, @truncate(old), @truncate(new)),
+@@ -241,6 +255,79 @@ inline fn casT(s: c.St, comptime T: type, va: u64, old: T, new: T) c.Error!bool
+     return @cmpxchgStrong(T, host(T, try s.m.rmwPtr(T, va)), old, new, .seq_cst, .seq_cst) == null;
+ }
+ 
++/// The low 1 << size bytes.
++pub fn sizeMask(size: u2) u64 {
++    return switch (size) {
++        0 => 0xff,
++        1 => 0xffff,
++        2 => 0xffff_ffff,
++        3 => ~@as(u64, 0),
++    };
++}
++
++/// What `granuleShared` does with the bytes it reads.
++pub const GranuleKind = enum { load, store, cas, rmw };
++
++/// FEAT_LSE2 on shared memory (SMP builds): an access of 1 << size bytes at
++/// va that is not aligned but stays inside its 16-byte granule. wasm atomics
++/// need natural alignment, so the granule's two aligned 64-bit words are
++/// read, and for a write replaced (low word, then high word, by
++/// compare-and-swap; retried if another CPU changed one in between), under
++/// `pair_lock`, which every 128-bit STXP and CASP takes too. load: the old
++/// value; store: write a; cas: write b if the old value is a; rmw: write
++/// op(old, a). Returns the old value (zero-extended). Between two writers
++/// that both go through here (every unaligned access) the operation is
++/// atomic; against an aligned access of another CPU to the same granule, a
++/// value that spans the two words can tear (as for STXP, mixed-size racing
++/// writers are not covered).
++pub fn granuleShared(s: c.St, va: u64, size: u2, kind: GranuleKind, a: u64, b: u64, op: lse.Op) c.Error!u64 {
++    const base = va & ~@as(u64, 15);
++    const p = host([2]u64, if (kind == .load) try s.m.readPtr([2]u64, base) else try s.m.rmwPtr([2]u64, base));
++    return granuleAtomic(p, @truncate(va & 15), size, kind, a, b, op);
++}
++
++/// The host side of `granuleShared`, on the granule's two words (also run
++/// natively on host threads by the tests).
++pub fn granuleAtomic(p: *[2]u64, off: u4, size: u2, kind: GranuleKind, a: u64, b: u64, op: lse.Op) u64 {
++    // bytes, not u128 shifts: those call compiler-rt (__lshrti3), which the
++    // kernel's wasm module does not link
++    const n = @as(usize, 1) << size;
++    pairLock();
++    defer pairUnlock();
++    while (true) {
++        const w0 = @atomicLoad(u64, &p[0], .seq_cst);
++        const w1 = @atomicLoad(u64, &p[1], .seq_cst);
++        // the low word again: a racing aligned writer between the two
++        // loads makes a torn value, so read once more
++        if (@atomicLoad(u64, &p[0], .seq_cst) != w0) continue;
++        var g: [16]u8 = undefined;
++        std.mem.writeInt(u64, g[0..8], w0, .little);
++        std.mem.writeInt(u64, g[8..16], w1, .little);
++        var old: u64 = 0;
++        for (0..n) |k| old |= @as(u64, g[off + k]) << @intCast(8 * k);
++        const new: u64 = switch (kind) {
++            .load => return old,
++            .store => a,
++            .cas => if (old == a) b else return old,
++            .rmw => switch (size) {
++                0 => lse.apply(u8, op, @truncate(old), @truncate(a)),
++                1 => lse.apply(u16, op, @truncate(old), @truncate(a)),
++                2 => lse.apply(u32, op, @truncate(old), @truncate(a)),
++                3 => lse.apply(u64, op, old, a),
++            },
++        };
++        for (0..n) |k| g[off + k] = @truncate(new >> @intCast(8 * k));
++        const n0 = std.mem.readInt(u64, g[0..8], .little);
++        const n1 = std.mem.readInt(u64, g[8..16], .little);
++        if (@cmpxchgStrong(u64, &p[0], w0, n0, .seq_cst, .seq_cst) != null) continue;
++        if (@cmpxchgStrong(u64, &p[1], w1, n1, .seq_cst, .seq_cst) != null) {
++            _ = @cmpxchgStrong(u64, &p[0], n0, w0, .seq_cst, .seq_cst);
++            continue;
++        }
++        return old;
++    }
++}
++
+ /// STXP of two X registers at va (16-byte aligned).
+ fn storePair128(s: c.St, va: u64, old1: u64, old2: u64, v1: u64, v2: u64) c.Error!bool {
+     if (!c.smp) {
+diff --git a/src/a64/lse.zig b/src/a64/lse.zig
+index 0de8e49..b0e164b 100644
+--- a/src/a64/lse.zig
++++ b/src/a64/lse.zig
+@@ -17,9 +17,10 @@
+ //!
+ //! Rules (Arm ARM, C3.2.12 and the instruction pages):
+ //!  - The address must be aligned to the access size (CASP: to the whole
+-//!    pair), else KW_EV_MISALIGNED: kwemu has no FEAT_LSE2
+-//!    (ID_AA64MMFR2_EL1.AT = 0). qemu's `max` cpu has LSE2 and accepts
+-//!    unaligned accesses inside 16 bytes.
++//!    pair), else KW_EV_MISALIGNED. With FEAT_LSE2 (`.lse2`, InkShell;
++//!    ID_AA64MMFR2_EL1.AT = 1, HWCAP_USCAT) CAS, SWP and LD<op> may be
++//!    unaligned inside their 16-byte granule, as on qemu's `max` cpu
++//!    (SMP: excl.granuleShared).
+ //!  - Every form needs write permission, also a CAS whose compare fails and
+ //!    an LD<op> whose result is discarded: they are read-modify-writes for
+ //!    the MMU, as on hardware and in qemu-user (a CAS on a read-only page is
+@@ -89,8 +90,12 @@ pub fn compareSwap(s: c.St, inst: u32) c.Error!c.Exit {
+ /// memory = op(old, Rs).
+ pub fn ldOp(s: c.St, size: u2, op: Op, rs: u32, n: u32, t: u32) c.Error!c.Exit {
+     const va = c.xsp(s, n);
+-    if (!c.checkAlign(s, va, @as(u64, 1) << size)) return .trap;
++    if (!c.checkAlignLse2(s, va, @as(u64, 1) << size)) return .trap;
+     const v = c.xr(s, rs);
++    if (c.smp and va & ((@as(u64, 1) << size) - 1) != 0) {
++        c.setX(s, t, try excl.granuleShared(s, va, size, .rmw, v, 0, op));
++        return .next;
++    }
+     const old: u64 = switch (size) {
+         0 => try rmw(s, u8, va, op, @truncate(v)),
+         1 => try rmw(s, u16, va, op, @truncate(v)),
+@@ -105,9 +110,14 @@ pub fn ldOp(s: c.St, size: u2, op: Op, rs: u32, n: u32, t: u32) c.Error!c.Exit {
+ /// the old value (zero-extended) either way.
+ pub fn cas(s: c.St, size: u2, rs: u32, n: u32, t: u32) c.Error!c.Exit {
+     const va = c.xsp(s, n);
+-    if (!c.checkAlign(s, va, @as(u64, 1) << size)) return .trap;
++    if (!c.checkAlignLse2(s, va, @as(u64, 1) << size)) return .trap;
+     const cmp = c.xr(s, rs);
+     const new = c.xr(s, t);
++    if (c.smp and va & ((@as(u64, 1) << size) - 1) != 0) {
++        const m = excl.sizeMask(size);
++        c.setX(s, rs, try excl.granuleShared(s, va, size, .cas, cmp & m, new, .swp));
++        return .next;
++    }
+     const old: u64 = switch (size) {
+         0 => try casMem(s, u8, va, @truncate(cmp), @truncate(new)),
+         1 => try casMem(s, u16, va, @truncate(cmp), @truncate(new)),
+diff --git a/src/a64/run.zig b/src/a64/run.zig
+index 5d50cb2..b887b77 100644
+--- a/src/a64/run.zig
++++ b/src/a64/run.zig
+@@ -40,9 +40,9 @@ comptime {
+     // common.zig's register views rely on sp following x30.
+     std.debug.assert(@offsetOf(Regs, "sp") == 31 * 8);
+     // Optional features: common.Feature matches the KW_ISA_* bits.
+-    for (.{ "aes", "pmull", "sha1", "sha2", "crc32", "lse", "sha512", "sha3", "jscvt", "dotprod" }, .{ kw_h.KW_ISA_AES, kw_h.KW_ISA_PMULL, kw_h.KW_ISA_SHA1, kw_h.KW_ISA_SHA2, kw_h.KW_ISA_CRC32, kw_h.KW_ISA_LSE, kw_h.KW_ISA_SHA512, kw_h.KW_ISA_SHA3, kw_h.KW_ISA_JSCVT, kw_h.KW_ISA_DOTPROD }) |name, v|
++    for (.{ "aes", "pmull", "sha1", "sha2", "crc32", "lse", "sha512", "sha3", "jscvt", "dotprod", "lse2", "lrcpc" }, .{ kw_h.KW_ISA_AES, kw_h.KW_ISA_PMULL, kw_h.KW_ISA_SHA1, kw_h.KW_ISA_SHA2, kw_h.KW_ISA_CRC32, kw_h.KW_ISA_LSE, kw_h.KW_ISA_SHA512, kw_h.KW_ISA_SHA3, kw_h.KW_ISA_JSCVT, kw_h.KW_ISA_DOTPROD, kw_h.KW_ISA_LSE2, kw_h.KW_ISA_LRCPC }) |name, v|
+         std.debug.assert(c.featureBit(@field(c.Feature, name)) == v);
+-    std.debug.assert(@typeInfo(c.Feature).@"enum".fields.len == 10);
++    std.debug.assert(@typeInfo(c.Feature).@"enum".fields.len == 12);
+ }
+ 
+ fn event(cpu: *Cpu, kind: core.Kind, access: u32, addr: u64, insn: u64) u32 {
+diff --git a/src/a64/tests_excl.zig b/src/a64/tests_excl.zig
+index 181b3ea..2b140ce 100644
+--- a/src/a64/tests_excl.zig
++++ b/src/a64/tests_excl.zig
+@@ -198,6 +198,8 @@ test "a64 excl: alignment faults and precise page faults" {
+     var m = try Machine.init(t.allocator);
+     defer m.deinit();
+     m.mapData(0x20000, 1);
++    // ARMv8.0 rules: FEAT_LSE2 off (its own test below)
++    _ = run.setIsa(m.cpu, m.cpu.priv.a64.isa & ~c.featureBit(.lse2));
+     const cases = [_]struct { inst: u32, addr: u64 }{
+         .{ .inst = ldxr(3, 0, 1), .addr = 0x20004 },
+         .{ .inst = ldxr(1, 0, 1), .addr = 0x20001 },
+@@ -320,6 +322,38 @@ test "a64 excl: 128-bit STXP is atomic between threads (shared-memory scheme)" {
+     try t.expectEqual(@as(u64, 8), cell[1]);
+ }
+ 
++test "a64 excl: LSE2 unaligned CAS and LDADD are exact between threads (shared-memory scheme)" {
++    // The SMP path of an unaligned access inside a 16-byte granule, run
++    // natively on host threads: counters at offsets 3 (32-bit, by CAS) and
++    // 6 (64-bit, crossing the two words, by LDADD), plus a 16-bit one at 13
++    // by LDADD; the bytes around them must stay untouched.
++    const per = 20000;
++    const nthreads = 4;
++    var g: [2]u64 align(16) = .{ 0, 0 };
++    const Worker = struct {
++        fn work(p: *[2]u64) void {
++            var i: usize = 0;
++            while (i < per) {
++                const old = excl.granuleAtomic(p, 3, 2, .load, 0, 0, .swp);
++                if (excl.granuleAtomic(p, 3, 2, .cas, old, (old + 1) & 0xffff_ffff, .swp) == old) i += 1;
++            }
++            for (0..per) |_| {
++                _ = excl.granuleAtomic(p, 7, 3, .rmw, 1 << 8, 0, .add);
++                _ = excl.granuleAtomic(p, 15, 0, .rmw, 1, 0, .add);
++            }
++        }
++    };
++    var th: [nthreads]std.Thread = undefined;
++    for (&th) |*h| h.* = try std.Thread.spawn(.{}, Worker.work, .{&g});
++    for (th) |h| h.join();
++    const all = @as(u128, g[0]) | (@as(u128, g[1]) << 64);
++    try t.expectEqual(@as(u64, per * nthreads), @as(u32, @truncate(all >> 24)));
++    // the 64-bit counter at 7 adds 1 << 8: its byte 0 (offset 7) stays 0
++    try t.expectEqual(@as(u64, per * nthreads), @as(u64, @truncate(all >> 64)) & 0xff_ffff_ffff_ffff);
++    try t.expectEqual(@as(u8, @truncate(per * nthreads)), @as(u8, @truncate(all >> 120)));
++    try t.expectEqual(@as(u64, 0), @as(u64, @truncate(all)) & 0x00ff_ffff);
++}
++
+ // ---- system space (branch.zig) ---------------------------------------------------
+ 
+ test "a64 system: CNTVCT_EL0 counts retired instructions, CNTFRQ_EL0" {
+@@ -357,6 +391,37 @@ test "a64 system: CNTVCT_EL0 counts retired instructions, CNTFRQ_EL0" {
+     m.cpu.irq_pending = null;
+ }
+ 
++test "a64 excl: FEAT_LSE2, unaligned LDAR/STLR/LDXR/STXR inside 16 bytes" {
++    var m = try Machine.init(t.allocator);
++    defer m.deinit();
++    m.mapData(0x20000, 1);
++    const v: u64 = 0x1122_3344_5566_7788;
++    m.regs.x[1] = 0x20004;
++    m.regs.x[2] = v;
++    m.regs.x[5] = 0xaabb_ccdd_eeff_0011;
++    m.code(0x10000, &.{ stlr(3, 2, 1), ldar(3, 0, 1), ldxr(3, 3, 1), stxr(3, 4, 5, 1), ldar(3, 6, 1), ldxr(2, 7, 1), svc0 });
++    try t.expectEqual(@as(u32, mach.EV_SYSCALL), m.run(20));
++    try t.expectEqual(v, m.regs.x[0]);
++    try t.expectEqual(v, m.regs.x[3]);
++    try t.expectEqual(@as(u64, 0), m.regs.x[4]); // STXR passed
++    try t.expectEqual(@as(u64, 0xaabb_ccdd_eeff_0011), m.regs.x[6]);
++    try t.expectEqual(@as(u64, 0xeeff_0011), m.regs.x[7]);
++    // across a 16-byte boundary: still an alignment fault, no effect
++    for ([_]struct { inst: u32, addr: u64 }{
++        .{ .inst = ldar(3, 0, 1), .addr = 0x2000c },
++        .{ .inst = stlr(2, 2, 1), .addr = 0x2001e },
++        .{ .inst = ldxr(1, 0, 1), .addr = 0x2002f },
++        .{ .inst = ldxp(true, 0, 3, 1, 0), .addr = 0x20008 }, // pairs keep ARMv8.0's rule
++    }) |cs| {
++        m.regs.x[0] = 0xa0;
++        m.regs.x[1] = cs.addr;
++        m.code(0x10000, &.{cs.inst});
++        try t.expectEqual(@as(u32, mach.EV_MISALIGNED), m.run(10));
++        try t.expectEqual(cs.addr, m.cpu.ev.addr);
++        try t.expectEqual(@as(u64, 0xa0), m.regs.x[0]);
++    }
++}
++
+ test "a64 system: ID registers, read-only registers, FPCR/FPSR masks" {
+     var m = try Machine.init(t.allocator);
+     defer m.deinit();
+diff --git a/src/a64/tests_lse.zig b/src/a64/tests_lse.zig
+index d58dee4..16255cb 100644
+--- a/src/a64/tests_lse.zig
++++ b/src/a64/tests_lse.zig
+@@ -250,10 +250,49 @@ test "a64 lse: CASP of W and X pairs, Rs = 30 with XZR, odd registers ILLEGAL" {
+     }
+ }
+ 
++test "a64 lse: FEAT_LSE2, unaligned SWP, LD<op>, CAS, LDAPR inside 16 bytes" {
++    var m = try Machine.init(t.allocator);
++    defer m.deinit();
++    m.mapData(0x20000, 1);
++    m.regs.x[3] = 0x20005;
++    m.regs.x[1] = 5;
++    m.regs.x[5] = 10;
++    m.regs.x[6] = 77;
++    m.code(0x10000, &.{
++        ldop(2, 0, 0, .swp, 1, 3, 2), // w2 = 0, [x3] = 5
++        ldop(2, 0, 0, .add, 1, 3, 4), // w4 = 5, [x3] = 10
++        casw(2, 0, 0, 5, 3, 6), // [x3] == w5 (10): [x3] = 77, w5 = 10
++        ldop(2, 1, 0, .add, 31, 3, 7), // LDADDA wzr: w7 = 77
++        ldop(1, 1, 0, .add, 31, 3, 8) | (1 << 15) | (4 << 12), // LDAPRH w8 = 77
++        svc0,
++    });
++    try t.expectEqual(@as(u32, mach.EV_SYSCALL), m.run(20));
++    try t.expectEqual(@as(u64, 0), m.regs.x[2]);
++    try t.expectEqual(@as(u64, 5), m.regs.x[4]);
++    try t.expectEqual(@as(u64, 10), m.regs.x[5]);
++    try t.expectEqual(@as(u64, 77), m.regs.x[7]);
++    try t.expectEqual(@as(u64, 77), m.regs.x[8]);
++    // across a 16-byte boundary, and the pairs: an alignment fault
++    for ([_]struct { inst: u32, addr: u64 }{
++        .{ .inst = ldop(3, 0, 0, .add, 1, 3, 2), .addr = 0x2000c },
++        .{ .inst = casw(2, 0, 0, 1, 3, 2), .addr = 0x2001e },
++        .{ .inst = caspw(false, 0, 0, 0, 3, 4), .addr = 0x20004 },
++    }) |cs| {
++        m.regs.x[2] = 0xa2;
++        m.regs.x[3] = cs.addr;
++        m.code(0x10000, &.{cs.inst});
++        try t.expectEqual(@as(u32, mach.EV_MISALIGNED), m.run(10));
++        try t.expectEqual(cs.addr, m.cpu.ev.addr);
++        try t.expectEqual(@as(u64, 0xa2), m.regs.x[2]);
++    }
++}
++
+ test "a64 lse: alignment faults, write faults (also a failing CAS), no effect" {
+     var m = try Machine.init(t.allocator);
+     defer m.deinit();
+     m.mapData(0x20000, 1);
++    // ARMv8.0 rules: FEAT_LSE2 off (its own test below)
++    _ = run.setIsa(m.cpu, m.cpu.priv.a64.isa & ~c.featureBit(.lse2));
+     const mis = [_]struct { inst: u32, addr: u64 }{
+         .{ .inst = ldop(3, 0, 0, .add, 1, 3, 2), .addr = 0x20004 },
+         .{ .inst = ldop(1, 1, 1, .umax, 1, 3, 2), .addr = 0x20001 },

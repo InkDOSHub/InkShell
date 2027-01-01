@@ -103,7 +103,7 @@ Every script that the page loads starts with `// What:` (what the file does) and
 
 ### Version numbers
 
-The browser keeps files by their address, such as `app.js?v=587`. If you change a file that the page loads, raise its number everywhere it appears. A change in `app/` also raises the number of `app.js`: it is the version of the page that Settings > Update compares. `node tools/check-versions.mjs` tells you which ones are missing.
+The browser keeps files by their address, such as `app.js?v=495`. If you change a file that the page loads, raise its number everywhere it appears. A change in `app/` also raises the number of `app.js`: it is the version of the page that Settings > Update compares. `node tools/check-versions.mjs` tells you which ones are missing. When a `git merge` of main stops on conflicts, run `node tools/resolve-v.mjs`: it settles the files that conflict only in their numbers, raises the numbers along the chain of imports, makes `overlay.tar` and `SERVED.sha256` again, and lists the files with real conflicts. Solve those, `git add` them and run it once more.
 
 ## Pull requests
 

@@ -69,7 +69,7 @@ static i64 sc(i64 n, i64 a, i64 b, i64 c, i64 d, i64 e, i64 f)
 enum { A_GETCWD = 17, A_DUP3 = 24, A_FCNTL = 25, A_IOCTL = 29, A_MKDIRAT = 34, A_UNLINKAT = 35, A_SYMLINKAT = 36,
   A_LINKAT = 37, A_FTRUNCATE = 46, A_CHDIR = 49, A_OPENAT = 56, A_CLOSE = 57, A_PIPE2 = 59, A_GETDENTS64 = 61,
   A_FCHMOD = 52, A_FCHMODAT = 53,
-  A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
+  A_FCHOWNAT = 54, A_FCHOWN = 55, A_UTIMENSAT = 88, A_UMASK = 166, A_GETEUID = 175, A_GETEGID = 177, A_LSEEK = 62, A_READ = 63, A_WRITE = 64, A_WRITEV = 66, A_PREAD = 67, A_PWRITE = 68, A_PPOLL = 73, A_READLINKAT = 78,
   A_FSTATAT = 79, A_FSTAT = 80, A_EXIT = 93, A_EXIT_GROUP = 94, A_NANOSLEEP = 101, A_KILL = 129, A_TKILL = 130, A_TGKILL = 131, A_SIGACTION = 134, A_SIGPROCMASK = 135, A_GETPID = 172,
   A_GETITIMER = 102, A_SETITIMER = 103,
   A_GETPPID = 173, A_SOCKET = 198, A_SOCKETPAIR = 199, A_BIND = 200, A_LISTEN = 201, A_CONNECT = 203,
@@ -115,10 +115,23 @@ static int get(void *p, u64 n)
   }
   return 0;
 }
+/* X86-BRIDGE-COST (X86_BRIDGE=fast in this process's environment, off by default): a frame in one writev, so the host gets one
+   vsock packet instead of up to three (header, result, data) and the guest makes one system call instead of three */
+static int onepkt;
 static int frame(u32 type, const void *p, u32 n, const void *q, u32 m)
 {
   u32 h[2] = { n + m, type };
-  return put(h, 8) || put(p, n) || (m && put(q, m)) ? -1 : 0;
+  if (!onepkt) return put(h, 8) || put(p, n) || (m && put(q, m)) ? -1 : 0;
+  struct { const u8 *b; u64 n; } v[3] = { { (const u8 *)h, 8 }, { p, n }, { q, m } };
+  int i = 0, k = m ? 3 : 2;
+  while (i < k) {
+    i64 w = S3(A_WRITEV, ch, v + i, k - i);
+    if (w == -4) continue;
+    if (w <= 0) return -1;
+    while (i < k && (u64)w >= v[i].n) w -= (i64)v[i++].n;
+    if (i < k) { v[i].b += w; v[i].n -= (u64)w; }
+  }
+  return 0;
 }
 
 static int connect_host(void)
@@ -481,8 +494,12 @@ static i64 call(u32 nr, i64 *a)
 static __attribute__((noreturn)) void serve(void)
 {
   for (;;) {
-    u32 h[2]; struct { u32 nr, outlen, datalen, pad; i64 a[6]; } c;
-    if (get(h, 8) || h[1] != 17 || h[0] < sizeof c || get(&c, sizeof c)) die(126);
+    struct { u32 h[2]; struct { u32 nr, outlen, datalen, pad; i64 a[6]; } c; } f;
+    u32 *h = f.h;
+    /* X86-BRIDGE-COST (onepkt): the header and the call in one read; a CALL frame is never shorter than the call */
+    if (onepkt ? get(&f, sizeof f) || h[1] != 17 || h[0] < sizeof f.c
+               : get(h, 8) || h[1] != 17 || h[0] < sizeof f.c || get(&f.c, sizeof f.c)) die(126);
+#define c f.c
     if (c.datalen != h[0] - sizeof c || c.datalen > BUFSZ || c.outlen > BUFSZ) die(126);
     if (get(buf, c.datalen)) die(126);
     i64 r;
@@ -504,16 +521,82 @@ static __attribute__((noreturn)) void serve(void)
     } else r = call(c.nr, c.a);
     sig_tell(); /* X86-BRIDGE-SIG: a signal that came during the call is known to the host before the answer */
     if (frame(5, &r, 8, buf, c.outlen)) die(126);
+#undef c
   }
+}
+
+/* X86RUN-EXEC: /usr/local/bin/x86run is a link to this program, so the pid a shell sees for `x86run PROG` is the one that serves
+ * the x86 program and a signal sent to it (timeout, kill $!) reaches that program, as after a real exec on Linux. Until then
+ * x86run was a shell script whose last `exec` the WebAssembly sh runs as spawn + wait: the signal ended only the script.
+ * Same steps as that script: usage, PROG found through $PATH when it has no slash (first regular file, as dash's command -v;
+ * the shell's builtins are not looked at), "not found" / "no such file" with status 127, the program's real path (as the
+ * kernel gives /proc/self/exe, D547 X86-RELPATH) as the file and argv[0] as typed. Returns the path; 0 = no PROG to run. */
+static const char x86_usage[] = "usage: x86run PROG [ARGS...]   (static x86-64 ELF, run on x86jit instead of qemu-x86_64)\n";
+static int isreg(const char *p)
+{
+  u8 st[128]; u32 mode;
+  if (S4(A_FSTATAT, -100, p, st, 0) < 0) return 0;
+  mcpy(&mode, st + 16, 4);
+  return (mode & 0170000) == 0100000;
+}
+static void say3(const char *a, const char *b, const char *c) { say(a); say(b); say(c); }
+static const char *x86run_path(int argc, char **argv, char **envp)
+{
+  static char found[4096 + 256], real[4096];
+  if (argc < 2 || !argv[1][0]) { say(x86_usage); die(2); }
+  const char *n = argv[1], *p = n;
+  if ((n[0] == '-' && n[1] == 'h' && !n[2]) || (n[0] == '-' && n[1] == '-' && n[2] == 'h' && n[3] == 'e' && n[4] == 'l' && n[5] == 'p' && !n[6])) {
+    S3(A_WRITE, 1, x86_usage, sizeof x86_usage - 1); die(0);
+  }
+  int slash = 0; for (const char *q = n; *q; q++) if (*q == '/') slash = 1;
+  if (!slash) {
+    const char *path = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"; /* dash's when PATH is unset */
+    for (char **e = envp; *e; e++) if ((*e)[0] == 'P' && (*e)[1] == 'A' && (*e)[2] == 'T' && (*e)[3] == 'H' && (*e)[4] == '=') { path = *e + 5; break; }
+    p = 0;
+    for (const char *d = path;;) {
+      const char *end = d; while (*end && *end != ':') end++;
+      u64 dl = (u64)(end - d), nl = slen(n);
+      if (dl + nl + 2 <= sizeof found) {
+        mcpy(found, d, dl); u64 k = dl;
+        if (dl) found[k++] = '/'; /* an empty entry is the current folder, as in dash */
+        mcpy(found + k, n, nl + 1);
+        if (isreg(found)) { p = found; break; }
+      }
+      if (!*end) break;
+      d = end + 1;
+    }
+    if (!p) { say3("x86run: ", n, ": not found\n"); die(127); }
+  }
+  if (!isreg(p)) { say3("x86run: ", n, ": no such file\n"); die(127); }
+  /* the real path: the kernel's name of the opened file (realpath(3) without libc) */
+  i64 fd = S4(A_OPENAT, -100, p, 0x200000 | 0x80000 /* O_PATH | O_CLOEXEC */, 0), r = -1;
+  if (fd >= 0) {
+    char lk[32] = "/proc/self/fd/"; int i = 14; char dg[12]; int nd = 0; i64 v = fd;
+    do dg[nd++] = (char)('0' + v % 10); while ((v /= 10));
+    while (nd) lk[i++] = dg[--nd];
+    lk[i] = 0;
+    r = S4(A_READLINKAT, -100, lk, real, sizeof real - 1);
+    S1(A_CLOSE, fd);
+  }
+  if (r <= 0 || real[0] != '/') { say3("x86run: ", n, ": cannot get its real path\n"); die(127); }
+  real[r] = 0;
+  return real;
 }
 
 __attribute__((used)) void cmain(i64 *sp)
 {
   int argc = (int)sp[0];
   char **argv = (char **)(sp + 1), **envp = argv + argc + 1;
-  /* flag P: [this, file, the caller's argv[0], argv[1]...] */
-  if (argc < 3) { say("inkwasi: run by binfmt_misc (flag P) only\n"); die(126); }
-  const char *file = argv[1], *a0 = argv[2];
+  const char *file, *a0, *base = argv[0];
+  for (const char *q = argv[0]; *q; q++) if (*q == '/') base = q + 1;
+  int first; /* argv index of the program's argv[1] */
+  if (base[0] == 'x' && base[1] == '8' && base[2] == '6' && base[3] == 'r' && base[4] == 'u' && base[5] == 'n' && !base[6]) {
+    file = x86run_path(argc, argv, envp); a0 = argv[1]; first = 2;
+  } else {
+    /* flag P: [this, file, the caller's argv[0], argv[1]...] */
+    if (argc < 3) { say("inkwasi: run by binfmt_misc (flag P) only\n"); die(126); }
+    file = argv[1]; a0 = argv[2]; first = 3;
+  }
   int slash = 0; for (const char *p = a0; *p; p++) if (*p == '/') slash = 1;
   if (!slash) a0 = file; /* found through $PATH: the path exec ran (a link's own name), as kwwasi does */
   i64 fd = S4(A_OPENAT, -100, file, 0x80000, 0);
@@ -548,7 +631,7 @@ __attribute__((used)) void cmain(i64 *sp)
 #define ADD(s) do { u64 l_ = slen(s) + 1; if (n + l_ + 1 > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); } mcpy(buf + n, s, l_); n += l_; } while (0)
   ADD(file); ADD(a0);
   u64 empty = 0;
-  for (int i = 3; i < argc; i++) { ADD(argv[i]); if (!argv[i][0]) empty++; }
+  for (int i = first; i < argc; i++) { ADD(argv[i]); if (!argv[i][0]) empty++; }
   buf[n++] = 0;
   for (char **e = envp; *e; e++) {
     if (!**e) continue; /* not a variable; it would look like an empty argument's \0 at the end */
@@ -556,6 +639,9 @@ __attribute__((used)) void cmain(i64 *sp)
     const char *v = *e, *k = "INK_PIPEBIG=0"; int j = 0;
     while (k[j] && v[j] == k[j]) j++;
     if (!k[j] && !v[j]) bigpipe = 0;
+    const char *x = "X86_BRIDGE=fast"; j = 0;
+    while (x[j] && v[j] == x[j]) j++;
+    if (!x[j] && (!v[j] || v[j] == ':')) onepkt = 1;
   }
   if (n + empty > BUFSZ) { say("inkwasi: arguments too long\n"); die(126); }
   while (empty--) buf[n++] = 0;

@@ -301,7 +301,8 @@ function decodeC(rip, rd, s8, s16, s32, p66, rep, b, B, w, modrm, I, imm, immW, 
   else if (b === 0x99) I.op = 'cwdq';
   else if (b === 0x9e || b === 0x9f || b === 0xf5 || b === 0xf8 || b === 0xf9)
     I.op = { 0x9e: 'sahf', 0x9f: 'lahf', 0xf5: 'cmc', 0xf8: 'clc', 0xf9: 'stc' }[b]; // cpu/ssex.mjs
-  else if (b === 0xfc) I.op = 'cld';
+  else if (b === 0xfc || b === 0xfd)
+    I.op = b === 0xfc ? 'cld' : 'std'; // X86-STD-DF
   else if (b === 0x9c) {
     I.op = 'pushf';
     I.w = 8;

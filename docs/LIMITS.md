@@ -20,7 +20,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 
 | Issue | When | Workaround | State |
 |---|---|---|---|
-| A game's menu cannot be steered with the on-screen controls (`Controls`, over a window on a touch screen) | they have W/A/S/D, fire, use, jump, Enter and Esc, but no arrow keys | a keyboard, or choose at the start (`gzdoom -warp 1`) | open |
+| A game's menu cannot be steered with the on-screen controls (`Controls`, over a window on a touch screen) | they have W/A/S/D, fire, use, jump, Enter and Esc, but no arrow keys | a keyboard, or choose at the start (`gzdoom -warp 1`) | fixed 27/12: ▲ and ▼ above Enter and Esc (arrow keys) |
 | A session about 2.5x slower in XeOS (realbench ~20000 ms instead of ~8000; a BusyBox loop ~5x slower), from the start, and a reload did not help | the page listened to XeOS's memory pressure (`PressureObserver`) while XeOS's "share memory info" option was on (owner's iPad, 13/12: loop 20000 = 4.73 s with it, 0.79 s with `?pressure=0`, 1.06 s with the option off) | fixed in build 339 (PRESSURE-OFF2: observer off by default, `?pressure=1` for tests) | fixed |
 | `alias \| cat` printed nothing and `killall NAME` missed a program a `/bin/sh` script had just put in the background | `/bin/sh` (dash WebAssembly) | - | fixed 19/12 (#700, dash 66) |
 | A terminal session saved by an older kernel (before app 535) does not continue | a session is the kernel's whole memory, and only the same build can read it; one line says so | nothing to do: Linux starts fresh and every file is kept; the programs that were running are not | JIT1-ARCHIVE |
@@ -35,7 +35,7 @@ Numbers marked [CI] come from GitHub Actions runners; a real iPad/iPhone can be 
 | `awk` (the catalog's one-true-awk, the one macOS has) | no `strftime()`, `systime()`, `gensub()` or bit functions, `\<` and `\w` do not match, `print 1==1.0` needs parentheses, mawk's `-W` options are ignored; one small call costs more than mawk's. `/usr/bin/mawk` is there when the network was up at set-up; `apk add --native gawk` brings GNU awk, which then answers to `awk` | same answer as GNU awk in 166 of 187 cases, mawk 163, BusyBox 161 [Node]; 200 tiny calls 4150 ms, mawk 3340 ms [iPad-real] |
 | `diff`, `cmp` (the catalog's GNU diffutils 3.12) | a tree of many small files is slower than with BusyBox | same answer as GNU in 54 of 54 cases, BusyBox 14 [Node]; `diff -r` of 75 small files 80 ms, BusyBox 20 ms [iPad-real] |
 | `sed` | stays Alpine's BusyBox, also after `apk add sed` (uutils sed 0.3.0, `/usr/local/bin/sed`): that one is faster on big files, but wrong without an error for `s/\bfoo\b/X/` or `2,4c text`; `apk add --native sed` brings GNU sed | same answer as GNU sed in 242 cases: BusyBox 200, uutils 221, 15 of BusyBox's right ones wrong [Node] |
-| OpenGL apps in windows (es2gears, games through Mesa) | they draw on the CPU (llvmpipe). Mesa Zink (OpenGL on the guest's Vulkan) runs but gets no frame onto the page: kopper finds no DRI config for a Wayland format on kwvk (MESA-KOPPER, no-go 26/12) | es2gears_wayland 22-37 fps on llvmpipe [CI] |
+| OpenGL apps in windows (es2gears, games through Mesa) | by default they draw on the CPU (llvmpipe). `zink PROGRAM` runs one program with Mesa Zink instead (OpenGL on the guest's Vulkan, drawn through the page's WebGPU; GL-ZINK-PRESENT #986, Safari's WebGPU since GL-ZINK-WEBKIT #997). The 26/12 kopper no-go (MESA-KOPPER #968) was the path before #986 | es2gears_wayland 22-37 fps on llvmpipe [CI]; es2gears 59.4 fps on Zink vs 25.5 on llvmpipe [local Chromium, #986] (higher = better) |
 | Disk writes | about 2x native for plain writes, more for small random ones | 100 MB of zeros 1.8 s (1.7x) [CI] |
 | Memory | Linux gets 1 GB of RAM on iPhone and 1.75 GB on iPad (RAM-BIG 19/12; 320 MB in other WebKit browsers or without cross-origin isolation; Chrome/Edge: 1024 MB on an 8 GB+ computer, 512 MB on a phone) plus swap (zram + a swap disk in browser storage) | memtest 600 MB on 384 MB RAM passes; Settings > Memory > Test memory checks your device |
 | Storage | the browser decides how much the site may keep (Safari: a share of the device's free space; CI: about 1 GB). Linux shows only what the browser allows as free; past it you get `No space left on device` and everything keeps working; `apk add` checks the room first and says how much a program needs (clang: ~155 MB at the peak, so in CI WebKit it fits alone but not after 15 other packages) | CI room for /data: 362 MB [CI] |
@@ -119,6 +119,24 @@ with the faster versions:
   1 core stays the better default for single-threaded work; 2/4 cores only pay for parallel work (`bench --par`).
 - One run (1 core / 384 MB) printed "Started the CPU workers": with the swap disk on, WebKit runs the kernel in a worker
   even with 1 core (unkernel.js); to check, not a bug yet.
+- CORES-DEFAULT (owner 31/12, PR "CORES-DEFAULT"): with no saved choice Linux gets the device's cores up to 4. Owner's iPhone
+  (7zz 26.01 `b 1 -md18`, Tot rating, bigger = better): 1 CPU 1887 (-mmt1) / 1984 (-mmt2); 2 CPUs 1680 / 2172; 4 CPUs 1608 /
+  2244 / 3299 (-mmt4): +66% on parallel work, -11..-15% on one task. `tests/cores-default.mjs`, mem 1024 MB, 4-vCPU container
+  shared with other agents (noisy: 7zz -mmt1 at 1 CPU read 497 and 386 in two runs):
+
+  | | container-WebKit 1 CPU | container-WebKit 4 CPUs | container-Chromium 1 CPU | container-Chromium 4 CPUs |
+  |---|---|---|---|---|
+  | boot to prompt, ms (smaller = better) | 5152-7293 | 6842 | 2770 | 3857 |
+  | browser PSS peak, MB (smaller = better) | 989-1032 | 1218-1241 | 679 | 793 |
+  | guest MemAvailable, MB | 970-978 | 920-942 | 970 | 913 |
+  | BusyBox awk 1M, ms (smaller = better) | 8629-9500 | 11210-11530 | 13290 | 12960 |
+  | 7zz -mmt1 / -mmt4 Tot (bigger = better) | 386-509 | 365 / 854 | 408 | 389 / 1160 |
+  | N x gzip at once vs 1 CPU, throughput | 1x | 1.9x | 1x | 2.1x |
+  | idle at the prompt, browser CPU (% of one host core) | 3.9% (10 min) | 3.6% (30 min) | - | 6.9% (5 min) |
+
+  Idle CPU threads do not spin (30 min idle at 4 CPUs used no more host CPU than 1 CPU). The cost is memory: about +210-320 MB
+  of browser PSS at 4 CPUs in WebKit (+114 MB in Chromium); unkernel's own note says a CPU thread costs about 100 MiB. No page
+  crash in any run. The single-task cost is item SMP-COST.
 
 ## Owner's iPhone bench, 2026-12-08 (after BENCH-FIX #414)
 

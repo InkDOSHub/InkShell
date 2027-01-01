@@ -13,13 +13,9 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
-import path from 'node:path';
+import { isPageCode, REF, targetOf } from './version-refs.mjs';
 
 const git = (...a) => execFileSync('git', a, { encoding: 'utf8', maxBuffer: 64 << 20 });
-const SKIP = /^(vendor|tests|tools|docs|\.github|catalog|overlay)\//; // not page code (vendor files are scanned as targets only)
-const CODE = /\.(js|mjs|html|css|json|webmanifest)$/;
-const REF = /([A-Za-z0-9_./-]+\.(?:js|mjs|css|tar|wasm|json|html|png|svg|webmanifest))\?v=(\d+)/g;
-
 const BUILT = /\}[\w.-]*\.(?:m?js|css|tar|wasm)\?v=\d/;
 const built = [];
 
@@ -51,7 +47,7 @@ if (process.argv.includes('--write-served')) {
 function scan(rev) {
   const files = (rev ? git('ls-tree', '-r', '--name-only', rev) : git('ls-files'))
     .split('\n')
-    .filter((f) => f && CODE.test(f) && !SKIP.test(f));
+    .filter((f) => f && isPageCode(f));
   const refs = new Map();
   for (const f of files) {
     let text;
@@ -64,10 +60,8 @@ function scan(rev) {
       // a name put together from pieces: nobody who looks for the file finds its number (TIDY-2: mnt-${f}.js stayed behind)
       if (!rev && BUILT.test(line)) built.push(`${f}:${i + 1}`);
       for (const m of line.matchAll(REF)) {
-        if (m[1].startsWith('/')) continue; // /assets/...: files of the Hub site, not of this repository
-        // app/*.js are plain scripts: the browser reads the paths in them from the page, not from their folder
-        const folder = f.startsWith('app/') ? '.' : path.posix.dirname(f);
-        const target = path.posix.normalize(path.posix.join(folder, m[1]));
+        const target = targetOf(f, m[1]);
+        if (target === null) continue;
         if (!refs.has(target)) refs.set(target, new Map());
         const v = refs.get(target);
         if (!v.has(m[2])) v.set(m[2], []);
@@ -128,9 +122,14 @@ if (differ.length)
   );
 let changedN = 0;
 if (BASE) {
-  const base = git('merge-base', BASE, 'HEAD').trim();
-  const changed = new Set(git('diff', '--name-only', base, 'HEAD').split('\n').filter(Boolean));
-  for (const f of git('diff', '--name-only', 'HEAD').split('\n').filter(Boolean)) changed.add(f); // uncommitted too (local runs)
+  // during a merge the base is that of the commit to be made: both parents, and the working tree against it
+  const merging = hasRef('MERGE_HEAD');
+  const base = git('merge-base', BASE, 'HEAD', ...(merging ? ['MERGE_HEAD'] : [])).trim();
+  const lines = (...a) =>
+    git('diff', '--name-only', ...a)
+      .split('\n')
+      .filter(Boolean);
+  const changed = new Set(merging ? lines(base) : [...lines(base, 'HEAD'), ...lines('HEAD')]); // uncommitted too (local runs)
   const old = scan(base);
   const vset = (m, t) => [...(m.get(t) || new Map()).keys()].sort().join(',');
   if ([...changed].some((f) => f.startsWith('overlay/')) && !changed.has('overlay.tar'))

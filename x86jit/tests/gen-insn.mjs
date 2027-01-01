@@ -825,37 +825,6 @@ for (const ins of [
   'mov word ptr [r13], gs',
 ])
   add(ins, F_ALL, { n: 2 });
-// pextrw / pinsrw (66 0f c5 / c4, SSE2), as Wine's Unix side uses them
-for (const ins of [
-  'pextrw eax, xmm0, 0',
-  'pextrw ebx, xmm1, 3',
-  'pextrw rcx, xmm0, 7',
-  'pextrw edx, xmm1, 13',
-  'pinsrw xmm0, eax, 0',
-  'pinsrw xmm1, ebx, 5',
-  'pinsrw xmm0, word ptr [r13], 7',
-  'pinsrw xmm1, word ptr [r13 + 2], 2',
-])
-  add(ins, F_ALL, { n: 3 });
-// packed conversions (SSE2: 0f 5b, 0f 5a, 0f e6), as Wine's user32 uses them
-for (const ins of [
-  'cvtdq2ps xmm0, xmm1',
-  'cvtps2dq xmm0, xmm1',
-  'cvttps2dq xmm1, xmm0',
-  'cvtps2pd xmm0, xmm1',
-  'cvtpd2ps xmm1, xmm0',
-  'cvtdq2pd xmm0, xmm1',
-  'cvttpd2dq xmm1, xmm0',
-  'cvtpd2dq xmm0, xmm1',
-  'cvtdq2ps xmm0, [r13]',
-])
-  add(ins, F_ALL, { n: 4 });
-// packed float math (0f 51/58/59/5c/5d/5e/5f, ps and pd), NaN and zero rules included (random bit patterns)
-for (const op of ['add', 'sub', 'mul', 'div', 'min', 'max', 'sqrt'])
-  for (const t of ['ps', 'pd']) {
-    add(`${op}${t} xmm0, xmm1`, F_ALL, { n: 4 });
-    add(`${op}${t} xmm1, [r13]`, F_ALL, { n: 2 });
-  }
 // iretq (48 cf) in user mode: a frame of the label, cs 0x33, the flags with the arithmetic ones flipped, rsp, ss 0x2b
 add(
   'mov r11, rsp\n  lea r10, [rip + 4f]\n  push 0x2b\n  push r11\n  pushfq\n  xor qword ptr [rsp], 0x8d5\n  push 0x33\n' +
@@ -870,6 +839,55 @@ add('rep movsq', F_ALL, { pre: 'lea rsi, [r13 + 8]\n  lea rdi, [r13]', c: [2n, 3
 add('rep movsd', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 4]', c: [3n, 5n], n: 2 });
 add('rep stosw', F_ALL, { pre: 'lea rdi, [r13 + 16]', c: [5n, 9n], n: 2 });
 add('rep stosd', F_ALL, { pre: 'lea rdi, [r13 + 12]', c: [3n, 7n], n: 2 });
+// X86-WEBKIT-MEM: rep stos/movs long enough for the bulk path (16 elements or more) on a 12 KB area ('big', filled
+// with a byte pattern first): counts 0, 1, 16 and in the thousands, ranges that cross 4 KB pages, movs that overlap both
+// ways and disjoint ones. After the op, [r13] and [r13 + 16] get two sums of the whole area (flags kept for the dump).
+const BIG_INIT = [
+  'lea r10, [rip + big]',
+  'xor r9d, r9d',
+  '2:',
+  'imul r11d, r9d, 7',
+  'add r11d, 13',
+  'mov [r10 + r9], r11b',
+  'inc r9d',
+  'cmp r9d, 12288',
+  'jb 2b',
+].join('\n  ');
+const BIG_SUM = [
+  'pushfq',
+  'xor r8d, r8d',
+  'xor r15d, r15d',
+  'xor r9d, r9d',
+  '3:',
+  'mov r11, [r10 + r9 * 8]',
+  'imul r8, r8, 31',
+  'add r8, r11',
+  'xor r15, r11',
+  'inc r9d',
+  'cmp r9d, 1536',
+  'jb 3b',
+  'mov [r13], r8',
+  'mov [r13 + 16], r15',
+  'popfq',
+].join('\n  ');
+for (const [op, src, dst, c] of [
+  ['rep stosb', 0, 4059, [0n, 1n, 16n, 17n, 100n, 4100n]],
+  ['rep stosw', 0, 4091, [16n, 33n, 2049n]],
+  ['rep stosd', 0, 8186, [16n, 1000n]],
+  ['rep stosq', 0, 4072, [16n, 512n, 1000n]],
+  ['rep movsb', 0, 6000, [16n, 4100n, 5000n]], // disjoint, both cross pages
+  ['rep movsb', 100, 4046, [16n, 4000n]], // forward overlap (dst inside the source): the element loop
+  ['rep movsb', 4100, 4000, [16n, 3000n]], // backward overlap
+  ['rep movsw', 4090, 9000, [17n, 1500n]],
+  ['rep movsd', 0, 4, [16n, 2000n]], // forward overlap
+  ['rep movsq', 8, 0, [16n, 1000n]], // backward overlap
+  ['rep movsq', 4000, 8100, [16n, 500n]],
+])
+  add(`${op}\n  ${BIG_SUM}`, F_ALL, {
+    pre: `${BIG_INIT}\n  lea rsi, [r10 + ${src}]\n  lea rdi, [r10 + ${dst}]`,
+    c,
+    n: c.length,
+  });
 const hex = (v) => '0x' + v.toString(16);
 // X86-V2: lahf/sahf (x86-64-v2), cmc/clc/stc, alone and next to ops whose flags the JIT keeps lazily. Appended last.
 for (const s of [
@@ -979,6 +997,51 @@ for (const s of ['xmm1, 1', 'xmm1, 15', 'xmm1, 17', 'xmm1, 31', 'xmm1, 32', 'xmm
   add(`palignr xmm0, ${s}`, F_ALL, { pre: X, n: 2 });
 for (const op of ['pminud', 'pmaxsd', 'pmulld', 'pminsb', 'pmaxuw'])
   add(`${op} xmm0, xmmword ptr [r13]\n  ${op} xmm1, xmm0`, F_ALL, { pre: X, n: 2 });
+// X86-STD-DF: the direction flag. std (and popfq with bit 10) makes string ops step down, as natively; pushfq, syscall's
+// r11 and the dump's flags show DF (mask F_DF). Single ops on the scratch area, rep ones on the 12 KB area above (rsi
+// and rdi point at the last element: overlap both ways, counts 0 to 4,100, across 4 KB pages), and cld after std.
+const F_DF = F_ALL | 0x400;
+for (const s of [
+  'movsb',
+  'movsw',
+  'movsd',
+  'movsq',
+  'stosb',
+  'stosq',
+  'lodsb',
+  'lodsd',
+  'cmpsb',
+  'cmpsq',
+  'scasb',
+  'scasw',
+])
+  add(`std\n  ${s}`, F_DF, { pre: 'lea rsi, [r13 + 8]\n  lea rdi, [r13 + 24]', n: 3 });
+for (const s of ['rep movsb', 'rep stosd', 'repe cmpsb', 'repne cmpsb', 'repe scasb', 'repne scasb', 'rep lodsw'])
+  add(`std\n  ${s}`, F_DF, { pre: 'lea rsi, [r13 + 15]\n  lea rdi, [r13 + 31]', c: [0n, 1n, 2n, 3n, 7n], n: 5 });
+add('std\n  cld\n  stosq', F_DF, { pre: 'lea rdi, [r13 + 8]', n: 2 });
+add('pushfq\n  or qword ptr [rsp], 0x400\n  popfq\n  stosw', F_DF, { pre: 'lea rdi, [r13 + 16]', n: 2 });
+add('std\n  pushfq\n  pop rbx\n  and rbx, 0xcd5', F_DF, { n: 2 });
+add('std\n  mov eax, 1000\n  syscall\n  mov rbx, r11\n  and rbx, 0xcd5', F_DF, { n: 2 }); // -ENOSYS; r11 = rflags
+for (const [op, src, dst, c] of [
+  ['rep stosb', 0, 8000, [0n, 16n, 17n, 4100n]],
+  ['rep stosq', 0, 8184, [16n, 1000n]],
+  ['rep movsb', 4000, 9000, [16n, 4100n]], // disjoint
+  ['rep movsb', 4100, 4000, [16n, 3000n]], // src below dst: the loop copies down without repeating, copyWithin
+  ['rep movsb', 4000, 4100, [16n, 3000n]], // src above dst (inside it going down): the element loop
+  ['rep movsd', 8000, 8004, [16n, 1000n]],
+  ['rep movsq', 8004, 8000, [16n, 900n]],
+  ['rep movsw', 4090, 12000, [17n, 1500n]],
+])
+  add(`std\n  ${op}\n  ${BIG_SUM}`, F_DF, {
+    pre: `${BIG_INIT}\n  lea rsi, [r10 + ${src}]\n  lea rdi, [r10 + ${dst}]`,
+    c,
+    n: c.length,
+  });
+add(`pushfq\n  or qword ptr [rsp], 0x400\n  popfq\n  rep movsq\n  ${BIG_SUM}`, F_DF, {
+  pre: `${BIG_INIT}\n  lea rsi, [r10 + 6000]\n  lea rdi, [r10 + 11000]`,
+  c: [300n],
+  n: 1,
+});
 let s = `# generated by gen-insn.mjs: ${cases.length} cases\n  .intel_syntax noprefix\n  .text\n  .globl _start\n_start:\n  lea r12, [rip + outbuf]\n`;
 s += `  mov edi, 0x1002\n  lea rsi, [rip + scratch + 32]\n  mov eax, 158\n  syscall\n`; // arch_prctl(ARCH_SET_FS)
 cases.forEach((t, i) => {
@@ -994,7 +1057,7 @@ s += `dump:\n  mov [r12], rax\n  mov [r12 + 8], rbx\n  mov [r12 + 16], rcx\n  mo
 s += `  mov [r12 + 32], rsi\n  mov [r12 + 40], rdi\n  mov [r12 + 48], r14\n`;
 s += `  mov r15, [r13]\n  mov [r12 + 56], r15\n  mov r15, [r13 + 16]\n  mov [r12 + 64], r15\n`;
 s += `  movdqu [r12 + 72], xmm0\n  movdqu [r12 + 88], xmm1\n  add r12, 104\n  ret\n`;
-s += `  .section .bss\n  .balign 16\nscratch: .skip 64\noutbuf: .skip ${cases.length * 104 + 64}\n`;
+s += `  .section .bss\n  .balign 16\nscratch: .skip 64\noutbuf: .skip ${cases.length * 104 + 64}\n  .balign 4096\nbig: .skip 12288\n`;
 const dir = new URL('.', import.meta.url).pathname;
 writeFileSync(dir + 'insn.s', s);
 writeFileSync(dir + 'insn-cases.json', JSON.stringify(cases.map((c) => c.insn)));

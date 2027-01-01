@@ -1,0 +1,53 @@
+name: CORES-DEFAULT the default cores on the real engine (boot, memory, single-task and parallel work, idle)
+# Item CORES-DEFAULT (owner 31/12): Linux gets this device's cores up to 4 by default. tests/cores-default.mjs boots the page
+# with a saved 1 core, a saved 2 and the default, and measures boot, the browser's memory, single-task and parallel work
+# (BusyBox and 7-Zip's benchmark, Alpine's aarch64 7zip fetched here, not stored in the repository) and the browser's CPU when
+# Linux idles at the prompt.
+on:
+  pull_request:
+    paths: ['tests/cores-default.mjs', '.github/workflows/cores-default.yml']
+  workflow_dispatch:
+    inputs:
+      idle: { description: 'minutes of idle at the default cores', default: '10' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: cores-default-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  cores:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { browser: [webkit, chromium] }
+    name: cores-default (${{ matrix.browser }})
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with: { node-version: 24 }
+      - name: Playwright 1.65.1
+        timeout-minutes: 12
+        uses: ./.github/actions/playwright
+        with:
+          browsers: ${{ matrix.browser }}
+      - name: Alpine's aarch64 7zip (for 7zz b in the guest)
+        continue-on-error: true
+        run: |
+          mkdir -p "$RUNNER_TEMP/apk7" && cd "$RUNNER_TEMP/apk7"
+          for f in 7zip-26.01-r0 libgcc-15.2.0-r5 libstdc++-15.2.0-r5; do
+            curl -fsSLO "https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64/$f.apk" || { rm -f ./*.apk; break; }
+          done
+          ls -la
+      - name: CORES-DEFAULT
+        timeout-minutes: 45
+        env:
+          BROWSER: '${{ matrix.browser }}'
+          PLACE: '${{ matrix.browser == ''webkit'' && ''CI-WebKit'' || ''CI-Chromium'' }}'
+          IDLE_MIN: '${{ inputs.idle || ''5'' }}'
+          IDLE1_MIN: '2'
+          REPS: '3'
+        run: |
+          [ -n "$(ls "$RUNNER_TEMP"/apk7/*.apk 2>/dev/null)" ] && export APK7="$RUNNER_TEMP/apk7"
+          timeout 2600 node tests/cores-default.mjs 2>&1 | tee cores-default.log; grep -q 'RESULT OK' cores-default.log
+      - name: Summary
+        if: always()
+        run: sed -n '/=== SUMMARY ===/,$p' cores-default.log

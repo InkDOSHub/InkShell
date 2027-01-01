@@ -1,7 +1,7 @@
 /* X86-WINE-PAGE step 4 test (MIT): x86jit's Wine memory mode (X86_MEM=wine) on the page path (x86run). Static x86-64
  * musl. One line per check; m3-inkshell.mjs runs it in the shell with and without X86_MEM=wine.
  *   hold S : a live Wine-sized process for S seconds (memory budget: how many fit in one page)
- *   probe  : "probe: x86jit=1 wine=1" when this process runs on x86jit (its /proc/self/maps is the stub's, inkwasi)
+ *   probe  : "probe: x86jit=1 wine=1" when this process runs on x86jit (its /proc/self/comm is the stub's)
  *            in the Wine layout (an mmap(NULL) lands in area H, 8 GB .. 10 GB)
  *   (none) : Wine-like maps (KUSER_SHARED_DATA at 0x7ffe0000, a 1 GB PROT_NONE low reserve with a committed part, an
  *            mmap(NULL) block), then fork: the child must see them and its writes must not reach the parent; then
@@ -23,16 +23,13 @@
 #endif
 extern char **environ;
 static char *self;
-/* x86jit forwards /proc/self/maps to the kernel, which shows the stub (inkwasi); qemu shows the program's own maps.
- * (getpid is no test since X86-BRIDGE-SIG: x86jit answers the stub's real pid.) */
+/* on x86jit this process is the guest stub (x86run or /usr/lib/inksoc/inkwasi), so the kernel names it so in /proc/self/comm;
+   under qemu-x86_64 (binfmt_misc) it is this program's name. Before X86-BRIDGE-SIG (#1063) x86jit's getpid answered 1000. */
 static int on_x86jit(void) {
-  static char buf[65536];
-  FILE *f = fopen("/proc/self/maps", "r");
-  if (!f) return 0;
-  size_t n = fread(buf, 1, sizeof buf - 1, f);
-  fclose(f);
-  buf[n] = 0;
-  return strstr(buf, "inksoc/inkwasi") != 0;
+  char c[32] = { 0 };
+  FILE *f = fopen("/proc/self/comm", "r");
+  if (f) { if (!fgets(c, sizeof c, f)) c[0] = 0; fclose(f); }
+  return getpid() == 1000 || !strcmp(c, "inkwasi\n") || !strcmp(c, "x86run\n");
 }
 static int probe(void) {
   char *p = mmap(0, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

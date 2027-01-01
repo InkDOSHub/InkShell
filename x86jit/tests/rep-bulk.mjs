@@ -1,6 +1,7 @@
 // X86-WEBKIT-MEM: the interpreter's bulk rep stos / rep movs (cpu/interp.mjs repBulk) against the element loop it
 // replaces, on random cases: every width, rep and repne, counts 0..5000 and huge, overlapping and disjoint movs both
-// ways, ranges that end at or cross the window's end (fault). Compares registers, rip, icount, the error and the bytes.
+// ways, ranges that end at or cross the window's end (fault); X86-STD-DF: DF = 0 and 1. Compares registers, rip,
+// icount, the error and the bytes.
 // usage: node x86jit/tests/rep-bulk.mjs [cases]   Ends with === SUMMARY ===.
 import { makeMachine, interpBlock, setRepBulk, BASE } from '../core.mjs';
 
@@ -53,7 +54,10 @@ for (let c = 0; c < N; c++) {
   // where: inside, or near the window's end (the range may cross it)
   const nearEnd = rnd(4) === 0,
     n = counts(nearEnd);
-  const base = nearEnd ? END - BigInt(rnd(4096) + 1) : D1 + BigInt(rnd(4096));
+  // X86-STD-DF: DF = 1 (down) in half the cases; down, "near the end" is near the window's start
+  const down = rnd(2) === 1,
+    edge = down ? BASE + BigInt(rnd(4096)) : END - BigInt(rnd(4096) + 1);
+  const base = nearEnd ? edge : D1 + BigInt(rnd(4096));
   const src = base + BigInt(rnd(2) ? rnd(64) - 32 : rnd(20000) - 10000),
     dst = base;
   const fill = rnd(256);
@@ -67,6 +71,7 @@ for (let c = 0; c < N; c++) {
       shi = Math.min(WIN + WIN_SIZE, slo + 32768);
     for (let j = slo; j < shi; j++) m.u8[j] = (j * 31 + fill) & 255;
     m.q.fill(0n, 0, 17);
+    m.q[26] = down ? 1n : 0n; // cpu/fpstate.mjs Q_DF
     m.q[0] = 0x0102030405060708n ^ BigInt(fill);
     m.q[1] = n;
     m.q[6] = src;
@@ -82,7 +87,7 @@ for (let c = 0; c < N; c++) {
     }
     t[i] += performance.now() - t0;
     res.push({
-      q: [...m.q.slice(0, 17)].join(','),
+      q: [...m.q.slice(0, 17), m.q[26]].join(','),
       ic: m.icount,
       err,
       mem: m.u8.slice(lo, hi),
@@ -100,7 +105,7 @@ for (let c = 0; c < N; c++) {
     fails++;
     if (fails < 10)
       console.log(
-        `DIFF case ${c}: ${p ? 'repne' : 'rep'} ${name} n=${n} dst=${dst.toString(16)} src=${src.toString(16)} ` +
+        `DIFF case ${c}: ${p ? 'repne' : 'rep'} ${name}${down ? ' (DF=1)' : ''} n=${n} dst=${dst.toString(16)} src=${src.toString(16)} ` +
           `q ${a.q === b.q} icount ${a.ic}/${b.ic} err '${a.err}'/'${b.err}' mem ${Buffer.compare(a.mem, b.mem) === 0}`,
       );
   }
