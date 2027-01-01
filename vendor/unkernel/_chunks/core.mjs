@@ -30705,7 +30705,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b13");
+	return import("./client.mjs?v=261211-8c60aa6.b14");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
@@ -35558,8 +35558,7 @@ var Exec = class {
 		}
 		this.bindSets(this.pass, refined || p.layout, this.gfx);
 		p.buffers.forEach((b, slot) => {
-			const vb = this.vbs.get(b.binding);
-			if (!vb) throw new Error(`vertex binding ${b.binding} not bound`);
+			const vb = this.vbs.get(b.binding) || this.nullVB(b);
 			if (this.bound.vbs[slot] === vb) return;
 			this.bound.vbs[slot] = vb;
 			this.pass.setVertexBuffer(slot, vb.buf, vb.offset);
@@ -35573,6 +35572,31 @@ var Exec = class {
 			}
 		}
 		return true;
+	}
+	nullVB(b) { // item KWVK-7C: zeros for a binding with no buffer; one buffer per device (tools/patch-unkernel-vk.mjs)
+		const d = b.desc;
+		let end = 0;
+		for (const a of d.attributes) {
+			const m = /^(float32|uint32|sint32|float16|unorm16|snorm16|uint16|sint16|unorm8|snorm8|uint8|sint8)x?([234])?/.exec(a.format);
+			const bytes = m ? ({ float32: 4, uint32: 4, sint32: 4 }[m[1]] || (m[1].endsWith("16") ? 2 : 1)) * (m[2] ? +m[2] : 1) : 4;
+			end = Math.max(end, a.offset + bytes);
+		}
+		const size = Math.min(1 << 20, Math.ceil(Math.max(32, end + d.arrayStride * 4096) / 4) * 4);
+		const zs = this.c.zeroVBs || (this.c.zeroVBs = /* @__PURE__ */ new Map());
+		let vb = zs.get(size);
+		if (!vb) {
+			vb = {
+				buf: this.dev.createBuffer({
+					size,
+					usage: BU.VERTEX,
+					label: "kwvk zero vertex buffer"
+				}),
+				offset: 0
+			};
+			zs.set(size, vb);
+			this.c.log(`kwvk: vertex binding ${b.binding} not bound: a zero buffer is bound (null descriptor, ${size} bytes)`);
+		}
+		return vb;
 	}
 	computePass() {
 		if (this.passKind === "compute") return this.pass;
@@ -36259,7 +36283,10 @@ var Exec = class {
 			case "vkCmdBindVertexBuffers2":
 				(k.buffers || []).forEach((id, i) => {
 					const binding = (k.firstBinding || 0) + i;
-					if (!id) return;
+					if (!id) {
+						this.vbs.delete(binding);
+						return;
+					}
 					this.vbs.set(binding, {
 						buf: this.buffer(id).buf,
 						offset: k.offsets?.[i] || 0

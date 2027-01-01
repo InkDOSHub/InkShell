@@ -351,7 +351,7 @@ if (process.env.DXVK) {
         'echo "-- loader and errors"; grep -vE "trace:|^d3d9|loaddll" run.log | grep -ivE "^\\[(host|wayland)\\]" | ' +
         "cut -c1-200 | awk '!s[$0]++' | head -30; " +
         'echo "-- last +vulkan calls"; grep "trace:vulkan" run.log | sed "s/^[0-9a-f]*:[0-9a-f]*://" | cut -c1-200 | tail -25; ' +
-        'wineserver -k 2>/dev/null; cd ~; grep -q "^d3d9 OK" run.log',
+        `wineserver -k 2>/dev/null; cd ~; grep -q "^d3d9 OK" ${d}/run.log`,
       (+(process.env.DXVK_ROW_S || 100) + 60) * 1000,
       150,
     );

@@ -215,7 +215,7 @@ function prefetchVulkan(host) {
   if (vkAsked(host))
     setTimeout(() => {
       for (const f of ['_chunks/vk-host.mjs', '_chunks/vk-shader.mjs', 'kwvk-naga.wasm'])
-        fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b13', location.href))
+        fetch(new URL('vendor/unkernel/' + f + '?v=261211-8c60aa6.b14', location.href))
           .then((r) => r.arrayBuffer())
           .catch(() => {});
     }, 6000);

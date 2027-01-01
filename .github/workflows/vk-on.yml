@@ -4,7 +4,7 @@ name: VK-ON guest Vulkan on WebGPU
 # device when the engine probes a canvas). vk=0: no kwvk device. default/nogpu: VK-DEFAULT, on without ?vk (tests/vk-on.mjs)
 on:
   pull_request:
-    paths: ['tests/vk-on.mjs', 'tests/vk-1d.mjs', 'tests/zink-one-index.mjs', 'tests/kwvk-d3d9a.mjs', 'tests/kwvk-d3d9b.mjs', 'tests/kwvk-7a.mjs', 'tests/kwvk-d3d9b-page.mjs', 'tests/kwvk-d3d9b/**', 'tools/patch-unkernel-vk.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'uk-*.js', 'vendor/unkernel/**', 'vendor/kwvk-icd/**']
+    paths: ['tests/vk-on.mjs', 'tests/vk-1d.mjs', 'tests/zink-one-index.mjs', 'tests/kwvk-d3d9a.mjs', 'tests/kwvk-d3d9b.mjs', 'tests/kwvk-7a.mjs', 'tests/kwvk-7c.mjs', 'tests/kwvk-d3d9b-page.mjs', 'tests/kwvk-d3d9b/**', 'tools/patch-unkernel-vk.mjs', '.github/workflows/vk-on.yml', 'unkernel.js', 'uk-*.js', 'vendor/unkernel/**', 'vendor/kwvk-icd/**']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: vk-on-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -44,6 +44,10 @@ jobs:
         if: ${{ matrix.vk == '1' }}
         timeout-minutes: 2
         run: node tests/kwvk-7a.mjs
+      - name: zero vertex buffer for a binding with no buffer bound (item KWVK-7C, tests/kwvk-7c.mjs)
+        if: ${{ matrix.vk == '1' }}
+        timeout-minutes: 2
+        run: node tests/kwvk-7c.mjs
       - name: Playwright 1.65.1 (Chromium)
         timeout-minutes: 12
         uses: ./.github/actions/playwright
