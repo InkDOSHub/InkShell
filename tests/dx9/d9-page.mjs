@@ -5,7 +5,9 @@
 // Harness copied from tests/x86-lse2/la-x.mjs (local Alpine mirror + Wisp relay; files at http://mirror.test/files/).
 // usage (repository root): BROWSER=webkit|chromium FILES=DIR(d3d9clear64.exe, d3d9clear32.exe) CACHE=DIR
 //   QUERY='&data=0&mem=4096&vk=1&wl=1' PW=.../playwright WS=.../ws node tests/dx9/d9-page.mjs
-// Ends with === SUMMARY ===.
+//   SKIP_D3D9=1 skips the D3D9 rows; ZINK_ROW_S=N stops each Zink D3D9 row after N s (default 180).
+// KWVK-GUEST-FIND: rows vk-before and vulkaninfo fail when vulkaninfo names no kwvk device (before Wine; after
+// winefex-setup + mesa-add). Ends with === SUMMARY ===.
 import http from 'node:http';
 import net from 'node:net';
 import fs from 'node:fs';
@@ -279,6 +281,15 @@ const KEYEXT =
   'GL_ARB_texture_non_power_of_two GL_ARB_occlusion_query GL_ARB_texture_mirror_clamp_to_edge GL_EXT_blend_equation_separate ' +
   'GL_EXT_blend_func_separate GL_ARB_draw_buffers GL_ARB_vertex_program GL_ARB_fragment_program GL_ARB_texture_float ' +
   'GL_EXT_transform_feedback GL_ARB_sampler_objects GL_ARB_polygon_offset_clamp GL_ARB_instanced_arrays GL_EXT_texture_sRGB';
+// 0. KWVK-GUEST-FIND: kwvk before Wine (v3.24 loader, as tests/vk-on.mjs), so a later miss is known to come from the setup
+const HASKW = 'vulkaninfo --summary 2>/dev/null | grep -qiE "deviceName *= *.*kwvk|driverName *= *.*kw"';
+const VKDIAG =
+  'apk list -I "vulkan-*" "mesa-vulkan*" 2>/dev/null | cut -d" " -f1 | paste -sd" "; ' +
+  'ls /usr/share/vulkan/icd.d /etc/vulkan/icd.d 2>&1 | paste -sd" "; ' +
+  'cat /usr/share/vulkan/icd.d/*kw*.json 2>/dev/null | tr -d "\\n "; echo; env | grep -E "^VK_" ; ' +
+  'VK_LOADER_DEBUG=error,warn,driver vulkaninfo --summary 2>&1 | ' +
+  'grep -iE "deviceName|driverName|apiVersion|ERROR|WARNING|Found|icd|kw" | cut -c1-200 | awk \'!s[$0]++\' | head -30';
+await step('vk-before', `apk add vulkan-loader vulkan-tools 2>&1 | tail -1; ${VKDIAG}; ${HASKW}`, 600000);
 // 1. the product's one command (small disk here: trims, but keeps the 13 Direct3D / OpenGL files)
 await step(
   'winefex-setup',
@@ -293,13 +304,16 @@ await step(
   `apk add ${E} vulkan-loader vulkan-tools mesa-dri-gallium mesa-utils mesa-demos 2>&1 | tail -2; apk info -v mesa-dri-gallium 2>/dev/null; df -m / | tail -1`,
   1800000,
 );
+await step('vk-diag', VKDIAG, 300000);
+// KWVK-GUEST-FIND: fails when the guest Vulkan loader no longer finds kwvk after winefex-setup + mesa-add
 await step(
   'vulkaninfo',
   'vulkaninfo --summary 2>&1 | grep -iE "deviceName|driverName|apiVersion" | head -4; ' +
     'vulkaninfo 2>/dev/null | grep -E "^\\s+(geometryShader|robustBufferAccess|shaderStorageImageWriteWithoutFormat|fillModeNonSolid|' +
     'shaderCullDistance|occlusionQueryPrecise|multiViewport|depthClamp|textureCompressionBC|shaderClipDistance|logicOp|' +
     'vertexPipelineStoresAndAtomics|independentBlend|fullDrawIndexUint32|imageCubeArray|sampleRateShading|depthBiasClamp)\\s+=" | ' +
-    'sort -u | tr -s " " | paste -sd" "',
+    'sort -u | tr -s " " | paste -sd" "; ' +
+    HASKW,
   300000,
 );
 // 3. Zink on kwvk: the compat profile WineD3D gets, and the extensions it reads
@@ -327,6 +341,17 @@ await step(
     'grep -iE "version|renderer|error|fail|could|unable" | grep -v "^EGL client" | head -8; done; done',
   600000,
 );
+// 3c. KWVK-GUEST-FIND: Zink's own reason when it does not start on kwvk (a report: the row never fails; no ZINK_DEBUG=validation:
+// Alpine has no validation layer, and Mesa then stops at "Failed to load validation layer")
+await step(
+  'zink-why',
+  'cat "$(command -v zink)" 2>/dev/null | grep -v "^#" | head -8; ' +
+    'for v in "zink" "env GALLIUM_DRIVER=zink MESA_LOADER_DRIVER_OVERRIDE=zink"; do echo "-- $v"; ' +
+    'wland $v env EGL_PLATFORM=surfaceless MESA_LOG_LEVEL=debug LIBGL_DEBUG=verbose timeout 60 eglinfo -B -p surfaceless 2>&1 | ' +
+    'grep -ivE "^\\[(host|vk|wayland)\\]" | grep -iE "zink|renderer|version string|error|fail|requir|missing|vk|device|driver" | ' +
+    "cut -c1-240 | awk '!s[$0]++' | head -25; done; true",
+  300000,
+);
 // 4. the D3D9 program through Wine's Wayland driver (GL through EGL), Zink and llvmpipe, 64-bit and 32-bit
 await step(
   'd3d9-files',
@@ -334,18 +359,21 @@ await step(
     `${W} wine reg add 'HKCU\\Software\\Wine\\Drivers' /v Graphics /d wayland /f; ${W} wineserver -w; cd ~`,
   600000,
 );
-for (const [n, pre, exe] of [
-  // llvmpipe first: in run 3 [container-Chromium] 01/01 the first Zink row hung > 15 min (Zink: vkCreateInstance
-  // VK_ERROR_INCOMPATIBLE_DRIVER in eglinfo) and the llvmpipe rows never ran; each row now stops after 180 s
-  ['d3d9-llvmpipe-64', 'env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe', 'd3d9clear64'],
-  ['d3d9-llvmpipe-32', 'env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe', 'd3d9clear32'],
-  ['d3d9-zink-64', 'zink', 'd3d9clear64'],
-  ['d3d9-zink-32', 'zink', 'd3d9clear32'],
-]) {
+for (const [n, pre, exe] of process.env.SKIP_D3D9
+  ? []
+  : [
+      // llvmpipe first: in run 3 [container-Chromium] 01/01 the first Zink row hung > 15 min (Zink: vkCreateInstance
+      // VK_ERROR_INCOMPATIBLE_DRIVER in eglinfo) and the llvmpipe rows never ran; each row now stops after 180 s
+      ['d3d9-llvmpipe-64', 'env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe', 'd3d9clear64'],
+      ['d3d9-llvmpipe-32', 'env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe', 'd3d9clear32'],
+      ['d3d9-zink-64', 'zink', 'd3d9clear64'],
+      ['d3d9-zink-32', 'zink', 'd3d9clear32'],
+    ]) {
   await step(
     n,
     `cd /tmp/d9; s=$(date +%s); wland ${pre} env WINEDEBUG=err+all,fixme-all,warn+d3d,warn+wgl,warn+waylanddrv,warn+opengl ` +
-      `timeout -s KILL 180 wine ${exe}.exe 60 > /tmp/d9/${n}.log 2>&1; r=$?; echo rc=$r wall_s=$(( $(date +%s) - s )); ` +
+      `timeout -s KILL ${/zink/.test(n) ? process.env.ZINK_ROW_S || 180 : 180} wine ${exe}.exe 60 > /tmp/d9/${n}.log 2>&1; ` +
+      `r=$?; echo rc=$r wall_s=$(( $(date +%s) - s )); ` +
       `grep -E "^d3d9" /tmp/d9/${n}.log; grep -E "err:|warn:(d3d|wgl|waylanddrv|opengl)" /tmp/d9/${n}.log | ` +
       `grep -vE "display_funcs_init|winemenubuilder|windowscodecs" | ` +
       `cut -c1-220 | sed "s/^[0-9a-f]*://" | awk '!seen[$0]++' | head -20; ` +

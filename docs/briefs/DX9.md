@@ -33,6 +33,20 @@ was not the cause: the compositor starts and `winewayland.drv` loads (its `wayla
 row. Still open: one llvmpipe `d3d9 OK` in the page (run 4 did not reach it), and why Zink found no Vulkan driver in
 run 4 (vulkaninfo printed nothing there either).
 
+**KWVK-GUEST-FIND (01/01):** Zink's `VK_ERROR_INCOMPATIBLE_DRIVER` and the empty `vulkaninfo` were not the setup: kwvk
+was missing **before** Wine too. The engine's canvas probe (`probeCanvas`, vendor core.mjs) ran beside every new
+renderer; in [container-Chromium] 159 (SwiftShader) its OffscreenCanvas present ends the WebGPU instance ("A valid
+external Instance reference no longer exists"), so the renderer's own device was destroyed at once. Fix: the probe runs
+once per page, before the device (`tools/patch-unkernel-vk.mjs`, tag `.b10`). Same query, [container-Chromium]:
+
+| run | vulkaninfo before Wine | after winefex-setup + mesa-add | eglinfo Zink | D3D9 llvmpipe 64 / 32 | D3D9 Zink |
+|---|---|---|---|---|---|
+| kgf-1 (main) | no device, 10 device losts | no device | `vkCreateInstance failed (VK_ERROR_INCOMPATIBLE_DRIVER)` | not run | not run |
+| kgf-3 (fix) | `kwvk (WebGPU)`, API 1.2.314 | `kwvk (WebGPU)`, 0 device losts | `eglInitialize failed` (no Vulkan error; Mesa 26.3.3 edge) | **`d3d9 OK`** 107 / 68 ms per frame | killed at 60 s |
+
+Still open: why Zink (edge Mesa 26.3.3) does not start on kwvk now that it sees it (row `zink-why`, a report); path A is
+not chosen, so this is only a check.
+
 ## 1. What Zink gives on kwvk
 
 [CI-Chromium] gl-zink run 51985472465 (26/12, `claude/gl-zink-webkit-*`; kwvk has not changed since, last commit #986):
