@@ -1243,12 +1243,12 @@ once("shaderLocation: a.location", "shaderLocation: locIn ? locIn[a.location] : 
 // pipeline puts the attributes its vertex declaration lacks on stream 16 (NullStreamIdx), compacts it to binding 1 with
 // stride 0, and binds VK_NULL_HANDLE there (Vulkan's null descriptor: reads give zeros). WebGPU refuses the draw
 // ("vertex binding 1 not bound"): the renderer binds a zeroed buffer of the binding's shape instead, and a null handle in
-// vkCmdBindVertexBuffers clears the binding it names.
+// vkCmdBindVertexBuffers clears the binding it names. One Exec runs one submit, so the zero buffer is kept on the device's
+// connection (this.c): made and logged once per device, not every frame.
 once(
   '\t\t\t\t\tconst binding = (k.firstBinding || 0) + i;\n\t\t\t\t\tif (!id) return;\n',
   '\t\t\t\t\tconst binding = (k.firstBinding || 0) + i;\n\t\t\t\t\tif (!id) {\n\t\t\t\t\t\tthis.vbs.delete(binding);\n\t\t\t\t\t\treturn;\n\t\t\t\t\t}\n',
 );
-once('\tvbs = /* @__PURE__ */ new Map();\n\tib;\n', '\tvbs = /* @__PURE__ */ new Map();\n\tzeroVBs = /* @__PURE__ */ new Map();\n\tib;\n');
 once(
   '\t\tp.buffers.forEach((b, slot) => {\n\t\t\tconst vb = this.vbs.get(b.binding);\n\t\t\tif (!vb) throw new Error(`vertex binding ${b.binding} not bound`);\n',
   '\t\tp.buffers.forEach((b, slot) => {\n\t\t\tconst vb = this.vbs.get(b.binding) || this.nullVB(b);\n',
@@ -1256,7 +1256,7 @@ once(
 once(
   '\t\treturn true;\n\t}\n\tcomputePass() {\n',
   '\t\treturn true;\n\t}\n' +
-    '\tnullVB(b) { // item KWVK-7C: a pipeline vertex binding with no buffer bound (VK_NULL_HANDLE: Vulkan\'s null descriptor, DXVK\'s dummy stream 16 for the attributes a vertex declaration lacks) reads zeros. WebGPU refuses the draw without a bound buffer: bind a zeroed one, the same values robustBufferAccess gives. DXVK\'s dummy binding has stride 0, so the buffer is small.\n' +
+    '\tnullVB(b) { // item KWVK-7C: zeros for a binding with no buffer; one buffer per device (tools/patch-unkernel-vk.mjs)\n' +
     '\t\tconst d = b.desc;\n' +
     '\t\tlet end = 0;\n' +
     '\t\tfor (const a of d.attributes) {\n' +
@@ -1265,7 +1265,7 @@ once(
     '\t\t\tend = Math.max(end, a.offset + bytes);\n' +
     '\t\t}\n' +
     '\t\tconst size = Math.min(1 << 20, Math.ceil(Math.max(32, end + d.arrayStride * 4096) / 4) * 4);\n' +
-    '\t\tlet vb = this.zeroVBs.get(size);\n' +
+    '\t\tconst zs = this.c.zeroVBs || (this.c.zeroVBs = /* @__PURE__ */ new Map());\n\t\tlet vb = zs.get(size);\n' +
     '\t\tif (!vb) {\n' +
     '\t\t\tvb = {\n' +
     '\t\t\t\tbuf: this.dev.createBuffer({\n' +
@@ -1275,7 +1275,7 @@ once(
     '\t\t\t\t}),\n' +
     '\t\t\t\toffset: 0\n' +
     '\t\t\t};\n' +
-    '\t\t\tthis.zeroVBs.set(size, vb);\n' +
+    '\t\t\tzs.set(size, vb);\n' +
     '\t\t\tthis.c.log(`kwvk: vertex binding ${b.binding} not bound: a zero buffer is bound (null descriptor, ${size} bytes)`);\n' +
     '\t\t}\n' +
     '\t\treturn vb;\n' +

@@ -34807,7 +34807,6 @@ var Exec = class {
 		dyn: []
 	};
 	vbs = /* @__PURE__ */ new Map();
-	zeroVBs = /* @__PURE__ */ new Map();
 	ib;
 	viewport;
 	scissor;
@@ -35574,7 +35573,7 @@ var Exec = class {
 		}
 		return true;
 	}
-	nullVB(b) { // item KWVK-7C: a pipeline vertex binding with no buffer bound (VK_NULL_HANDLE: Vulkan's null descriptor, DXVK's dummy stream 16 for the attributes a vertex declaration lacks) reads zeros. WebGPU refuses the draw without a bound buffer: bind a zeroed one, the same values robustBufferAccess gives. DXVK's dummy binding has stride 0, so the buffer is small.
+	nullVB(b) { // item KWVK-7C: zeros for a binding with no buffer; one buffer per device (tools/patch-unkernel-vk.mjs)
 		const d = b.desc;
 		let end = 0;
 		for (const a of d.attributes) {
@@ -35583,7 +35582,8 @@ var Exec = class {
 			end = Math.max(end, a.offset + bytes);
 		}
 		const size = Math.min(1 << 20, Math.ceil(Math.max(32, end + d.arrayStride * 4096) / 4) * 4);
-		let vb = this.zeroVBs.get(size);
+		const zs = this.c.zeroVBs || (this.c.zeroVBs = /* @__PURE__ */ new Map());
+		let vb = zs.get(size);
 		if (!vb) {
 			vb = {
 				buf: this.dev.createBuffer({
@@ -35593,7 +35593,7 @@ var Exec = class {
 				}),
 				offset: 0
 			};
-			this.zeroVBs.set(size, vb);
+			zs.set(size, vb);
 			this.c.log(`kwvk: vertex binding ${b.binding} not bound: a zero buffer is bound (null descriptor, ${size} bytes)`);
 		}
 		return vb;
