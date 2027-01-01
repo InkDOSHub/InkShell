@@ -8,6 +8,12 @@ BETA: 1.0 beta 1 is out. Open items: `docs/STATE.md`. Full text up to 31/12: `do
   and in the order of work. No Chrome function may break.
 - **"Esquece a 1.0" (owner 29/12):** x86 and Wine resume; the 28/12 audit-then-fixes order is set aside.
 - **Order (owner 31/12):** multi-core (default since #1083) > hello64 and hello32 in Wine > DX9 > DX11 > DX12.
+- **Where we are (01/01):** multi-core and hello64/hello32 done on the owner's iPhone. DX9 on path D (owner 01/01:
+  kwvk gets the features DXVK needs; WineD3D-on-Zink shortcut not chosen): D3D9 sample OK on the iPhone through WineD3D
+  on the CPU (23-26 ms/frame); DXVK 1.10.3 runs on kwvk in Safari (clear at 2.38 ms/frame), triangle next (KWVK-7C).
+  Plan: `docs/briefs/DX9.md` section 5 (rows 1-6 and 7a done). Stage 5 goes up to DX11; DX12 waits for WebGPU bindless.
+- **Memory with 4 cores (owner 01/01, deferred):** WebKit garbage grows with 4 cores, so a 1 GB guest peaks near 1.4 GB
+  in the tab; the owner runs 700-768 MB. Not investigated now.
 - **Main goal (owner 24/12):** the system lives around the Linux terminal, with WebKit features as its hardware.
 - **Goal (owner 19/12):** close to 1:1 with the Linux and macOS terminals, near native speed. Measured by COMPAT-SCORE
   (`tests/compat/compat.sh`, bigger is better) and realbench vs native (smaller is better); gaps go in `docs/LIMITS.md`.
