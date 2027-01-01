@@ -1061,10 +1061,98 @@ once(`code = ${chain};`, `code = cullToClip(${chain});`);
 // Row 6, shaderStorageImageWriteWithoutFormat: nothing to patch. The renderer already compiles a pipeline per format of
 // the bound storage image views (storageVariant, cached per format key) and the translator types an Unknown-format
 // storage image with it (format.<set>.<binding>).
+// KWVK-7A (path D row 7a, docs/briefs/DX9.md): dense shader locations per graphics pipeline. DXVK's D3D9 numbers a shader's
+// inputs and outputs by global linker slots (dxso_util.cpp RegisterLinkerSlot, up to 32), so a pipeline that uses 3 vertex
+// inputs can have them at locations 16-20, which WebGPU refuses (shaderLocation < maxVertexAttributes, 16). Only when a
+// pipeline has a location at or past the limit, its vertex inputs (and the matching VkVertexInputAttributeDescription
+// locations) are renumbered to 0..N-1 in order, and likewise the vertex outputs and fragment inputs together
+// (maxInterStageShaderVariables), in the SPIR-V before translation; attributes no vertex input reads are dropped then.
+// A pipeline that uses more locations than the limit is refused with a clear error. Pipelines within the limits are
+// left exactly as before.
+once("function fragmentInputs(code) {", `function shaderLocations(code) { // module-scope Input (1) and Output (3) variables with a Location: [location, span]
+	const out = { in: [], out: [] };
+	if (code.length < 20 || code.length & 3) return out;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return out;
+	const loc = new Map(), ptr = new Map(), span = new Map(), konst = new Map(), vars = [];
+	for (let i = 5; i < w.length; ) {
+		const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+		if (op === 71 && w[i + 2] === 30) loc.set(w[i + 1], w[i + 3]);
+		else if (op === 43) konst.set(w[i + 2], w[i + 3]);
+		else if (op === 24) span.set(w[i + 1], w[i + 3]);
+		else if (op === 28) span.set(w[i + 1], (span.get(w[i + 2]) || 1) * (konst.get(w[i + 3]) || 1));
+		else if (op === 32) ptr.set(w[i + 1], w[i + 3]);
+		else if (op === 59 && (w[i + 3] === 1 || w[i + 3] === 3)) vars.push([w[i + 2], w[i + 1], w[i + 3]]);
+		else if (op === 54) break;
+		i += n;
+	}
+	for (const [id, type, sc] of vars) {
+		const l = loc.get(id);
+		if (l !== void 0) out[sc === 1 ? "in" : "out"].push([l, span.get(ptr.get(type)) || 1]);
+	}
+	return out;
+}
+function denseLocations(list, limit, what) { // undefined when every location is below the limit, else { old: new }
+	if (!list.some(([l, n]) => l + n > limit)) return void 0;
+	const at = new Map();
+	for (const [l, n] of list) at.set(l, Math.max(at.get(l) || 0, n));
+	const map = {};
+	let next = 0;
+	for (const l of [...at.keys()].sort((a, b) => a - b)) for (let k = 0; k < at.get(l); k++) if (map[l + k] === void 0) map[l + k] = next++;
+	if (next > limit) throw new Error(\`\${what} use \${next} locations, more than WebGPU's limit of \${limit}\`);
+	return map;
+}
+function remapLocations(code, sc, map) { // the Location of each module-scope variable of storage class sc, through map
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	const vars = new Set(), decos = [];
+	for (let i = 5; i < w.length; ) {
+		const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+		if (op === 71 && w[i + 2] === 30) decos.push(i + 3);
+		else if (op === 59 && w[i + 3] === sc) vars.add(w[i + 2]);
+		else if (op === 54) break;
+		i += n;
+	}
+	for (const d of decos) if (vars.has(w[d - 2]) && map[w[d]] !== void 0) w[d] = map[w[d]];
+	return new Uint8Array(w.buffer);
+}
+function pipelineLocations(c, msg) { // the per-stage translate options of a graphics pipeline, undefined when none is needed
+	const vst = (msg.stages || []).find((x) => x.stage === 1);
+	const vm = vst && c.objs.get(vst.module);
+	if (vm?.t !== "shader") return void 0;
+	const fst = (msg.stages || []).find((x) => x.stage === 16);
+	const fm = fst && c.objs.get(fst.module);
+	const lim = c.dev.limits || {};
+	vm.locs ||= shaderLocations(vm.code);
+	const vin = denseLocations(vm.locs.in, lim.maxVertexAttributes || 16, "vertex shader inputs");
+	if (fm?.t === "shader") fm.locs ||= shaderLocations(fm.code);
+	const io = denseLocations([...vm.locs.out, ...fm?.t === "shader" ? fm.locs.in : []], lim.maxInterStageShaderVariables || 16, "vertex outputs and fragment inputs");
+	if (!vin && !io) return void 0;
+	return { vertex: { ...vin && { locIn: vin }, ...io && { locOut: io } }, fragment: io && { locIn: io }, io };
+}
+function fragmentInputs(code) {`);
+once(
+  "\t\t\tconst { relink, keepReadOnly, ...topts } = opts;\n\t\t\ttry {\n\t\t\t\tres = this.r.shaders.translate(m.code, topts);",
+  "\t\t\tconst { relink, keepReadOnly, locIn, locOut, ...topts } = opts;\n\t\t\ttry {\n\t\t\t\tlet code = m.code;\n" +
+    "\t\t\t\tif (locIn) code = remapLocations(code, 1, locIn);\n\t\t\t\tif (locOut) code = remapLocations(code, 3, locOut);\n" +
+    "\t\t\t\tres = this.r.shaders.translate(code, topts);",
+);
+once("\t\tconst out = [];\n\t\tlet arrays;\n", "\t\tconst out = [];\n\t\tconst locs = pipelineLocations(this, msg);\n\t\tlet arrays;\n");
+once("\t\t\tif (kind === \"vertex\") opts.flipY = !this.noFlip;\n", "\t\t\tif (kind === \"vertex\") opts.flipY = !this.noFlip;\n\t\t\tif (locs?.[kind]) Object.assign(opts, locs[kind]);\n");
+once(
+  "if (Object.keys(fm.inputs).length) opts.relink = fm.inputs;",
+  "if (Object.keys(fm.inputs).length) opts.relink = locs?.io ? Object.fromEntries(Object.entries(fm.inputs).map(([l, v]) => [locs.io[l] ?? l, v])) : fm.inputs;",
+);
+once("\tconst vi = msg.vertexInputState || {};\n", "\tconst vi = msg.vertexInputState || {};\n\tconst locIn = stages.find((st) => st.kind === \"vertex\")?.opts.locIn;\n");
+once(
+  "filter((a) => a.binding === b.binding).map((a) => {",
+  "filter((a) => a.binding === b.binding && (!locIn || locIn[a.location] !== void 0)).map((a) => {",
+);
+once("shaderLocation: a.location", "shaderLocation: locIn ? locIn[a.location] : a.location");
 fs.writeFileSync(f, s);
 console.log(
   `${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, ` +
     'VK-FIXES (null descriptors, one-element arrays), GL-ZINK-PRESENT (default Index 0), GL-ZINK-WEBKIT (stride-16 uniforms), ' +
     'KWVK-D3D9-A (occlusion counts), KWVK-GUEST-FIND (canvas probe once, before the device), ' +
-    'KWVK-D3D9-B (polygon modes LINE and POINT, cull distances as clip distances)',
+    'KWVK-D3D9-B (polygon modes LINE and POINT, cull distances as clip distances), ' +
+    'KWVK-7A (dense shader locations per pipeline)',
 );

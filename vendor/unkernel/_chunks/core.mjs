@@ -30705,7 +30705,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b12");
+	return import("./client.mjs?v=261211-8c60aa6.b13");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
@@ -37836,9 +37836,12 @@ var Conn = class {
 		if (!t) {
 			const t0 = performance.now();
 			let res;
-			const { relink, keepReadOnly, ...topts } = opts;
+			const { relink, keepReadOnly, locIn, locOut, ...topts } = opts;
 			try {
-				res = this.r.shaders.translate(m.code, topts);
+				let code = m.code;
+				if (locIn) code = remapLocations(code, 1, locIn);
+				if (locOut) code = remapLocations(code, 3, locOut);
+				res = this.r.shaders.translate(code, topts);
 				if (relink) res = {
 					...res,
 					wgsl: relinkVertexOutputs(res.wgsl, relink)
@@ -38254,6 +38257,7 @@ var Conn = class {
 	}
 	stages(msg, pushGroupOf, setLayouts = [], keepReadOnly = false) {
 		const out = [];
+		const locs = pipelineLocations(this, msg);
 		let arrays;
 		setLayouts.forEach((id, s) => {
 			const dsl = id ? this.objs.get(id) : void 0;
@@ -38287,6 +38291,7 @@ var Conn = class {
 			if (arrays) opts.arrays = arrays;
 			if (kind === "compute") opts.subgroupSize = this.subgroupSize;
 			if (kind === "vertex") opts.flipY = !this.noFlip;
+			if (locs?.[kind]) Object.assign(opts, locs[kind]);
 			const sm = this.get(st.module, "shader");
 			if (st.specializationInfo && !sm.specTypes) sm.specTypes = specTypes(sm.code);
 			const spec = specValues(st.specializationInfo, sm.specTypes);
@@ -38296,7 +38301,7 @@ var Conn = class {
 				const fm = fst && this.objs.get(fst.module);
 				if (fm?.t === "shader") {
 					fm.inputs ||= fragmentInputs(fm.code);
-					if (Object.keys(fm.inputs).length) opts.relink = fm.inputs;
+					if (Object.keys(fm.inputs).length) opts.relink = locs?.io ? Object.fromEntries(Object.entries(fm.inputs).map(([l, v]) => [locs.io[l] ?? l, v])) : fm.inputs;
 				}
 			}
 			const { module, res, check } = this.translate(sm, opts);
@@ -38355,6 +38360,66 @@ function b64(bytes) {
 	let s = "";
 	for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
 	return btoa(s);
+}
+function shaderLocations(code) { // module-scope Input (1) and Output (3) variables with a Location: [location, span]
+	const out = { in: [], out: [] };
+	if (code.length < 20 || code.length & 3) return out;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return out;
+	const loc = new Map(), ptr = new Map(), span = new Map(), konst = new Map(), vars = [];
+	for (let i = 5; i < w.length; ) {
+		const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+		if (op === 71 && w[i + 2] === 30) loc.set(w[i + 1], w[i + 3]);
+		else if (op === 43) konst.set(w[i + 2], w[i + 3]);
+		else if (op === 24) span.set(w[i + 1], w[i + 3]);
+		else if (op === 28) span.set(w[i + 1], (span.get(w[i + 2]) || 1) * (konst.get(w[i + 3]) || 1));
+		else if (op === 32) ptr.set(w[i + 1], w[i + 3]);
+		else if (op === 59 && (w[i + 3] === 1 || w[i + 3] === 3)) vars.push([w[i + 2], w[i + 1], w[i + 3]]);
+		else if (op === 54) break;
+		i += n;
+	}
+	for (const [id, type, sc] of vars) {
+		const l = loc.get(id);
+		if (l !== void 0) out[sc === 1 ? "in" : "out"].push([l, span.get(ptr.get(type)) || 1]);
+	}
+	return out;
+}
+function denseLocations(list, limit, what) { // undefined when every location is below the limit, else { old: new }
+	if (!list.some(([l, n]) => l + n > limit)) return void 0;
+	const at = new Map();
+	for (const [l, n] of list) at.set(l, Math.max(at.get(l) || 0, n));
+	const map = {};
+	let next = 0;
+	for (const l of [...at.keys()].sort((a, b) => a - b)) for (let k = 0; k < at.get(l); k++) if (map[l + k] === void 0) map[l + k] = next++;
+	if (next > limit) throw new Error(`${what} use ${next} locations, more than WebGPU's limit of ${limit}`);
+	return map;
+}
+function remapLocations(code, sc, map) { // the Location of each module-scope variable of storage class sc, through map
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	const vars = new Set(), decos = [];
+	for (let i = 5; i < w.length; ) {
+		const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+		if (op === 71 && w[i + 2] === 30) decos.push(i + 3);
+		else if (op === 59 && w[i + 3] === sc) vars.add(w[i + 2]);
+		else if (op === 54) break;
+		i += n;
+	}
+	for (const d of decos) if (vars.has(w[d - 2]) && map[w[d]] !== void 0) w[d] = map[w[d]];
+	return new Uint8Array(w.buffer);
+}
+function pipelineLocations(c, msg) { // the per-stage translate options of a graphics pipeline, undefined when none is needed
+	const vst = (msg.stages || []).find((x) => x.stage === 1);
+	const vm = vst && c.objs.get(vst.module);
+	if (vm?.t !== "shader") return void 0;
+	const fst = (msg.stages || []).find((x) => x.stage === 16);
+	const fm = fst && c.objs.get(fst.module);
+	const lim = c.dev.limits || {};
+	vm.locs ||= shaderLocations(vm.code);
+	const vin = denseLocations(vm.locs.in, lim.maxVertexAttributes || 16, "vertex shader inputs");
+	if (fm?.t === "shader") fm.locs ||= shaderLocations(fm.code);
+	const io = denseLocations([...vm.locs.out, ...fm?.t === "shader" ? fm.locs.in : []], lim.maxInterStageShaderVariables || 16, "vertex outputs and fragment inputs");
+	if (!vin && !io) return void 0;
+	return { vertex: { ...vin && { locIn: vin }, ...io && { locOut: io } }, fragment: io && { locIn: io }, io };
 }
 function fragmentInputs(code) {
 	const out = {};
@@ -39647,18 +39712,19 @@ function graphicsPipeline(c, msg) {
 	const stages = c.stages(msg, pl.setLayouts.length, pl.setLayouts);
 	const layout = c.pipelineLayout(msg.layout, stages);
 	const vi = msg.vertexInputState || {};
+	const locIn = stages.find((st) => st.kind === "vertex")?.opts.locIn;
 	const buffers = (vi.vertexBindingDescriptions || []).filter((b) => (vi.vertexAttributeDescriptions || []).some((a) => a.binding === b.binding)).sort((a, b) => a.binding - b.binding).map((b) => ({
 		binding: b.binding,
 		desc: {
 			arrayStride: b.stride,
 			stepMode: b.inputRate === 1 ? "instance" : "vertex",
-			attributes: (vi.vertexAttributeDescriptions || []).filter((a) => a.binding === b.binding).map((a) => {
+			attributes: (vi.vertexAttributeDescriptions || []).filter((a) => a.binding === b.binding && (!locIn || locIn[a.location] !== void 0)).map((a) => {
 				const f = vkFormat(a.format)?.vtx;
 				if (!f) throw new Error(`unsupported vertex format ${a.format}`);
 				return {
 					format: f,
 					offset: a.offset,
-					shaderLocation: a.location
+					shaderLocation: locIn ? locIn[a.location] : a.location
 				};
 			})
 		}

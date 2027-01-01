@@ -9,6 +9,7 @@
 //   point  polygon mode POINT: lit pixels
 //   cull   a cull distance of -1 at every vertex: lit pixels; cullp: +1 (drawn whole)
 //   store  a write-only storage image without format, the view R32_SFLOAT: texels that read back right out of 16
+//   loc    KWVK-7A: vertex inputs at locations 20 and 17, an output at 18: pixels lit blue, the centre pixel's r g b
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
 #include <dlfcn.h>
@@ -52,6 +53,7 @@ static PFN_vkCmdCopyImageToBuffer vkCmdCopyImageToBuffer;
 static PFN_vkCmdPipelineBarrier vkCmdPipelineBarrier;
 static PFN_vkCmdBindDescriptorSets vkCmdBindDescriptorSets;
 static PFN_vkCmdDispatch vkCmdDispatch;
+static PFN_vkCmdBindVertexBuffers vkCmdBindVertexBuffers;
 
 static uint32_t memtype(uint32_t bits, VkMemoryPropertyFlags want)
 {
@@ -96,6 +98,8 @@ static VkShaderModule shader(const uint32_t *code, size_t size)
 
 static VkRenderPass rp;
 static VkPipelineLayout gl;
+static const VkPipelineVertexInputStateCreateInfo *vin; // the next pipelines' vertex input (none when NULL)
+static VkBuffer vbuf; // bound at each draw when set
 static VkPipeline pipeline(VkShaderModule vs, VkShaderModule fs, VkPolygonMode mode)
 {
 	VkPipelineShaderStageCreateInfo st[2] = {
@@ -116,7 +120,7 @@ static VkPipeline pipeline(VkShaderModule vs, VkShaderModule fs, VkPolygonMode m
 	VkPipelineColorBlendStateCreateInfo cb = { .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
 		.attachmentCount = 1, .pAttachments = &ba };
 	VkGraphicsPipelineCreateInfo c = { .sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .stageCount = 2, .pStages = st,
-		.pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
+		.pVertexInputState = vin ? vin : &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
 		.pMultisampleState = &ms, .pColorBlendState = &cb, .layout = gl, .renderPass = rp };
 	VkPipeline p; CK(vkCreateGraphicsPipelines(dev, VK_NULL_HANDLE, 1, &c, NULL, &p));
 	return p;
@@ -140,6 +144,8 @@ static int draw(VkPipeline p, int indexed, float cull, uint8_t *lit)
 	vkCmdBeginRenderPass(cb, &rbi, VK_SUBPASS_CONTENTS_INLINE);
 	vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_GRAPHICS, p);
 	vkCmdPushConstants(cb, gl, VK_SHADER_STAGE_VERTEX_BIT, 0, 4, &cull);
+	VkDeviceSize vo = 0;
+	if (vbuf) vkCmdBindVertexBuffers(cb, 0, 1, &vbuf, &vo);
 	if (indexed) {
 		vkCmdBindIndexBuffer(cb, ib, 0, VK_INDEX_TYPE_UINT16);
 		vkCmdDrawIndexed(cb, 3, 1, 0, 0, 0);
@@ -218,7 +224,7 @@ int main(void)
 	DP(vkBindImageMemory); DP(vkMapMemory); DP(vkBeginCommandBuffer); DP(vkEndCommandBuffer); DP(vkQueueSubmit);
 	DP(vkQueueWaitIdle); DP(vkCmdBeginRenderPass); DP(vkCmdEndRenderPass); DP(vkCmdBindPipeline); DP(vkCmdPushConstants);
 	DP(vkCmdDraw); DP(vkCmdDrawIndexed); DP(vkCmdBindIndexBuffer); DP(vkCmdCopyImageToBuffer); DP(vkCmdPipelineBarrier);
-	DP(vkCmdBindDescriptorSets); DP(vkCmdDispatch);
+	DP(vkCmdBindDescriptorSets); DP(vkCmdDispatch); DP(vkCmdBindVertexBuffers);
 	vkGetDeviceQueue(dev, 0, 0, &q);
 	VkCommandPoolCreateInfo cpi = { .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT };
 	VkCommandPool pool; CK(vkCreateCommandPool(dev, &cpi, NULL, &pool));
@@ -316,6 +322,28 @@ int main(void)
 		for (int y = 0; y < 4; y++)
 			for (int x = 0; x < 4; x++) good += v[y * N + x] == x + 0.25f + 10.0f * y;
 		printf("D3D9B store good=%d/16 first=%g last=%g\n", good, v[0], v[3 * N + 3]);
+	}
+	{
+		// KWVK-7A: position at location 20, colour (RGBA8, blue) at 17, one attribute at 25 that the shader does not read
+		uint8_t *vb = hostbuf(64, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &vbuf);
+		const float xy[3][2] = { { -0.8f, -0.8f }, { 0.8f, -0.8f }, { 0.0f, 0.8f } };
+		const uint8_t blue[4] = { 0, 0, 255, 255 };
+		for (int i = 0; i < 3; i++) memcpy(vb + 12 * i, xy[i], 8), memcpy(vb + 12 * i + 8, blue, 4);
+		VkVertexInputBindingDescription vbd = { 0, 12, VK_VERTEX_INPUT_RATE_VERTEX };
+		VkVertexInputAttributeDescription va[3] = { { 20, 0, VK_FORMAT_R32G32_SFLOAT, 0 }, { 17, 0, VK_FORMAT_R8G8B8A8_UNORM, 8 },
+			{ 25, 0, VK_FORMAT_R32_SFLOAT, 0 } };
+		VkPipelineVertexInputStateCreateInfo lvi = { .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
+			.vertexBindingDescriptionCount = 1, .pVertexBindingDescriptions = &vbd, .vertexAttributeDescriptionCount = 3,
+			.pVertexAttributeDescriptions = va };
+		vin = &lvi;
+		VkPipeline pl = pipeline(shader(spv_loc_vert, sizeof spv_loc_vert), shader(spv_loc_frag, sizeof spv_loc_frag), VK_POLYGON_MODE_FILL);
+		vin = NULL;
+		draw(pl, 0, 0, lit);
+		int n = 0;
+		for (int i = 0; i < N * N; i++) n += px[i * 4 + 2] > 128 && px[i * 4] < 128;
+		const uint8_t *c = px + (12 * N + 16) * 4;
+		printf("D3D9B loc lit=%d r=%d g=%d b=%d\n", n, c[0], c[1], c[2]);
+		vbuf = VK_NULL_HANDLE;
 	}
 	printf("D3D9B end\n");
 	return 0;
