@@ -13,6 +13,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | KWVK-D3D9-B | this PR (`claude/kwvk-d3d9-b-1798820000`) | path D rows 4-6: kwvk reports fillModeNonSolid, shaderCullDistance (where clip-distances is), shaderStorageImageWriteWithoutFormat; merge if vk-on (incl. the new drawn-pixels job) is green and vk-scan-cts passes as many as main (167/328) | CI runs |
 | KWVK-GUEST-FIND | #1092 (`kwvk-guest-find`) | merge; then why Zink (edge Mesa 26.3.3) still fails `eglInitialize` on kwvk (a report row, `zink-why`) | - |
 | DX9-PHONE | this PR (`dx9-phone`) | owner's device check: page with `&wl=1`, then `winefex-test d3d9` (D3D9 sample on llvmpipe, 64 + 32-bit, `ms_per_frame`) | owner's iPhone run |
+| WINEFEX-RESTORE | this PR (`claude/winefex-restore-1798850000`) | `winefex-setup` brings back the Direct3D/OpenGL files an older setup trimmed (`apk fix`), and `wineboot -u` adds them to `~/.wine` | owner's iPhone: `winefex-setup && winefex-test d3d9` |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
 | DXVK-D3D9-TRY | this PR (`dxvk-d3d9-try`) | first run done (`docs/briefs/DX9.md` "DXVK on kwvk: first run"): 64-bit clear OK through DXVK, triangle refused (vertex location 16); 32-bit CreateDevice fails (WoW64 mapping). Next: kwvk rows 7a, 7b | - |
 | DATA-WRITE-ERRORS | branch `claude/data-write-errors-1798790000` | review and merge: folder close() warns and keeps unsaved changes; empty catches on user-data writes reviewed | - |
