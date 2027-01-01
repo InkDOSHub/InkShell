@@ -2,20 +2,86 @@
 # winefex-test: runs hello64.exe (64-bit x86, FEX ARM64EC) and hello32.exe (32-bit x86, FEX WoW64) under Wine with
 # FEX's default settings (TSO on), after winefex-setup. Each prints "hello-exe bits=N sum=2842895744 loop_ms=T"
 # (T = time of a 100-million-step x86 loop inside the program; smaller is faster) and this adds the whole run's time.
+# winefex-test d3d9 (item DX9-PHONE): the Direct3D 9 sample (tests/dx9/d3d9clear.c: clear, one triangle, read back,
+# 60 frames) through Wine's WineD3D -> OpenGL -> Mesa llvmpipe (CPU), in a Wayland window (page opened with &wl=1),
+# 64-bit and 32-bit. It fetches winefex/d3d9clear.tar.gz from InkShell's site (dl site:, 48 KB, sha256 checked) and
+# Mesa's drivers (apk: mesa-dri-gallium, from the same Alpine edge as Wine) when missing, and sets Wine's display
+# driver to Wayland (HKCU\Software\Wine\Drivers Graphics=wayland); a second run writes nothing.
+# Each run prints "d3d9 OK bits=N ... ms_per_frame=T" (smaller is faster) and its whole time; a failed run shows the
+# last lines Wine printed (WINEDEBUG=err+all,... for more). WINEFEX_D9_S=N stops each run after N s (default 900).
 S=/usr/local/share/winefex
-case $1 in -h|--help) echo "usage: winefex-test   (after winefex-setup)"; exit 0 ;; esac
+D9PKG=d3d9clear.tar.gz
+D9SHA=fa80845c7bb362fdc4e0f52eddc802529c8e2860b682bd32a3ba1e4d5abddffd
+case $1 in
+  -h|--help) echo "usage: winefex-test        hello64.exe + hello32.exe (after winefex-setup)"
+    echo "       winefex-test d3d9   the Direct3D 9 sample on llvmpipe, 64-bit + 32-bit (page with &wl=1)"; exit 0 ;;
+  ''|d3d9) ;;
+  *) echo "winefex-test: unknown mode '$1' (try: winefex-test --help)" >&2; exit 2 ;;
+esac
 [ -f $S/hello64.exe ] && command -v wine > /dev/null || { echo "winefex-test: run winefex-setup first" >&2; exit 1; }
 export WINEDEBUG=${WINEDEBUG--all}
+now() { cut -d' ' -f1 /proc/uptime; }
+since() { awk -v a="$1" -v b="$(now)" 'BEGIN{printf "%.1f", b-a}'; }
 bad=0
-for e in hello64 hello32; do
-  t0=$(cut -d' ' -f1 /proc/uptime)
-  out=$(cd $S && timeout 1200 wine $e.exe 2>&1 | tr -d '\r' | grep 'hello-exe')
-  t1=$(cut -d' ' -f1 /proc/uptime)
-  s=$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.1f", b-a}')
+
+if [ "$1" != d3d9 ]; then
+  for e in hello64 hello32; do
+    t0=$(now)
+    out=$(cd $S && timeout 1200 wine $e.exe 2>&1 | tr -d '\r' | grep 'hello-exe')
+    s=$(since "$t0")
+    case $out in
+      *sum=2842895744*) echo "$out run_s=$s" ;;
+      *) echo "$e.exe: FAIL after $s s (see: cd $S && WINEDEBUG=err wine $e.exe)"; bad=1 ;;
+    esac
+  done
+  [ $bad = 0 ] && echo "winefex-test: OK" || echo "winefex-test: FAIL"
+  exit $bad
+fi
+
+# ---- d3d9
+fail() { echo "winefex-test d3d9: FAIL: $*"; exit 1; }
+# a window needs the page's Wayland display: the kernel gets kw.wayland=1 only when the page has ?wl=1 (remembered after)
+grep -q 'kw.wayland=1' /proc/cmdline && command -v wland > /dev/null ||
+  fail "no window display: open InkShell once with &wl=1 at the end of its address (example: https://inkterminal.github.io/InkShell/?wl=1), then run winefex-test d3d9 again"
+asroot() { if [ "$(id -u)" = 0 ]; then "$@"; else sudo "$@"; fi; }
+if [ "$(cat $S/.d3d9sha 2>/dev/null)" != "$D9SHA" ] || [ ! -f $S/d3d9clear64.exe ] || [ ! -f $S/d3d9clear32.exe ]; then
+  echo "winefex-test d3d9: fetching the sample from InkShell's site (winefex/$D9PKG, 48 KB)"
+  tmp=/tmp/d3d9clear.$$; trap 'rm -f $tmp' EXIT
+  dl "site:winefex/$D9PKG" $tmp > /dev/null || fail "could not download winefex/$D9PKG (offline?)"
+  set -- $(/bin/busybox sha256sum $tmp); [ "$1" = "$D9SHA" ] || fail "winefex/$D9PKG: wrong sha256 (expected $D9SHA)"
+  asroot sh -c "tar -xzf $tmp -C / && echo $D9SHA > $S/.d3d9sha" || fail "could not unpack winefex/$D9PKG (disk full?)"
+  rm -f $tmp
+fi
+# llvmpipe lives in Mesa's gallium driver package; Wine's own dependencies do not pull it. Same edge Mesa as Wine.
+if ! apk info -e mesa-dri-gallium > /dev/null 2>&1; then
+  m=$(grep -m1 -E '^[^#].*/main/?$' /etc/apk/repositories) || fail "no main repository in /etc/apk/repositories"
+  m=${m%/}; b=${m%/main}; b=${b%/*}
+  echo "winefex-test d3d9: apk add mesa-dri-gallium (Mesa's OpenGL drivers, llvmpipe; from $b/edge)"
+  asroot apk add -q --no-progress -X "$b/edge/main" -X "$b/edge/community" mesa-dri-gallium ||
+    fail "apk add mesa-dri-gallium failed (offline? see above)"
+fi
+P=${WINEPREFIX:-$HOME/.wine}
+if ! grep -qi '"Graphics"="wayland"' "$P/user.reg" 2>/dev/null; then
+  echo "winefex-test d3d9: Wine's display driver -> Wayland (HKCU\\Software\\Wine\\Drivers Graphics=wayland)"
+  wine reg add 'HKCU\Software\Wine\Drivers' /v Graphics /d wayland /f > /dev/null 2>&1; wineserver -w
+  grep -qi '"Graphics"="wayland"' "$P/user.reg" 2>/dev/null || fail "could not set Wine's display driver (wine reg add)"
+fi
+L=/tmp/winefex-d3d9.$$.log; trap 'rm -f $L' EXIT
+dbg=$WINEDEBUG; [ "$dbg" = -all ] && dbg=err+all,fixme-all   # errors kept for the failure lines
+for e in d3d9clear64 d3d9clear32; do
+  t0=$(now)
+  (cd $S && WINEDEBUG=$dbg wland env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe \
+    timeout -s KILL ${WINEFEX_D9_S:-900} wine $e.exe 60) > $L 2>&1
+  r=$?
+  out=$(tr -d '\r' < $L | grep '^d3d9 ' | tail -1)
+  s=$(since "$t0")
+  wineserver -k 2> /dev/null
   case $out in
-    *sum=2842895744*) echo "$out run_s=$s" ;;
-    *) echo "$e.exe: FAIL after $s s (see: cd $S && WINEDEBUG=err wine $e.exe)"; bad=1 ;;
+    'd3d9 OK'*) echo "$out run_s=$s" ;;
+    *) echo "$e.exe: FAIL after $s s (exit $r): ${out:-no d3d9 line}; last lines:"
+      tr -d '\r' < $L | grep -v '^$' | tail -8 | cut -c1-200 | sed 's/^/  /'; bad=1 ;;
   esac
 done
-[ $bad = 0 ] && echo "winefex-test: OK" || echo "winefex-test: FAIL"
+rm -f $L
+[ $bad = 0 ] && echo "winefex-test d3d9: OK" || echo "winefex-test d3d9: FAIL (a run above failed)"
 exit $bad
