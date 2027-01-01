@@ -1,5 +1,5 @@
 name: JIT-FUZZ random A64 programs, the engine's JIT against its interpreter (tests/jit-fuzz)
-# Manual, a long run (8 jobs in V8 + 2 in WebKit's JavaScriptCore): only 00h-07h Sao Paulo (docs/MANAGERS.md, CI budget). docs/JIT-FUZZ.md has the method.
+# Manual, a long run (8 jobs in V8 + 2 in WebKit's JavaScriptCore): only 00h-07h Sao Paulo (AGENTS.md, CI budget). docs/JIT-FUZZ.md has the method.
 on:
   workflow_dispatch:
     inputs:

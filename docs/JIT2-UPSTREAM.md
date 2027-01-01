@@ -33,7 +33,7 @@ For the three picks below, the rejected hunks on our jit2 tree are few (counted 
 ## Picks: port these first (at most 3)
 
 Our worst programs (RAW-SET 25/12, run 51792917486, WebKit, times native, smaller is better): sh loop 30.1x,
-python3 18.0x, GBA 16.6x. JIT-SPLIT/JIT-HOPS (`ROADMAP.md`, JIT2 row): jumps between compiled modules are 37-86 per
+python3 18.0x, GBA 16.6x. JIT-SPLIT/JIT-HOPS (`docs/history/ROADMAP-until-2026-12-31.md`, JIT2 row): jumps between compiled modules are 37-86 per
 1000 instructions, about 20-50% of the time, and **without tail calls (the iPhone/iPad setting) a jump costs about 2x**.
 
 | rank | upstream | what | why first | gain (expected, not measured here) | risk / cost |
