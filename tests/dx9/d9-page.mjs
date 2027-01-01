@@ -10,6 +10,9 @@
 //   committed: FILES also holds dxvk64-d3d9.dll and dxvk32-d3d9.dll from the release tarball) as a native override next
 //   to each exe, on kwvk, 64-bit and 32-bit, with DXVK_LOG_LEVEL=info, VK_LOADER_DEBUG=error,warn and Wine's +vulkan.
 //   DXVK_ROW_S=N stops each row after N s (default 100). KWVK_ICD_GZ=FILE serves FILE as the guest ICD (a probe build).
+//   PHONE=1 (item DX9-PHONE): only the owner's device check, the product's commands as typed on the phone:
+//   winefex-setup, then `winefex-test d3d9` (it fetches winefex/d3d9clear.tar.gz from the page's server with dl site:,
+//   adds mesa-dri-gallium, sets Wine's Wayland driver, runs both samples on llvmpipe), then once more (writes nothing).
 // KWVK-GUEST-FIND: rows vk-before and vulkaninfo fail when vulkaninfo names no kwvk device (before Wine; after
 // winefex-setup + mesa-add). Ends with === SUMMARY ===.
 import http from 'node:http';
@@ -291,6 +294,22 @@ function summary(what) {
   }
   console.log(`RESULT ${bad ? 'FAIL' : 'OK'} ${res.length - bad}/${res.length} steps`);
   return bad;
+}
+if (process.env.PHONE) {
+  await step(
+    'winefex-setup',
+    's=$(date +%s); winefex-setup > /tmp/ws.log 2>&1; r=$?; tail -4 /tmp/ws.log; echo rc=$r wall_s=$(( $(date +%s) - s )); [ $r = 0 ]',
+    3600000,
+  );
+  // each sample run stops after 120 s here (the phone's default is 900 s); the second run must write nothing
+  const D9 = 'df -m / | tail -1; WINEFEX_D9_S=120 winefex-test d3d9; r=$?; df -m / | tail -1; [ $r = 0 ]';
+  const r1 = await step('winefex-test-d3d9', D9, 330000);
+  if (r1?.rc === 0) await step('winefex-test-d3d9-again', D9, 330000);
+  const bad = summary('DX9-PHONE');
+  await h.close();
+  await browser.close();
+  srv.close();
+  process.exit(bad ? 1 : 0);
 }
 if (process.env.DXVK) {
   // the DXVK 1.10.3 D3D9 features (src/d3d9/d3d9_device.cpp GetDeviceFeatures) as kwvk reports them in this browser

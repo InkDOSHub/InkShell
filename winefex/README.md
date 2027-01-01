@@ -16,6 +16,11 @@ FEX runs with its default settings (TSO on; needs the page CPU's LSE2, #1085). A
 Cost (test page, container, `&data=0&mem=4096`): downloads 422 MB (Alpine) + 3 MB; 1484 MB of the disk after it (Wine 775 MB,
 `~/.wine` 704 MB); needs 1700 MB free while installing (checked before `apk`); 111 s in WebKit, 93 s in Chromium.
 `winefex-test` runs `hello64.exe` and `hello32.exe` and prints `hello-exe bits=N sum=2842895744 loop_ms=T run_s=S`.
+`winefex-test d3d9` (item DX9-PHONE; page opened with `&wl=1`) fetches `d3d9clear.tar.gz` (48 KB, `dl site:`, sha256
+checked: the Direct3D 9 sample `tests/dx9/d3d9clear.c` as `d3d9clear64.exe` / `d3d9clear32.exe` with its source), adds
+`mesa-dri-gallium` (edge) when missing, sets Wine's display driver to Wayland, and runs both on Mesa llvmpipe:
+`d3d9 OK bits=N ... ms_per_frame=T run_s=S`. Rebuild it: `sh winefex/d3d9-build.sh` (deterministic), then `D9SHA=` in
+`overlay/usr/local/bin/winefex-test`, `sh overlay/build.sh`, and the `?v=` of `overlay.tar`.
 
 Rebuild the archive: `EXE=DIR sh winefex/build.sh` (DIR with the two exes; without it mingw-w64 builds them), then
 update `SHA=` in `overlay/usr/local/bin/winefex-setup`, `sh overlay/build.sh`, and the `?v=` of `overlay.tar`.
