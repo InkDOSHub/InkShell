@@ -326,7 +326,12 @@ if (PHASE === 'x') {
 } else if (PHASE === 'w') {
   // WINE-FEX-PKG: the owner's one command through the product path: winefex-setup (apk from the mirror, the FEX DLLs
   // with dl site: from the page's own server, sha256 checked), then winefex-test; a second setup must write nothing
-  await step('winefex-setup', 'echo $PATH; ls -la /usr/local/bin/winefex* /etc/apk/cache 2>&1; df -m / | tail -1; s=$(date +%s); winefex-setup; echo rc=$? wall_s=$(( $(date +%s) - s )); df -m / | tail -1', 3600000);
+  await step(
+    'winefex-setup',
+    'ls -la /usr/local/bin/winefex* 2>&1; df -m / | tail -1; s=$(date +%s); winefex-setup; r=$?; ' +
+      'echo rc=$r wall_s=$(( $(date +%s) - s )); df -m / | tail -1; [ $r = 0 ]',
+    3600000,
+  );
   await step('winefex-test', 'winefex-test', 1800000);
   await step('winefex-setup-again', 'winefex-setup; r=$?; echo left=$(ls /tmp | grep -c winefex); [ $r = 0 ]', 600000);
 } else if (PHASE === 'b') {
