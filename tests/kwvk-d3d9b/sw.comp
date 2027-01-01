@@ -1,0 +1,6 @@
+#version 450
+// KWVK-D3D9-B: a write-only storage image without a format (the bound view is R32_SFLOAT)
+#extension GL_EXT_shader_image_load_formatted : enable
+layout(local_size_x = 4, local_size_y = 4) in;
+layout(set = 0, binding = 0) uniform writeonly image2D img;
+void main() { ivec2 p = ivec2(gl_GlobalInvocationID.xy); imageStore(img, p, vec4(float(p.x) + 0.25 + 10.0 * float(p.y))); }

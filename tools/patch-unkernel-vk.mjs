@@ -836,6 +836,28 @@ function uboVec4(code) {
 	out[3] = bound;
 	return new Uint8Array(Uint32Array.from(out).buffer);
 }
+// KWVK-D3D9-B row 5: a shader that declares capability CullDistance (33) and not ClipDistance (32) gets them swapped:
+// the CullDistance built-ins (4, variables and block members) become ClipDistance (3) and the unused ClipDistance ones
+// (glslang's gl_PerVertex always lists both) become CullDistance, which the translator accepts while unused. A shader
+// that uses both is left as it is.
+function cullToClip(code) {
+	if (code.length < 20 || code.length & 3) return code;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return code;
+	const bis = [], caps = [];
+	let clipCap = false;
+	for (let i = 5; i < w.length && (w[i] & 65535) !== 54; i += w[i] >>> 16 || 1) {
+		const op = w[i] & 65535;
+		const bi = op === 71 && w[i + 2] === 11 ? i + 3 : op === 72 && w[i + 3] === 11 ? i + 4 : 0;
+		if (bi && (w[bi] === 3 || w[bi] === 4)) bis.push(bi);
+		if (op === 17 && w[i + 1] === 33) caps.push(i + 1);
+		if (op === 17 && w[i + 1] === 32) clipCap = true;
+	}
+	if (!caps.length || clipCap) return code;
+	for (const bi of bis) w[bi] = 7 - w[bi];
+	for (const c of caps) w[c] = 32;
+	return new Uint8Array(w.buffer);
+}
 const passes = [oneElementIndex, defaultIndexDrop, uboScan, uboTargets, uboChains, uboVec4].join('\n');
 once('function spirv1dTo2d(code) {', `${passes}\nfunction spirv1dTo2d(code) {`);
 once(
@@ -859,9 +881,190 @@ function probeCanvasOnce(gpu) {
 }
 async function probeCanvas(gpu) {`);
 once('\t\t\t\tcanvas = probeCanvas(gpu);\n', '\t\t\t\tcanvas = Promise.resolve(await probeCanvasOnce(gpu));\n');
+// KWVK-D3D9-B (path D rows 4-6, docs/briefs/DX9.md): the guest ICD reports fillModeNonSolid, shaderCullDistance and
+// shaderStorageImageWriteWithoutFormat.
+// Row 4, fillModeNonSolid. WebGPU has no polygon modes. A POINT pipeline's triangles are drawn as a point list (the same
+// vertices). A LINE pipeline's triangles are drawn as a line list of their edges: a draw without indices takes a cached
+// index buffer built on the CPU (list, strip or fan order); an indexed draw takes one built by a compute pass before its
+// render pass (as the triangle fans are). Not the same as Vulkan: faces are not culled (the facing of a line is unknown),
+// except cull mode FRONT_AND_BACK; lines are 1 pixel wide; a strip or fan with primitive restart pads its list with
+// zero-length lines.
+once(
+  '\tif ((msg.rasterizationState || {}).polygonMode) c.log("kwvk: vkCreateGraphicsPipelines: ' +
+    'polygon modes other than FILL are unsupported (drawn filled)");\n',
+  '',
+);
+once(
+  '\t\ttopology: topo,\n\t\tdynamic: new Set(',
+  '\t\ttopology: topo,\n\t\tpolygonMode: [1, 2].includes(msg.rasterizationState?.polygonMode) ? ' +
+    'msg.rasterizationState.polygonMode : 0,\n\t\tdynamic: new Set(',
+);
+once(
+  '\tconst topo = TOPOLOGY[topoN];\n',
+  '\tconst topo = p.polygonMode && topoN >= 3 && topoN <= 5 ? p.polygonMode === 1 ? "line-list" : "point-list" : TOPOLOGY[topoN];\n',
+);
+once('const tri = topo.startsWith("triangle");', 'const tri = topo.startsWith("triangle") || !!p.polygonMode && topoN >= 3 && topoN <= 5;');
+once(
+  'return !!p && (effectiveExt(p, this.ext).topology ?? p.topology) === 5;',
+  `return !!p && !p.polygonMode && (effectiveExt(p, this.ext).topology ?? p.topology) === 5;
+	}
+	wire() { // 1: a LINE pipeline drawing triangles (their edges are drawn); 0 otherwise
+		const p = this.gfx.pipeline;
+		if (p?.polygonMode !== 1) return 0;
+		const t = effectiveExt(p, this.ext).topology ?? p.topology;
+		return t >= 3 && t <= 5 ? 1 : 0;
+	}
+	wireLists = new Map();
+	wireIndices(kind, n) { // the edges of triangles 0..n-1 without indices, in list (0), strip (1) or fan (2) order
+		const prims = kind === 0 ? Math.floor(n / 3) : Math.max(0, n - 2);
+		const all = this.c.r.wireIndex ||= [];
+		let w = all[kind];
+		if (!w || w.prims < prims) {
+			if (w) this.scratch.push(w.buf);
+			const count = Math.max(1024, 1 << Math.ceil(Math.log2(prims || 1)));
+			const buf = this.dev.createBuffer({ size: count * 24, usage: BU.INDEX, mappedAtCreation: true, label: "kwvk wireframe indices" });
+			const a = new Uint32Array(buf.getMappedRange());
+			for (let i = 0; i < count; i++) {
+				const x = kind === 0 ? 3 * i : kind === 1 ? i : 0, y = kind === 0 ? 3 * i + 1 : i + 1, z = kind === 0 ? 3 * i + 2 : i + 2;
+				a.set([x, y, y, z, z, x], i * 6);
+			}
+			buf.unmap();
+			all[kind] = w = { buf, prims: count };
+		}
+		return { ib: { buf: w.buf, offset: 0, format: "uint32" }, count: 6 * prims };
+	}
+	prepareWires(jobs) {
+		let total = 0;
+		const at = jobs.map((j) => {
+			const o = total;
+			total += alignUp(j.out * 4, ALIGN);
+			return o;
+		});
+		const out = this.dev.createBuffer({ size: total, usage: BU.INDEX | BU.STORAGE, label: "kwvk wireframe lists" });
+		this.scratch.push(out);
+		const h = wirePipeline(this.c);
+		const pass = this.enc.beginComputePass({ label: "kwvk wireframe lists" });
+		pass.setPipeline(h.pipeline);
+		jobs.forEach((j, n) => {
+			const isz = j.ib.format === "uint16" ? 2 : 4;
+			const start = j.ib.offset + j.first * isz;
+			const base = alignDown(start, ALIGN);
+			const size = Math.min(alignUp(start - base + j.count * isz, 4), j.ib.buf.size - base);
+			if (!(size > 0)) return;
+			const pb = this.params(new Uint32Array([start - base, j.count, isz, j.restart ? 1 : 0, size >> 2, j.kind, j.out, 0]), false);
+			pass.setBindGroup(0, this.dev.createBindGroup({ layout: h.bgl, entries: [
+				{ binding: 0, resource: { buffer: j.ib.buf, offset: base, size } },
+				{ binding: 1, resource: { buffer: out, offset: at[n], size: j.out * 4 } },
+				{ binding: 2, resource: { buffer: pb.buf, offset: pb.offset, size: pb.size } }
+			] }));
+			pass.dispatchWorkgroups(1);
+			this.wireLists.set(j.i, { ib: j.ib, buf: out, offset: at[n], count: j.out });
+		});
+		pass.end();
+	}
+	wireLog(what) {
+		if (this.c.wireLogged) return;
+		this.c.wireLogged = true;
+		this.c.log(\`kwvk: \${what} in polygon mode LINE: drawn as a line list of its indices (logged once)\`);`);
+once('\t\tthis.fanLists.clear();\n', '\t\tthis.fanLists.clear();\n\t\tthis.wireLists.clear();\n\t\tconst wires = [];\n');
+once(
+  '\t\t\t} else if (kc === "vkCmdDrawIndexed" && p && ib && (effectiveExt(p, ext).topology ?? p.topology) === 5) {',
+  `			} else if (kc === "vkCmdDrawIndexed" && p?.polygonMode === 1 && ib && [3, 4, 5].includes(effectiveExt(p, ext).topology ?? p.topology)) {
+				const count = k.indexCount;
+				const first = k.firstIndex || 0;
+				const kind = (effectiveExt(p, ext).topology ?? p.topology) - 3;
+				if (!(Number.isInteger(count) && count >= 3 && count <= 1 << 24 && Number.isInteger(first) && first >= 0)) continue;
+				const restart = kind > 0 && !!p.msg?.inputAssemblyState?.primitiveRestartEnable;
+				wires.push({ i, ib, first, count, kind, restart, out: 6 * (kind === 0 ? Math.floor(count / 3) : count - 2) });
+			} else if (kc === "vkCmdDrawIndexed" && p && !p.polygonMode && ib && (effectiveExt(p, ext).topology ?? p.topology) === 5) {`);
+once('\t\tif (!jobs.length) return;\n\t\tlet total = 0;', '\t\tif (wires.length) this.prepareWires(wires);\n\t\tif (!jobs.length) return;\n\t\tlet total = 0;');
+once('\t\t\t\tif (this.fan()) {\n\t\t\t\t\tif (!(k.vertexCount >= 0', `				if (this.wire()) {
+					if (!(k.vertexCount >= 0 && k.vertexCount <= 1 << 22)) throw new Error("wireframe vertex count out of range");
+					const t = effectiveExt(this.gfx.pipeline, this.ext).topology ?? this.gfx.pipeline.topology;
+					const wi = this.wireIndices(t - 3, k.vertexCount);
+					if (this.flushDraw(true, wi.ib)) this.pass.drawIndexed(wi.count, k.instanceCount ?? 1, 0, k.firstVertex || 0, k.firstInstance || 0);
+				} else if (this.fan()) {
+					if (!(k.vertexCount >= 0`);
+once('\t\t\t\tif (this.fan()) {\n\t\t\t\t\tconst f = this.fanLists.get(this.index);', `				if (this.wire()) {
+					const f = this.wireLists.get(this.index);
+					const ib = this.ib;
+					if (f && ib && f.ib.buf === ib.buf && f.ib.offset === ib.offset && f.ib.format === ib.format) {
+						if (this.flushDraw(true, { buf: f.buf, offset: f.offset, format: "uint32" }))
+							this.pass.drawIndexed(f.count, k.instanceCount ?? 1, 0, k.vertexOffset || 0, k.firstInstance || 0);
+						break;
+					}
+					if (k.indexCount >= 3) this.wireLog("vkCmdDrawIndexed not rewritten before its render pass");
+				}
+				if (this.fan()) {
+					const f = this.fanLists.get(this.index);`);
+const fanIndirect = '\t\t\t\tif (this.fan()) this.c.log("kwvk: indirect draws of triangle fans are unsupported (drawn as lists)");';
+once(fanIndirect, `${fanIndirect}\n\t\t\t\tif (this.wire()) this.wireLog("an indirect draw");`);
+once('function fanPipeline(c) {', `function wirePipeline(c) { // triangle indices (list, strip or fan) -> the line list of their edges
+	let h = c.r.helpers.get("wirelists");
+	if (h) return h;
+	const dev = c.dev;
+	const module = dev.createShaderModule({ label: "kwvk wireframe lists", code: \`
+struct P { start: u32, count: u32, isz: u32, restart: u32, words: u32, kind: u32, total: u32, pad: u32 }
+@group(0) @binding(0) var<storage, read> src: array<u32>;
+@group(0) @binding(1) var<storage, read_write> dst: array<u32>;
+@group(0) @binding(2) var<uniform> p: P;
+var<private> o: u32 = 0u;
+fn index(k: u32) -> u32 {
+	let b = p.start + k * p.isz;
+	let w = b >> 2u;
+	if (w >= p.words) { return 0u; }
+	if (p.isz == 2u) { return (src[w] >> ((b & 2u) * 8u)) & 0xffffu; }
+	return src[w];
+}
+fn edges(x: u32, y: u32, z: u32) {
+	if (o + 6u > p.total) { return; }
+	dst[o] = x; dst[o + 1u] = y; dst[o + 2u] = y; dst[o + 3u] = z; dst[o + 4u] = z; dst[o + 5u] = x;
+	o += 6u;
+}
+@compute @workgroup_size(1) fn main() {
+	let rv = select(0xffffffffu, 0xffffu, p.isz == 2u);
+	var have = 0u;
+	var a = 0u;
+	var b = 0u;
+	for (var k = 0u; k < p.count; k++) {
+		let v = index(k);
+		if (p.restart != 0u && v == rv) { have = 0u; continue; }
+		if (have == 0u) { a = v; }
+		else if (have == 1u) { b = v; }
+		else {
+			edges(a, b, v);
+			if (p.kind == 0u) { have = 0u; continue; }
+			if (p.kind == 1u) { a = b; }
+			b = v;
+		}
+		have += 1u;
+	}
+	for (; o < p.total; o++) { dst[o] = a; }
+}\` });
+	const bgl = dev.createBindGroupLayout({ entries: [
+		{ binding: 0, visibility: 4, buffer: { type: "read-only-storage" } },
+		{ binding: 1, visibility: 4, buffer: { type: "storage" } },
+		{ binding: 2, visibility: 4, buffer: { type: "uniform" } }
+	] });
+	h = { pipeline: dev.createComputePipeline({ layout: dev.createPipelineLayout({ bindGroupLayouts: [bgl] }), compute: { module, entryPoint: "main" } }), bgl };
+	c.r.helpers.set("wirelists", h);
+	return h;
+}
+function fanPipeline(c) {`);
+// Row 5, shaderCullDistance. WebGPU has no cull distances: cullToClip turns a shader's cull distances into clip distances
+// (naga refuses the CullDistance capability). A primitive with every vertex out (a distance < 0) is dropped, as Vulkan
+// does; one only partly out is clipped at distance 0, where Vulkan draws it whole. The ICD reports the feature only where
+// clip-distances exists. A shader that uses both clip and cull distances is left as it is (the translator refuses it).
+once('function spirv1dTo2d(code) {', `${cullToClip}\nfunction spirv1dTo2d(code) {`);
+const chain = 'uboVec4(defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice()))))';
+once(`code = ${chain};`, `code = cullToClip(${chain});`);
+// Row 6, shaderStorageImageWriteWithoutFormat: nothing to patch. The renderer already compiles a pipeline per format of
+// the bound storage image views (storageVariant, cached per format key) and the translator types an Unknown-format
+// storage image with it (format.<set>.<binding>).
 fs.writeFileSync(f, s);
 console.log(
   `${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, ` +
     'VK-FIXES (null descriptors, one-element arrays), GL-ZINK-PRESENT (default Index 0), GL-ZINK-WEBKIT (stride-16 uniforms), ' +
-    'KWVK-D3D9-A (occlusion counts), KWVK-GUEST-FIND (canvas probe once, before the device)',
+    'KWVK-D3D9-A (occlusion counts), KWVK-GUEST-FIND (canvas probe once, before the device), ' +
+    'KWVK-D3D9-B (polygon modes LINE and POINT, cull distances as clip distances)',
 );

@@ -98,7 +98,8 @@ t(
 );
 t(
   'the shader module goes through it (and through defaultIndexDrop and uboVec4)',
-  /code = uboVec4\(defaultIndexDrop\(oneElementIndex\(spirv1dTo2d\(code\.slice\(\)\)\)\)\);/.test(src),
+  // KWVK-D3D9-B wraps the chain in cullToClip
+  /code = cullToClip\(uboVec4\(defaultIndexDrop\(oneElementIndex\(spirv1dTo2d\(code\.slice\(\)\)\)\)\)\);/.test(src),
 );
 
 // 1b. GL-ZINK-PRESENT defaultIndexDrop: OpDecorate (op 71, 4 words) %id Location(30) n / Index(32) n

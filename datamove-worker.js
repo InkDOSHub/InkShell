@@ -1,6 +1,6 @@
 // item DATA-OPFS2: moves the saved /data disk from IndexedDB to OPFS with the SDK's migrateDataDisk. It needs a dedicated
 // worker (OPFS synchronous file handles). Messages: { log }, { p: { done, total } }, then { ok } or { err: { name, message } }.
-import { DATA_DISK_FENCE, dataDiskInfo, dataDiskStore, migrateDataDisk } from './vendor/unkernel/web.mjs?v=19';
+import { DATA_DISK_FENCE, dataDiskInfo, dataDiskStore, migrateDataDisk } from './vendor/unkernel/web.mjs?v=20';
 
 const WAIT_MS = 20000;
 
