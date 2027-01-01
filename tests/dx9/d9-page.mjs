@@ -6,6 +6,9 @@
 // usage (repository root): BROWSER=webkit|chromium FILES=DIR(d3d9clear64.exe, d3d9clear32.exe) CACHE=DIR
 //   QUERY='&data=0&mem=4096&vk=1&wl=1' PW=.../playwright WS=.../ws node tests/dx9/d9-page.mjs
 //   SKIP_D3D9=1 skips the D3D9 rows; ZINK_ROW_S=N stops each Zink D3D9 row after N s (default 180).
+//   PHONE=1 (item DX9-PHONE): only the owner's device check, the product's commands as typed on the phone:
+//   winefex-setup, then `winefex-test d3d9` (it fetches winefex/d3d9clear.tar.gz from the page's server with dl site:,
+//   adds mesa-dri-gallium, sets Wine's Wayland driver, runs both samples on llvmpipe), then once more (writes nothing).
 // KWVK-GUEST-FIND: rows vk-before and vulkaninfo fail when vulkaninfo names no kwvk device (before Wine; after
 // winefex-setup + mesa-add). Ends with === SUMMARY ===.
 import http from 'node:http';
@@ -274,6 +277,31 @@ await step(
   `cp /etc/apk/repositories /tmp/repos.orig; printf '${M}/v3.24/main\\n${M}/v3.24/community\\n' > /etc/apk/repositories; apk update 2>&1 | tail -3`,
   300000,
 );
+if (process.env.PHONE) {
+  await step(
+    'winefex-setup',
+    's=$(date +%s); winefex-setup > /tmp/ws.log 2>&1; r=$?; tail -4 /tmp/ws.log; echo rc=$r wall_s=$(( $(date +%s) - s )); [ $r = 0 ]',
+    3600000,
+  );
+  // each sample run stops after 120 s here (the phone's default is 900 s); the second run must write nothing
+  const D9 = 'df -m / | tail -1; WINEFEX_D9_S=120 winefex-test d3d9; r=$?; df -m / | tail -1; [ $r = 0 ]';
+  const r1 = await step('winefex-test-d3d9', D9, 330000);
+  if (r1?.rc === 0) await step('winefex-test-d3d9-again', D9, 330000);
+  clearInterval(timer);
+  console.log(`=== SUMMARY === ${TAG} DX9-PHONE total ${Math.round((Date.now() - t0) / 1000)} s`);
+  let bad = 0;
+  for (const r of res) {
+    if (r.rc !== 0) bad++;
+    console.log(
+      `${r.rc === 0 ? 'OK  ' : 'FAIL'} ${r.name} rc=${r.rc} ${r.s ?? '-'} s, RSS ${r.rss0}->${r.rssPeak} MB ${r.why || ''}`,
+    );
+  }
+  console.log(`RESULT ${bad ? 'FAIL' : 'OK'} ${res.length - bad}/${res.length} steps`);
+  await h.close();
+  await browser.close();
+  srv.close();
+  process.exit(bad ? 1 : 0);
+}
 const W = 'export WINEDEBUG=-all;';
 const E = `-X ${M}/edge/main -X ${M}/edge/community`;
 const KEYEXT =
