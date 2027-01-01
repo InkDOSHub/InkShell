@@ -7,6 +7,8 @@
 //   point: 1 to 3 lit pixels (the 3 vertices)
 //   cull: a cull distance of -1 at every vertex leaves no pixel; +1 draws as many as the filled triangle
 //   store: 16/16 texels of an R32_SFLOAT view read back the values written
+//   loc (KWVK-7A): vertex inputs at locations 20 and 17 and an output at 18 (past WebGPU's 16, renumbered by the
+//     renderer) draw the triangle in the attribute's colour, as many pixels as the filled one
 // Chromium headed under Xvfb with SwiftShader.   usage: HEADED=1 D3D9B_B64=d3d9b.b64 node tests/kwvk-d3d9b-page.mjs
 import http from 'node:http';
 import fs from 'node:fs';
@@ -185,6 +187,12 @@ try {
   } else ok('shaderCullDistance not reported (no clip-distances here): cull checks not run', true, 'skipped');
   const st = get('store') || {};
   ok('storage image without format (R32_SFLOAT view) reads back right', st.good === 16, `good=${st.good}/16`);
+  const lc = get('loc') || {};
+  ok(
+    'KWVK-7A: vertex inputs at locations 20 and 17, output at 18: the triangle drawn in the attribute colour',
+    lc.lit === fill.lit && lc.r === 0 && lc.g === 0 && lc.b === 255,
+    `lit=${lc.lit} (filled ${fill.lit}) centre=${lc.r},${lc.g},${lc.b}`,
+  );
 } catch (e) {
   err = String((e && e.message) || e);
   console.log('ERROR', err);
@@ -192,11 +200,11 @@ try {
 await ctx.close().catch(() => {});
 srv.close();
 fs.rmSync(profile, { recursive: true, force: true });
-const pass = !err && checks.length >= 9 && checks.every((c) => c.pass);
+const pass = !err && checks.length >= 10 && checks.every((c) => c.pass);
 console.log('\n=== SUMMARY ===');
 for (const c of checks) console.log(`| ${c.name} | ${c.pass ? 'OK' : 'FAIL'} | ${c.i} |`);
 console.log(
-  `[CI-Chromium SwiftShader] KWVK-D3D9-B: ${pass ? 'OK' : 'FAIL'} ` +
+  `[CI-Chromium SwiftShader] KWVK-D3D9-B + KWVK-7A: ${pass ? 'OK' : 'FAIL'} ` +
     `(${checks.filter((c) => c.pass).length}/${checks.length} checks${err ? ', error: ' + err : ''})`,
 );
 console.log(pass ? 'RESULT OK' : 'RESULT FAIL');

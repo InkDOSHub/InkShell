@@ -1061,10 +1061,189 @@ once(`code = ${chain};`, `code = cullToClip(${chain});`);
 // Row 6, shaderStorageImageWriteWithoutFormat: nothing to patch. The renderer already compiles a pipeline per format of
 // the bound storage image views (storageVariant, cached per format key) and the translator types an Unknown-format
 // storage image with it (format.<set>.<binding>).
+// KWVK-7A (path D row 7a, docs/briefs/DX9.md): dense shader locations per graphics pipeline. DXVK's D3D9 numbers a shader's
+// inputs and outputs by global linker slots (dxso_util.cpp RegisterLinkerSlot, up to 32), so a pipeline that uses 3 vertex
+// inputs can have them at locations 16-20, which WebGPU refuses (shaderLocation < maxVertexAttributes, 16); and its
+// fixed-function pipelines list attributes 0-17 (most on its stride-0 dummy binding 16) for a shader whose inputs stop at
+// 12. Only when a pipeline has a location at or past the limit (a shader input or an attribute), its vertex inputs (and
+// the matching VkVertexInputAttributeDescription locations) are renumbered to 0..N-1 in order (kept as they are when all
+// are below it), and likewise the vertex outputs and fragment inputs together (maxInterStageShaderVariables), in the
+// SPIR-V before translation; attributes no kept input reads are dropped. Only the inputs the entry point reads count
+// (an OpLoad or access chain in a function reachable from it): the others leave the interface with their attributes.
+// If more than the limit are read, inputs whose attributes read the same data (binding, offset, format and type) merge
+// into one. A pipeline that still uses more locations than the limit is refused with a clear error. Pipelines within
+// the limits are left exactly as before.
+once("function fragmentInputs(code) {", `function idOperands(w, i) { // word indexes of the operands that can be ids (literals of common instructions skipped)
+	const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+	const end = Math.min(n, { 61: 4, 62: 3, 63: 3, 79: 5, 81: 4, 82: 5, 246: 3, 247: 2, 251: 3 }[op] || n), r = [];
+	for (let k = 1; k < end; k++) if (op !== 12 || k !== 4) r.push(i + k);
+	return r;
+}
+function shaderLocations(code) { // module-scope Input (1) and Output (3) variables with a Location: [location, span]
+	const out = { in: [], out: [], vars: [] }; // vars: the inputs, [id, location, span, pointer type, read, pinned]
+	if (code.length < 20 || code.length & 3) return out;
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	if (w[0] !== 119734787) return out;
+	const loc = new Map(), ptr = new Map(), span = new Map(), konst = new Map(), vars = [], entry = [], pinned = new Set();
+	let i = 5;
+	for (; i < w.length; ) {
+		const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+		if (op === 71 && w[i + 2] === 30) loc.set(w[i + 1], w[i + 3]);
+		else if (op === 71 && w[i + 2] === 31) pinned.add(w[i + 1]);
+		else if (op === 15) entry.push(w[i + 2]);
+		else if (op === 43) konst.set(w[i + 2], w[i + 3]);
+		else if (op === 24) span.set(w[i + 1], w[i + 3]);
+		else if (op === 28) span.set(w[i + 1], (span.get(w[i + 2]) || 1) * (konst.get(w[i + 3]) || 1));
+		else if (op === 32) ptr.set(w[i + 1], w[i + 3]);
+		else if (op === 59 && (w[i + 3] === 1 || w[i + 3] === 3)) vars.push([w[i + 2], w[i + 1], w[i + 3]]);
+		else if (op === 54) break;
+		i += n;
+	}
+	const inputs = new Set(vars.filter((v) => v[2] === 1).map((v) => v[0])), fns = new Map();
+	let fn;
+	for (; i < w.length; ) { // the inputs each function loads or indexes, and the functions it calls
+		const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+		if (op === 54) fns.set(w[i + 2], (fn = { calls: [], refs: new Set() }));
+		else if (op === 57 && fn) fn.calls.push(w[i + 3]);
+		for (const k of op === 54 ? [] : idOperands(w, i)) {
+			if (!fn || !inputs.has(w[k])) continue;
+			fn.refs.add(w[k]);
+			if (!(k === i + 3 && (op === 61 || (op >= 65 && op <= 67))) && !(k === i + 2 && op === 63)) pinned.add(w[k]);
+		}
+		i += n;
+	}
+	const read = new Set(), seen = new Set(entry);
+	for (const id of seen) fns.get(id)?.refs.forEach((x) => read.add(x)), fns.get(id)?.calls.forEach((x) => seen.add(x));
+	for (const [id, type, sc] of vars) {
+		const l = loc.get(id);
+		if (l === void 0) continue;
+		const n = span.get(ptr.get(type)) || 1;
+		out[sc === 1 ? "in" : "out"].push([l, n]);
+		if (sc === 1) out.vars.push([id, l, n, type, +read.has(id), +pinned.has(id)]);
+	}
+	return out;
+}
+function vertexInputs(locs, vi, limit) { // past the limit: the inputs the shader reads, minus those that read the same data as another
+	const attrs = vi?.vertexAttributeDescriptions || []; // DXVK lists attributes 0-17 for a shader with no input past 12
+	if (!locs.in.some(([l, n]) => l + n > limit) && !attrs.some((a) => a.location >= limit)) return void 0;
+	const read = locs.vars.filter((v) => v[4]), drop = locs.vars.filter((v) => !v[4]).map((v) => v[0]), alias = {};
+	let kept = read;
+	if (read.reduce((s, v) => s + v[2], 0) > limit) { // merge inputs on the same binding, offset and format (DXVK's dummy binding)
+		const attr = new Map(attrs.map((a) => [a.location, a])), first = new Map();
+		kept = read.filter(([id, l, n, type, , pinned]) => {
+			const a = attr.get(l), key = a && [a.binding, a.offset, a.format, type].join();
+			if (n !== 1 || pinned || !a) return true;
+			if (!first.has(key)) return first.set(key, id), true;
+			alias[id] = first.get(key);
+			return false;
+		});
+	}
+	return { list: kept.map((v) => [v[1], v[2]]), drop, alias };
+}
+function trimInputs(code, drop, alias) { // inputs out of the interface: unread ones, and merged ones (their uses go to the kept input)
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	const gone = new Set([...(drop || []), ...Object.keys(alias || {}).map(Number)]), out = [...w.subarray(0, 5)];
+	const nul = (x) => !(x & 255 && x & 65280 && x & 16711680 && x & 4278190080), used = new Set();
+	let body = false;
+	for (let i = 5; i < w.length; i += w[i] >>> 16 || 1) { // unread inputs still used by a function no entry point calls
+		if ((w[i] & 65535) === 54) body = true;
+		if (body) for (const k of idOperands(w, i)) if (gone.has(w[k]) && alias?.[w[k]] === void 0) used.add(w[k]);
+	}
+	body = false;
+	for (let i = 5; i < w.length; ) {
+		const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+		let ins = [...w.subarray(i, i + n)];
+		i += n;
+		if (op === 54) body = true;
+		const id = op === 59 ? ins[2] : op === 71 || op === 5 ? ins[1] : 0;
+		if (!body && gone.has(id) && !used.has(id)) continue; // the variable, its decorations and name
+		if (op === 15) {
+			let k = 3;
+			while (k < ins.length && !nul(ins[k])) k++;
+			ins = [...ins.slice(0, k + 1), ...ins.slice(k + 1).filter((x) => !gone.has(x))];
+			ins[0] = (ins.length << 16) | op;
+		}
+		const k = !body || !alias ? 0 : op === 63 ? 2 : op === 61 || (op >= 65 && op <= 67) ? 3 : 0;
+		if (k && alias[ins[k]] !== void 0) ins[k] = alias[ins[k]];
+		out.push(...ins);
+	}
+	return new Uint8Array(Uint32Array.from(out).buffer);
+}
+function denseLocations(list, limit, what, always) { // undefined when every location is below the limit, else { old: new }
+	if (!list.some(([l, n]) => l + n > limit)) { // all below: unchanged (always: as a map, so other attributes drop)
+		if (!always) return void 0;
+		const map = {};
+		for (const [l, n] of list) for (let k = 0; k < n; k++) map[l + k] = l + k;
+		return map;
+	}
+	const at = new Map();
+	for (const [l, n] of list) at.set(l, Math.max(at.get(l) || 0, n));
+	const map = {};
+	let next = 0;
+	for (const l of [...at.keys()].sort((a, b) => a - b)) for (let k = 0; k < at.get(l); k++) if (map[l + k] === void 0) map[l + k] = next++;
+	if (next > limit) throw new Error(\`\${what} use \${next} locations, more than WebGPU's limit of \${limit}\`);
+	return map;
+}
+function remapLocations(code, sc, map) { // the Location of each module-scope variable of storage class sc, through map
+	const w = new Uint32Array(code.buffer.slice(code.byteOffset, code.byteOffset + code.length));
+	const vars = new Set(), decos = [];
+	for (let i = 5; i < w.length; ) {
+		const op = w[i] & 65535, n = w[i] >>> 16 || 1;
+		if (op === 71 && w[i + 2] === 30) decos.push(i + 3);
+		else if (op === 59 && w[i + 3] === sc) vars.add(w[i + 2]);
+		else if (op === 54) break;
+		i += n;
+	}
+	for (const d of decos) if (vars.has(w[d - 2]) && map[w[d]] !== void 0) w[d] = map[w[d]];
+	return new Uint8Array(w.buffer);
+}
+function pipelineLocations(c, msg) { // the per-stage translate options of a graphics pipeline, undefined when none is needed
+	const vst = (msg.stages || []).find((x) => x.stage === 1);
+	const vm = vst && c.objs.get(vst.module);
+	if (vm?.t !== "shader") return void 0;
+	const fst = (msg.stages || []).find((x) => x.stage === 16);
+	const fm = fst && c.objs.get(fst.module);
+	const lim = c.dev.limits || {};
+	vm.locs ||= shaderLocations(vm.code);
+	const vlim = lim.maxVertexAttributes || 16, vsel = vertexInputs(vm.locs, msg.vertexInputState, vlim);
+	const vin = denseLocations(vsel ? vsel.list : vm.locs.in, vlim, "vertex shader inputs", !!vsel);
+	if (fm?.t === "shader") fm.locs ||= shaderLocations(fm.code);
+	const fin = fm?.t === "shader" ? fm.locs.in : [];
+	const io = denseLocations([...vm.locs.out, ...fin], lim.maxInterStageShaderVariables || 16, "vertex outputs and fragment inputs");
+	if (!vin && !io) return void 0;
+	const trim = vsel && (vsel.drop.length || Object.keys(vsel.alias).length) && { inDrop: vsel.drop, inAlias: vsel.alias };
+	return { vertex: { ...vin && { locIn: vin }, ...trim, ...io && { locOut: io } }, fragment: io && { locIn: io }, io };
+}
+function relinkLocations(inputs, io) { // the fragment inputs' interpolation, keyed by their new locations
+	return io ? Object.fromEntries(Object.entries(inputs).map(([l, v]) => [io[l] ?? l, v])) : inputs;
+}
+function fragmentInputs(code) {`);
+once(
+  "\t\t\tconst { relink, keepReadOnly, ...topts } = opts;\n\t\t\ttry {\n\t\t\t\tres = this.r.shaders.translate(m.code, topts);",
+  "\t\t\tconst { relink, keepReadOnly, locIn, locOut, inDrop, inAlias, ...topts } = opts;\n\t\t\ttry {\n\t\t\t\tlet code = m.code;\n" +
+    "\t\t\t\tif (inDrop) code = trimInputs(code, inDrop, inAlias);\n" +
+    "\t\t\t\tif (locIn) code = remapLocations(code, 1, locIn);\n\t\t\t\tif (locOut) code = remapLocations(code, 3, locOut);\n" +
+    "\t\t\t\tres = this.r.shaders.translate(code, topts);",
+);
+once("\t\tconst out = [];\n\t\tlet arrays;\n", "\t\tconst out = [];\n\t\tconst locs = pipelineLocations(this, msg);\n\t\tlet arrays;\n");
+const flip = "\t\t\tif (kind === \"vertex\") opts.flipY = !this.noFlip;\n";
+once(flip, flip + "\t\t\tif (locs?.[kind]) Object.assign(opts, locs[kind]);\n");
+once(
+  "if (Object.keys(fm.inputs).length) opts.relink = fm.inputs;",
+  "if (Object.keys(fm.inputs).length) opts.relink = relinkLocations(fm.inputs, locs?.io);",
+);
+const vi = "\tconst vi = msg.vertexInputState || {};\n";
+once(vi, vi + "\tconst locIn = stages.find((st) => st.kind === \"vertex\")?.opts.locIn;\n");
+once(
+  "filter((a) => a.binding === b.binding).map((a) => {",
+  "filter((a) => a.binding === b.binding && (!locIn || locIn[a.location] !== void 0)).map((a) => {",
+);
+once("shaderLocation: a.location", "shaderLocation: locIn ? locIn[a.location] : a.location");
 fs.writeFileSync(f, s);
 console.log(
   `${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, ` +
     'VK-FIXES (null descriptors, one-element arrays), GL-ZINK-PRESENT (default Index 0), GL-ZINK-WEBKIT (stride-16 uniforms), ' +
     'KWVK-D3D9-A (occlusion counts), KWVK-GUEST-FIND (canvas probe once, before the device), ' +
-    'KWVK-D3D9-B (polygon modes LINE and POINT, cull distances as clip distances)',
+    'KWVK-D3D9-B (polygon modes LINE and POINT, cull distances as clip distances), ' +
+    'KWVK-7A (dense shader locations per pipeline)',
 );
