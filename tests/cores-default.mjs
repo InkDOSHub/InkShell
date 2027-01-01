@@ -9,6 +9,7 @@
 // Every number carries the place label of the run (PLACE, default container-WebKit / container-Chromium).
 // Usage (repository root): [BROWSER=webkit|chromium] [CONFIGS=1,2,def] [REPS=3] [IDLE_MIN=30] [IDLE1_MIN=10] [MEM=1024]
 //   node tests/cores-default.mjs     -> ends with === SUMMARY === (OK/FAIL + numbers)
+// The summary is also saved outside the repository: $RUNNER_TEMP (or os.tmpdir())/cores-default-summary.txt.
 import http from 'node:http';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -371,7 +372,7 @@ function finish() {
     `[${TAG}] RESULT ${failures.length ? 'FAIL ' + failures.join('; ') : 'OK'} (host cores ${HWC}, mem ${MEM} MB, reps ${REPS})`,
   );
   const sum = L.join('\n');
-  fs.writeFileSync('cores-default-summary.txt', sum + '\n');
+  fs.writeFileSync(path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'cores-default-summary.txt'), sum + '\n');
   console.log('=== SUMMARY ===\n' + sum);
   srv.close();
   process.exit(failures.length ? 1 : 0);
