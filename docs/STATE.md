@@ -9,6 +9,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | CORES-DEFAULT check | merged #1083 | one long iPhone session at the new default (`bench --par 4`, then normal use) | owner |
 | WEBKIT-AB | none yet | CI workflow with paired main/head WebKit runs; measure main-vs-main noise before using it for merges | - |
 | DX9 | (agent working) | step 1: measure Zink GL on kwvk vs DXVK 1.10.x needs, pick the path; keep Wine's D3D files when / has room | - |
+| KWVK-D3D9-A | this PR (`claude/kwvk-d3d9-a-1798801000`) | path D rows 1-3: kwvk reports robustBufferAccess, occlusionQueryPrecise, multiViewport; merge if the CTS runs in the PR pass as many or more, no new crash | CTS runs |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
 
 Stage 4 done 01/01: owner's iPhone (4 CPUs, 1024 MB) `winefex-setup && winefex-test`: hello64 loop_ms=200, hello32 loop_ms=237, apk 424 MB in 46 s (#1087).
