@@ -3,7 +3,7 @@ name: START-PARTS the engine's start
 # Store, a second tab, a failed start, a fresh start with the files kept). tests/start-time.mjs compares the start with main's.
 on:
   pull_request:
-    paths: ['unkernel.js', 'uk-*.js', 'app/notices.js', 'app/settings.js', 'monitor.js', 'tests/start-parts.mjs', 'tests/start-time.mjs', '.github/workflows/start-parts.yml']
+    paths: ['unkernel.js', 'uk-*.js', 'app/notices.js', 'app/settings.js', 'monitor.js', 'inkwasi*.js', 'overlay.tar', 'tests/no-isolation.mjs', 'tests/start-parts.mjs', 'tests/start-time.mjs', '.github/workflows/start-parts.yml']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: start-parts-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
@@ -31,6 +31,10 @@ jobs:
       - name: Parts
         timeout-minutes: 20
         run: timeout 1150 node tests/start-parts.mjs
+      - name: No isolation and no service worker (XeOS), no command hangs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        run: timeout 280 node tests/no-isolation.mjs
   time: # its own machines, one per delay: the longest part of this workflow
     name: start-time (${{ matrix.browser }}, ${{ matrix.delay }} ms)
     runs-on: ubuntu-24.04
