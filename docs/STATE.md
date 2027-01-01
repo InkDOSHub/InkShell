@@ -5,7 +5,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | item | branch/PR | next step | blocker |
 |---|---|---|---|
 | WINE-HELLO | WINE-FEX-PKG `claude/wine-fex-pkg` (PR soon) | one-command `winefex-setup` / `winefex-test`; page test WebKit then Chromium; then the owner's iPhone | guest does not see the new overlay files yet |
-| X86-WINE-GARBAGE | #1078 | redo on main (#1077 merged) | WebKit hello-page 5/6, not reliable yet |
+| X86-WINE-GARBAGE | #1078 | main merged (#1077 in); X86-M3 and CI green at the head before a merge | WebKit hello-page 5/6, not reliable yet |
 | X86-TIDY step 2 | #1040 | redo on main | conflicts with main |
 | WEBCODECS-BITRATE | #1043 (was on #1039, closed) | redo on main when video is back on the list | off the priority list |
 | JIT1-TAG | branch `claude/jit1-reference` | tag `jit1-reference` at e2813f77 before deleting any branch | - |

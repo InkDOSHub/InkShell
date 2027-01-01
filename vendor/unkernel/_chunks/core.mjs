@@ -5443,12 +5443,15 @@ var VsockDevice = class {
 	#raise;
 	#retry;
 	#closed = false;
+	#sync = false;
+	#scratch;
 	constructor(opts) {
 		this.enabled = !!opts.enabled;
 		this.#memory = opts.memory;
 		this.#raise = opts.raise;
 		this.onPacket = opts.onPacket;
 		this.onInit = opts.onInit;
+		this.#sync = !!opts.syncPacket;
 	}
 	get queued() {
 		return this.#queue.length - this.#head;
@@ -5460,6 +5463,17 @@ var VsockDevice = class {
 	deliver(pkt) {
 		if (!this.enabled || this.#closed) return;
 		this.#queue.push(pkt);
+		this.#raise();
+	}
+	deliverParts(h, payload) {
+		if (!this.enabled || this.#closed) return;
+		const hd = encodeVsockPacket(h);
+		new DataView(hd.buffer).setUint32(24, payload.length, true);
+		this.#queue.push({
+			length: 44 + payload.length,
+			hd,
+			payload
+		});
 		this.#raise();
 	}
 	imports() {
@@ -5485,7 +5499,8 @@ var VsockDevice = class {
 				}
 				const n = len >>> 0;
 				const u8 = new Uint8Array(this.#memory().buffer);
-				const pkt = new Uint8Array(44 + n);
+				if (this.#sync && !(this.#scratch?.length >= 44 + n)) this.#scratch = new Uint8Array(Math.max(44 + n, 65580));
+				const pkt = this.#sync ? this.#scratch.subarray(0, 44 + n) : new Uint8Array(44 + n);
 				pkt.set(u8.subarray(Number(hdr), Number(hdr) + 44));
 				if (n) pkt.set(u8.subarray(Number(data), Number(data) + n), 44);
 				this.stats.fromGuest++;
@@ -5503,7 +5518,13 @@ var VsockDevice = class {
 					this.#queue = this.#queue.slice(this.#head);
 					this.#head = 0;
 				}
-				if (buf) {
+				if (buf && pkt.hd) {
+					const u8 = new Uint8Array(this.#memory().buffer), m = max >>> 0;
+					u8.set(pkt.hd.subarray(0, m), Number(buf));
+					if (m > 44) u8.set(pkt.payload.subarray(0, m - 44), Number(buf) + 44);
+					this.stats.toGuest++;
+					this.stats.toGuestBytes += pkt.length;
+				} else if (buf) {
 					new Uint8Array(this.#memory().buffer).set(pkt.subarray(0, max >>> 0), Number(buf));
 					this.stats.toGuest++;
 					this.stats.toGuestBytes += pkt.length;
@@ -5579,6 +5600,7 @@ var Connection$1 = class {
 	#host;
 	#encoder;
 	onEstablished;
+	ownedWrites = false;
 	constructor(host, localPort, remotePort, state) {
 		this.#host = host;
 		this.localPort = localPort;
@@ -5757,7 +5779,7 @@ var Connection$1 = class {
 		if (!data.length) return Promise.resolve();
 		return new Promise((resolve, reject) => {
 			this.#tx.push({
-				data: data.slice(),
+				data: this.ownedWrites ? data : data.slice(),
 				at: 0,
 				resolve,
 				reject
@@ -5783,7 +5805,7 @@ var Connection$1 = class {
 			}
 			const item = this.#tx[0];
 			const n = Math.min(credit, this.#host.maxPayload, item.data.length - item.at);
-			this.#send(5, 0, item.data.subarray(item.at, item.at + n));
+			this.#host.sendData(this.header(5, 0), item.data.subarray(item.at, item.at + n));
 			this.#txCnt = this.#txCnt + n >>> 0;
 			this.#host.stats.bytesOut += n;
 			item.at += n;
@@ -5957,6 +5979,7 @@ var VsockHost = class {
 	};
 	log;
 	#send;
+	#sendParts;
 	#conns = /* @__PURE__ */ new Map();
 	#listeners = /* @__PURE__ */ new Map();
 	#knocks = /* @__PURE__ */ new Map();
@@ -5964,6 +5987,7 @@ var VsockHost = class {
 	#down;
 	constructor(opts) {
 		this.#send = opts.send;
+		this.#sendParts = opts.sendParts;
 		this.bufferSize = Math.max(4096, Math.min(opts.bufferSize ?? 262144, 2147483647)) >>> 0;
 		this.log = opts.log ?? (() => {});
 	}
@@ -5973,6 +5997,11 @@ var VsockHost = class {
 	}
 	sendPacket(pkt) {
 		if (!this.#down) this.#send(pkt);
+	}
+	sendData(h, payload) {
+		if (this.#down) return;
+		if (this.#sendParts) this.#sendParts(h, payload);
+		else this.#send(encodeVsockPacket(h, payload));
 	}
 	forget(conn) {
 		if (this.#conns.get(conn.key) === conn) {
@@ -18016,6 +18045,7 @@ var Kernel = class Kernel {
 			memory: () => this.memory,
 			raise: () => this.raiseIrq(IRQ_VSOCK),
 			onPacket: opts.onVsockPacket,
+			syncPacket: opts.vsockSyncPacket,
 			onInit: opts.onVsockInit
 		});
 		this.shm = new ShmDevice({
@@ -22252,6 +22282,7 @@ async function bootLocalKernel(platform, opts, { vopt, raw, mounts, commands, pr
 	}) : void 0;
 	const vsock = vopt && !raw ? new VsockHost({
 		send: (pkt) => kernelRef?.vsock.deliver(pkt),
+		sendParts: (h, payload) => kernelRef?.vsock.deliverParts(h, payload),
 		bufferSize: typeof vopt === "object" ? vopt.bufferSize : void 0,
 		log
 	}) : void 0;
@@ -22289,6 +22320,7 @@ async function bootLocalKernel(platform, opts, { vopt, raw, mounts, commands, pr
 			gpuBackend: opts.gpuBackend ?? graphics?.createGpuBackend?.(),
 			vsock: !!vopt,
 			onVsockPacket: raw ? raw.onPacket : vsock && ((pkt) => vsock.receive(pkt)),
+			vsockSyncPacket: !raw && !!vsock,
 			onVsockInit: raw ? raw.onInit : vsock && ((cid, rxMax) => vsock.deviceReady(cid, rxMax)),
 			shm: !!opts.shm,
 			serialPorts: nSerial,
@@ -30668,7 +30700,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b8");
+	return import("./client.mjs?v=261211-8c60aa6.b9");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();

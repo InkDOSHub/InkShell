@@ -16,11 +16,11 @@
 // inkwasi-busybox.js (BusyBox instead, when a module cannot be fetched), inkwasi-program.js (a running
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
 import { runBusybox } from './inkwasi-busybox.js?v=4';
-import { Link, Reader } from './inkwasi-link.js?v=3';
+import { Link, Reader } from './inkwasi-link.js?v=4';
 import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=8';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=58';
-import { dropX86Spare, isNode } from './inkwasi-run.js?v=54';
+import { Program } from './inkwasi-program.js?v=59';
+import { dropX86Spare, isNode } from './inkwasi-run.js?v=55';
 import { listenServiceWorker } from './inkwasi-sw.js?v=7';
 
 export const INKWASI_PORT = 1031;

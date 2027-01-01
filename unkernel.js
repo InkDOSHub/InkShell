@@ -14,7 +14,7 @@
    through the guest channels (each byte that does leaves 2-3 bytes of garbage in WebKit, M16).
    Page parameters: ?mem=MiB (default 384), ?net=0, ?wisp=wss://..., ?data=0 (no persistent disk), ?ukmirror=0 (no
    stubs: apk downloads in the guest, as before). */
-import { checkSupport, formatProfile } from './vendor/unkernel/web.mjs?v=16';
+import { checkSupport, formatProfile } from './vendor/unkernel/web.mjs?v=17';
 // also used by the uk-*.js files: named here too, so the browser asks for all of them at once (not one more round trip later)
 import './gcprobe.js?v=17';
 import './relaymux.js?v=5';
@@ -28,13 +28,13 @@ import {
   removeSwapOnLeaving,
   clearMovedIdb,
   dataInMemory,
-} from './uk-disk.js?v=19';
+} from './uk-disk.js?v=20';
 import { PATH, noSupport, TESTPAGE, pageYields, GFXTEST, mirrorFetch, UK_VERSION } from './uk-env.js?v=11';
 import { mountFolder, fileJob } from './uk-files.js?v=14';
-import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=20';
-import { findDistro, bootKernel } from './uk-kernel.js?v=21';
+import { rememberGraphics, shaderErrors, watchPipelines, setUpVulkan, startWindows } from './uk-graphics.js?v=21';
+import { findDistro, bootKernel } from './uk-kernel.js?v=22';
 import { makeStepProf, startGcProbe, chooseTailCalls, hostMemory, putGfxtest } from './uk-measure.js?v=12';
-import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=87';
+import { storeSend, storeDo, setUpPrograms, keptModules, keepFiles, storePump } from './uk-programs.js?v=88';
 import { askTokenEarly, chooseRelay } from './uk-relay.js?v=4';
 import { dropOldSession } from './uk-session.js?v=11';
 
@@ -587,4 +587,4 @@ function diskError(host, i, e) {
 
 // what app.js and the tests take from here
 export { relayFromQuery, pickRelay, relayWithToken, tokenizeRelays, relayLabel } from './uk-relay.js?v=4';
-export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=19';
+export { swapFailNotice, dataLostNotice } from './uk-disk.js?v=20';
