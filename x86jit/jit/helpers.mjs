@@ -17,10 +17,12 @@ import {
   TLB,
   TLB_N,
 } from '../cpu/consts.mjs?v=3';
+import { K_PCMP } from './ssex.mjs?v=2';
 import { I32, I64, OP, sleb, uleb, vec } from './wasm.mjs?v=1';
 
-// Generic lazy-flags function in wasm: flags(fk, a, b, r, fc) -> rflags status bits. Mirrors flagsOf().
-export function flagsFuncBody() {
+// Generic lazy-flags function in wasm: flags(fk, a, b, r, fc) -> rflags status bits. Mirrors flagsOf(); pcmp: also
+// the JIT-only kind K_PCMP (jit/ssex.mjs), for regions that set it.
+export function flagsFuncBody(pcmp = false) {
   const c = [];
   const L = { fk: 0, a: 1, b: 2, r: 3, fc: 4, k: 5, res: 6, cf: 7, sh: 8, cnt: 9 };
   const g = (l) => c.push(OP.lget, l),
@@ -114,6 +116,41 @@ export function flagsFuncBody() {
     bit63();
     orRes(7);
   };
+  if (pcmp) {
+    // X86-V2-FLAGS: jit/ssex.mjs K_PCMP (only in regions with pcmpXstrX): CF = a != 0, ZF = r != all, SF = b != all,
+    // OF = a bit 0, AF PF 0; all = 0xffff (width 1, bytes) or 0xff (width 2, words)
+    g(L.fk);
+    i32(4);
+    c.push(OP.i32shru);
+    i32(K_PCMP);
+    c.push(OP.i32eq, OP.if, 0x40);
+    i64(0xffff);
+    i64(0xff);
+    g(L.fk);
+    i32(15);
+    c.push(OP.i32and);
+    i32(1);
+    c.push(OP.i32eq, OP.select);
+    s(L.sh); // all
+    g(L.a);
+    c.push(OP.i64eqz, OP.i32eqz);
+    g(L.r);
+    g(L.sh);
+    c.push(OP.i64ne);
+    i32(6);
+    c.push(OP.i32shl, OP.i32or);
+    g(L.b);
+    g(L.sh);
+    c.push(OP.i64ne);
+    i32(7);
+    c.push(OP.i32shl, OP.i32or);
+    g(L.a);
+    c.push(OP.wrap);
+    i32(1);
+    c.push(OP.i32and);
+    i32(11);
+    c.push(OP.i32shl, OP.i32or, OP.ret, OP.end);
+  }
   pfAfZfSf(); // early exits, then pf, af, zf, sf
   const cfFlag = () => {
     // cf
