@@ -335,7 +335,20 @@ else {
     wo,
     /^(?![\s\S]*probe: x86jit=1[\s\S]*probe: x86jit=1)[\s\S]*vfork \+ execve: exit \d+/,
   );
-  const wn = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10; echo C=$?', 300000);
+  // X86-WINE-WEBKIT: the 4 GB layout (X86_WINE_L/H=2047), then the page's default (H 256 MB; area L down to the image
+  // of this static, not PIE, probe at 0x400000)
+  const wn = await sh(
+    'cd /tmp && X86_MEM=wine X86_WINE_L=2047 X86_WINE_H=2047 x86run /tmp/winepage-x86 10; echo C=$?',
+    300000,
+  );
+  check(
+    'WINE-PAGE wine default layout: maps, fork, exec stays on x86jit',
+    await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 1; echo C=$?', 300000),
+    new RegExp(
+      'maps: kuser ok, reserve ok, view ok, commit ok\\s*\\nfork: child sees the maps yes, parent keeps its own yes' +
+        '\\s*\\nprobe: x86jit=1 wine=1\\s*\\nfork \\+ execve: exit 0',
+    ),
+  );
   check(
     'WINE-PAGE wine: Wine layout + KUSER, low reserve, view',
     wn,

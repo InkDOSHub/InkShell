@@ -7,6 +7,9 @@
 // Ends with === SUMMARY ===.
 //   usage (repository root): [BROWSER=chromium|webkit] [MEM=3072] [WINE_TAR=/abs/wine.tar.gz] [WINE_H=MB|none]
 //     [WINE_DEFAULT=0] [WINE_PUT=fetch|pieces|chunk] [WINE_UNTAR=tar] [PUT_WAY=chunk|b64] node x86jit/tests/wine-page.mjs
+// X86-WINE-WEBKIT: WINE_ENV=X86_MEMLOG=1 logs each Wine process's memory size, end and refused maps ("x86mem" lines);
+// during the run one "[ps]" line per change: x86 processes, K = "could not load kernel32" lines, H = hello-page lines,
+// L = lines of Wine's log (the guest log is lost if the page dies)
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -62,7 +65,8 @@ p.on('console', (m) => {
   const s = m.text();
   if (s.startsWith('x86run wine-mode: ')) wineMem.push(s.slice(18));
   if (process.env.SYSLOG_FILE && /^x86 \d+ sys /.test(s)) fs.appendFileSync(process.env.SYSLOG_FILE, s + '\n');
-  if (/x86|error/i.test(s) && !/^x86 \d+ sys /.test(s)) console.log('[console]', s.slice(0, 200));
+  if (/x86|error/i.test(s) && !/^x86 \d+ sys /.test(s))
+    console.log(`[console ${Math.round(Date.now() / 1000)}]`, s.slice(0, /^x86mem /.test(s) ? 4000 : 200));
 });
 await p.goto(`http://localhost:${PORT}/index.html?engine=unkernel&data=0&net=0&mem=${MEM}`);
 await p.evaluate(() => (window.w ? 0 : document.getElementById('start')?.click())).catch(() => {});
@@ -156,6 +160,7 @@ const check = (name, s, re, note = '') => {
 };
 const info = (name, v) => rows.push(`| ${name} | INFO | ${String(v).replace(/\|/g, '/')} |`);
 // X86-SYSROOT-COPY: files go into the guest in pieces (guest-put.mjs; PUT_WAY=b64 for the old one-string copy)
+const stamp = (s) => console.log(`[step ${Math.round(Date.now() / 1000)}] ${s}`);
 const put = async (name, file) => {
   await guestPut(p, name, file, { way: process.env.PUT_WAY || 'chunk', guest: sh, ms: 120000 });
   await sh(`chmod +x ${name}`, 60000);
@@ -172,7 +177,21 @@ check(
   off,
   /^(?![\s\S]*probe: x86jit=1[\s\S]*probe: x86jit=1)[\s\S]*fork \+ execve: exit \d+[\s\S]*vfork \+ execve: exit \d+/,
 );
-const on = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?', 300000);
+// X86-WINE-WEBKIT: the rows below use the 4 GB layout (X86_WINE_L/H=2047); with the page's default Wine layout (16 + 256
+// MB) the probe, a static ELF at 0x400000 (not PIE), gets an area L down to its image, so its maps fit too (row "default")
+const on = await sh(
+  'cd /tmp && X86_MEM=wine X86_WINE_L=2047 X86_WINE_H=2047 x86run /tmp/winepage-x86 10 2>&1; echo C=$?',
+  300000,
+);
+const cw = await sh('cd /tmp && X86_MEM=wine x86run /tmp/winepage-x86 10 2>&1; echo C=$?', 300000);
+check(
+  'wine default layout (H 256 MB, L down to a non-PIE image): maps, fork, exec stays on x86jit',
+  cw,
+  new RegExp(
+    'maps: kuser ok, reserve ok, view ok, commit ok\\s*\\nfork: child sees the maps yes, parent keeps its own yes' +
+      '\\s*\\nprobe: x86jit=1 wine=1\\s*\\nfork \\+ execve: exit 0',
+  ),
+);
 check('wine: probe = x86jit, Wine layout', on, /^probe: x86jit=1 wine=1/m);
 check('wine: KUSER 0x7ffe0000, 1 GB low reserve, view, commit', on, /maps: kuser ok, reserve ok, view ok, commit ok/);
 check(
@@ -197,6 +216,7 @@ console.log('--- wine\n' + (on || 'hang').split(/C=\d+/)[0].slice(-900));
 if (TAR && !crashed) {
   const R = '/tmp/wr';
   const t1 = Date.now();
+  stamp('sysroot copy');
   // X86-SYSROOT-COPY: WINE_PUT=fetch (default: the least memory in WebKit of fetch, pieces and chunk) | pieces | chunk
   // (guest-put.mjs). What this copy and the unpack below cost: docs/briefs/X86-WEBKIT-GROWTH.md, "Sysroot copy"
   await guestPut(p, '/tmp/w.tgz', TAR, {
@@ -227,6 +247,7 @@ if (TAR && !crashed) {
     const run = `env ${env} timeout ${WINE_S} ${pre} ${R}/usr/bin/wine ${WINE_CMD}`;
     await sleep(3000);
     const base = rss();
+    stamp(`wine run starts, RSS ${base} MB`);
     info(`${way}: browser RSS before, MB`, base);
     const t2 = Date.now();
     await p.evaluate(() => term.clear());
@@ -235,16 +256,20 @@ if (TAR && !crashed) {
       // biome-ignore lint/correctness/noUndeclaredVariables: send is the page terminal's input function (app/terminal.js)
       (c) => send(c),
       `cd /tmp; (su -s /bin/sh $(awk -F: '$3==${U}{print $1;exit}' /etc/passwd) -c '${run} < /dev/null > /tmp/w.log 2>&1; echo C=$? > /tmp/w.end') & ` +
-        `while [ ! -e /tmp/w.end ]; do echo PS $(${ps}); sleep 2; done; cat /tmp/w.end; ` +
+        `while [ ! -e /tmp/w.end ]; do echo PS $(${ps}) K=$(grep -c 'load kernel32' /tmp/w.log) ` +
+        `H=$(grep -c '^hello-page' /tmp/w.log) L=$(wc -l < /tmp/w.log); sleep 2; done; cat /tmp/w.end; ` +
         `tail -n ${process.env.WINE_TAIL || 25} /tmp/w.log; free -m | sed -n 2p; echo WINE""-END\r`,
     );
-    let peak = base,
+    let seenPs = '',
+      peak = base,
       maxP = 0,
       out = '';
     for (; Date.now() - t2 < (WINE_S + 120) * 1000; await sleep(2000)) {
       peak = Math.max(peak, rss());
       out = await text();
       for (const m of out.matchAll(/PS (\d+)/g)) maxP = Math.max(maxP, +m[1]);
+      const lastPs = [...out.matchAll(/PS \d+ K=\d+ H=\d+ L=\d+/g)].pop();
+      if (lastPs && lastPs[0] !== seenPs) console.log(`[ps ${Math.round(Date.now() / 1000)}] ${(seenPs = lastPs[0])}`);
       if (out.includes('WINE-END')) break;
     }
     const secs = ((Date.now() - t2) / 1000).toFixed(0);

@@ -11,6 +11,8 @@
 //           Wine's low reserve and KUSER_SHARED_DATA (0x7ffe0000) live here
 //   area H: guest 0x200000000 .. +hSize       -> linear 0x80000000 .. (default hSize: up to 0xffff0000)
 //           a PIE program, its interpreter, mmap(NULL) and the stack live here (as Linux puts them high)
+// X86-WINE-WEBKIT: lSize (X86_WINE_L) shrinks area L to its top part: guest 0x80000000 - lSize .. 0x80000000 -> linear
+// 0x10000 .., area H right after it; the memory is then 64 KB + L + H (the page uses 16 + 256 MB, x86-worker.js).
 // Any other guest address faults (mmap answers ENOMEM), so Wine's probe for the top of the address space gives it a
 // 4 GB limit, as before. The software TLB (MEM=tlb) and the JIT profile counters have no room: X86_MEM=wine runs the
 // flat JIT check (the default) or the interpreter.
@@ -18,39 +20,42 @@ import { BASE, STACK_SIZE, WIN } from './consts.mjs?v=3';
 
 const L_END = 0x80000000n,
   H_BASE = 0x200000000n,
-  H_LIN = 0x80000000,
-  H_MAX = 0x100000000n - 0x80000000n - 0x10000n;
+  H_MAX = 0x100000000n - 0x80000000n - 0x10000n; // area H at most 2047 MB (with area L at its default 2 GB)
 
 /**
  * The layout with an area H of hSize bytes (a multiple of 64 KB, at most 2 GB - 64 KB, the default). X86-WINE-PAGE
  * step 4: the wasm memory is L (2 GB) + H, so a smaller H makes a smaller memory per process (x86-worker.js reads
  * X86_WINE_H=MB); the browser counts each memory's size against its budget (container WebKit: ~44 GB per page).
  */
-export function wineLayout(hSize = H_MAX, pe = 0n) {
+export function wineLayout(hSize = H_MAX, pe = 0n, lSize = L_END - BASE) {
   if (hSize > H_MAX || hSize < 0x1000000n || hSize & 0xffffn) throw new Error('X86_WINE_H: 16 .. 2047 MB');
+  if (lSize > L_END - BASE || lSize < 0x100000n || lSize & 0xffffn) throw new Error('X86_WINE_L: 1 .. 2047 MB');
   // X86-WINE-NEXT: X86_WINE_PE=MB (default 0: the layout above, unchanged) starts area H that much below 8 GB, so
   // Wine's reserve of the low 8 GB holds a backed part above 4 GB, where it maps 64-bit PE images; the program, its
   // stack and mmap(NULL) stay at 8 GB and above (pie, stackTop). At most H - 64 MB (the part above 8 GB).
   if (pe < 0n || pe & 0xffffn || pe > hSize - 0x4000000n) throw new Error('X86_WINE_PE: 0 .. H - 64 MB');
-  const hBase = H_BASE - pe;
+  const hBase = H_BASE - pe,
+    lBase = L_END - lSize,
+    hLin = WIN + Number(lSize);
   const lay = {
     name: 'wine',
-    pages: Number((BigInt(H_LIN) + hSize) >> 16n) + 1,
+    pages: Number((BigInt(hLin) + hSize) >> 16n) + 1,
     lEnd: L_END,
-    lSize: L_END - BASE, // area L size (guest BASE = linear WIN)
+    lBase,
+    lSize, // area L size (guest lBase = linear WIN)
     hBase,
     pe,
     hSize,
-    hDelta: H_LIN - WIN, // area H: linear = guest - hBase + H_LIN = (guest - hBase) + hDelta + WIN
+    hDelta: hLin - WIN, // area H: linear = guest - hBase + hLin = (guest - hBase) + hDelta + WIN
     end: hBase + hSize,
     stackTop: hBase + hSize - 4096n,
     pie: H_BASE + 0x400000n, // ET_DYN bias (the flat layout uses PIE_BIAS = 0x400000)
     state: () => wineState(lay),
     lin(a) {
-      let t = a - BASE;
-      if (t >= 0n && t < L_END - BASE - 16n) return Number(t) + WIN;
+      let t = a - lBase;
+      if (t >= 0n && t < lSize - 16n) return Number(t) + WIN;
       t = a - hBase;
-      if (t >= 0n && t < hSize - 16n) return Number(t) + H_LIN;
+      if (t >= 0n && t < hSize - 16n) return Number(t) + hLin;
       throw new Error('fault at 0x' + a.toString(16));
     },
   };
@@ -100,7 +105,7 @@ export function wineState(lay = WINE) {
   return {
     ...lay,
     clean: [
-      [BASE, L_END],
+      [lay.lBase, L_END],
       [lay.hBase, lay.end],
     ],
     lazy: [],
@@ -113,7 +118,7 @@ const fill = (m, list) => {
   }
 };
 /** mmap's range check: [lo, hi) inside one area (an address between or past the areas = ENOMEM). */
-export const wineFits = (m, lo, hi) => (lo >= BASE && hi <= L_END) || (lo >= m.mem2.hBase && hi <= m.mem2.end);
+export const wineFits = (m, lo, hi) => (lo >= m.mem2.lBase && hi <= L_END) || (lo >= m.mem2.hBase && hi <= m.mem2.end);
 /** [lo, hi) becomes accessible and must read as zero (an mmap with PROT_READ/WRITE/EXEC, brk, the loader). */
 export function wineZero(m, lo, hi) {
   const s = m.mem2;
@@ -145,7 +150,7 @@ export function wineCopy(m, ranges) {
   let out = [];
   for (const [lo, hi] of all)
     for (const [a, b] of rnot(s.lazy, lo, hi)) for (const r of rnot(s.clean, a, b)) out.push(r);
-  out = out.flatMap(([a, b]) => [...rand([[BASE, L_END]], a, b), ...rand([[s.hBase, s.end]], a, b)]);
+  out = out.flatMap(([a, b]) => [...rand([[s.lBase, L_END]], a, b), ...rand([[s.hBase, s.end]], a, b)]);
   return out;
 }
 /**

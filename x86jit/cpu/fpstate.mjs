@@ -4,9 +4,9 @@
 // MIT, clean room: written from the public Intel/AMD manuals (Intel SDM vol. 2 CMPPS/CMPSD, FXSAVE table 3-53).
 
 import { XMM } from './consts.mjs?v=3';
-import { iAddr, mset, xget, xset } from './interp.mjs?v=30';
+import { iAddr, mset, xget, xset } from './interp.mjs?v=31';
 import { lin } from './machine.mjs?v=5';
-import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=27';
+import { fxrstorX87, fxsaveX87 } from './x87.mjs?v=28';
 
 export const MXCSR = 200; // q[25] of the CPU state (jit/region.mjs JCOUNT is q[24])
 // X86-STD-DF: q[26] of the CPU state is the direction flag (1 after std): string ops then step down (cpu/interp.mjs)

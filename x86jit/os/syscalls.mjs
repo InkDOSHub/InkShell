@@ -4,10 +4,10 @@
 
 import { BASE, M64, STACK_SIZE, STACK_TOP, WIN_SIZE } from '../cpu/consts.mjs?v=3';
 import { rflags } from '../cpu/flags.mjs?v=3';
-import { dfBit, mget, mset } from '../cpu/interp.mjs?v=30';
+import { dfBit, mget, mset } from '../cpu/interp.mjs?v=31';
 import { lin, page } from '../cpu/machine.mjs?v=5';
-import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=3';
-import { fdSys } from './fdio.mjs?v=18';
+import { wineAlloc, wineFits, wineProtect, wineReserve, wineZero } from '../cpu/mem2.mjs?v=4';
+import { fdSys } from './fdio.mjs?v=19';
 import {
   cstr,
   devRead,
@@ -23,9 +23,9 @@ import {
   truncate,
   writeStat,
 } from './files.mjs?v=7';
-import { sigCheck, sigreturn } from './signals.mjs?v=14';
-import { sigSys } from './sigsys.mjs?v=9';
-import { threadSys } from './threads.mjs?v=29';
+import { sigCheck, sigreturn } from './signals.mjs?v=15';
+import { sigSys } from './sigsys.mjs?v=10';
+import { threadSys } from './threads.mjs?v=30';
 
 // PROTON-P1: the mapped ranges, as Linux keeps them (m.maps: sorted, disjoint [lo, hi) pairs), so MAP_FIXED_NOREPLACE
 // fails with EEXIST on a used range instead of zeroing it, and an mmap without an address skips a fixed map. The
@@ -80,6 +80,12 @@ export function mmapAlloc(m, len) {
   m.mmapTop = at;
   mapAdd(m, at, at + n);
   return at;
+}
+
+// X86-WINE-WEBKIT: an mmap that answers ENOMEM inside the Wine layout (across areas, or area H full), logged with X86_MEMLOG=1
+function noMem(m, at, len) {
+  m.memlog?.(`mmap ENOMEM at 0x${at.toString(16)} len 0x${len.toString(16)}`);
+  return -E.ENOMEM;
 }
 
 // one line on the program's stderr from x86jit itself (the threads deadlock message), through the usual write path
@@ -517,13 +523,13 @@ function sysBody4(m, nr, a0, a1, a2, a3, ret, fd) {
         } catch {
           return ret(-E.ENOMEM);
         }
-        if (m.mem2 && !wineFits(m, at, at + page(len))) return ret(-E.ENOMEM); // from one area into the other
+        if (m.mem2 && !wineFits(m, at, at + page(len))) return ret(noMem(m, at, len)); // from one area into the other
         if (!(flags & 0x10) && mapHit(m, at, at + page(len))) return ret(-17); // EEXIST
         mapAdd(m, at, at + page(len));
         if (m.lo !== undefined && at < m.lo) m.lo = at; // a fixed map below the program: fork must copy it too
       } else {
         at = mmapAlloc(m, len);
-        if (!at) return ret(-E.ENOMEM);
+        if (!at) return ret(noMem(m, 0n, len));
       }
       const l = lin(at),
         n = Number(len);
