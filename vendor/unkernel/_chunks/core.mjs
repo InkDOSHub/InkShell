@@ -30705,7 +30705,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b13");
+	return import("./client.mjs?v=261211-8c60aa6.b14");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
@@ -34807,6 +34807,7 @@ var Exec = class {
 		dyn: []
 	};
 	vbs = /* @__PURE__ */ new Map();
+	zeroVBs = /* @__PURE__ */ new Map();
 	ib;
 	viewport;
 	scissor;
@@ -35558,8 +35559,7 @@ var Exec = class {
 		}
 		this.bindSets(this.pass, refined || p.layout, this.gfx);
 		p.buffers.forEach((b, slot) => {
-			const vb = this.vbs.get(b.binding);
-			if (!vb) throw new Error(`vertex binding ${b.binding} not bound`);
+			const vb = this.vbs.get(b.binding) || this.nullVB(b);
 			if (this.bound.vbs[slot] === vb) return;
 			this.bound.vbs[slot] = vb;
 			this.pass.setVertexBuffer(slot, vb.buf, vb.offset);
@@ -35573,6 +35573,30 @@ var Exec = class {
 			}
 		}
 		return true;
+	}
+	nullVB(b) { // item KWVK-7C: a pipeline vertex binding with no buffer bound (VK_NULL_HANDLE: Vulkan's null descriptor, DXVK's dummy stream 16 for the attributes a vertex declaration lacks) reads zeros. WebGPU refuses the draw without a bound buffer: bind a zeroed one, the same values robustBufferAccess gives. DXVK's dummy binding has stride 0, so the buffer is small.
+		const d = b.desc;
+		let end = 0;
+		for (const a of d.attributes) {
+			const m = /^(float32|uint32|sint32|float16|unorm16|snorm16|uint16|sint16|unorm8|snorm8|uint8|sint8)x?([234])?/.exec(a.format);
+			const bytes = m ? ({ float32: 4, uint32: 4, sint32: 4 }[m[1]] || (m[1].endsWith("16") ? 2 : 1)) * (m[2] ? +m[2] : 1) : 4;
+			end = Math.max(end, a.offset + bytes);
+		}
+		const size = Math.min(1 << 20, Math.ceil(Math.max(32, end + d.arrayStride * 4096) / 4) * 4);
+		let vb = this.zeroVBs.get(size);
+		if (!vb) {
+			vb = {
+				buf: this.dev.createBuffer({
+					size,
+					usage: BU.VERTEX,
+					label: "kwvk zero vertex buffer"
+				}),
+				offset: 0
+			};
+			this.zeroVBs.set(size, vb);
+			this.c.log(`kwvk: vertex binding ${b.binding} not bound: a zero buffer is bound (null descriptor, ${size} bytes)`);
+		}
+		return vb;
 	}
 	computePass() {
 		if (this.passKind === "compute") return this.pass;
@@ -36259,7 +36283,10 @@ var Exec = class {
 			case "vkCmdBindVertexBuffers2":
 				(k.buffers || []).forEach((id, i) => {
 					const binding = (k.firstBinding || 0) + i;
-					if (!id) return;
+					if (!id) {
+						this.vbs.delete(binding);
+						return;
+					}
 					this.vbs.set(binding, {
 						buf: this.buffer(id).buf,
 						offset: k.offsets?.[i] || 0

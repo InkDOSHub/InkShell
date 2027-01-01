@@ -1239,11 +1239,54 @@ once(
   "filter((a) => a.binding === b.binding && (!locIn || locIn[a.location] !== void 0)).map((a) => {",
 );
 once("shaderLocation: a.location", "shaderLocation: locIn ? locIn[a.location] : a.location");
+// KWVK-7C (path D, docs/briefs/DX9.md): a vertex binding with no buffer bound reads zeros. DXVK's D3D9 fixed-function
+// pipeline puts the attributes its vertex declaration lacks on stream 16 (NullStreamIdx), compacts it to binding 1 with
+// stride 0, and binds VK_NULL_HANDLE there (Vulkan's null descriptor: reads give zeros). WebGPU refuses the draw
+// ("vertex binding 1 not bound"): the renderer binds a zeroed buffer of the binding's shape instead, and a null handle in
+// vkCmdBindVertexBuffers clears the binding it names.
+once(
+  '\t\t\t\t\tconst binding = (k.firstBinding || 0) + i;\n\t\t\t\t\tif (!id) return;\n',
+  '\t\t\t\t\tconst binding = (k.firstBinding || 0) + i;\n\t\t\t\t\tif (!id) {\n\t\t\t\t\t\tthis.vbs.delete(binding);\n\t\t\t\t\t\treturn;\n\t\t\t\t\t}\n',
+);
+once('\tvbs = /* @__PURE__ */ new Map();\n\tib;\n', '\tvbs = /* @__PURE__ */ new Map();\n\tzeroVBs = /* @__PURE__ */ new Map();\n\tib;\n');
+once(
+  '\t\tp.buffers.forEach((b, slot) => {\n\t\t\tconst vb = this.vbs.get(b.binding);\n\t\t\tif (!vb) throw new Error(`vertex binding ${b.binding} not bound`);\n',
+  '\t\tp.buffers.forEach((b, slot) => {\n\t\t\tconst vb = this.vbs.get(b.binding) || this.nullVB(b);\n',
+);
+once(
+  '\t\treturn true;\n\t}\n\tcomputePass() {\n',
+  '\t\treturn true;\n\t}\n' +
+    '\tnullVB(b) { // item KWVK-7C: a pipeline vertex binding with no buffer bound (VK_NULL_HANDLE: Vulkan\'s null descriptor, DXVK\'s dummy stream 16 for the attributes a vertex declaration lacks) reads zeros. WebGPU refuses the draw without a bound buffer: bind a zeroed one, the same values robustBufferAccess gives. DXVK\'s dummy binding has stride 0, so the buffer is small.\n' +
+    '\t\tconst d = b.desc;\n' +
+    '\t\tlet end = 0;\n' +
+    '\t\tfor (const a of d.attributes) {\n' +
+    '\t\t\tconst m = /^(float32|uint32|sint32|float16|unorm16|snorm16|uint16|sint16|unorm8|snorm8|uint8|sint8)x?([234])?/.exec(a.format);\n' +
+    '\t\t\tconst bytes = m ? ({ float32: 4, uint32: 4, sint32: 4 }[m[1]] || (m[1].endsWith("16") ? 2 : 1)) * (m[2] ? +m[2] : 1) : 4;\n' +
+    '\t\t\tend = Math.max(end, a.offset + bytes);\n' +
+    '\t\t}\n' +
+    '\t\tconst size = Math.min(1 << 20, Math.ceil(Math.max(32, end + d.arrayStride * 4096) / 4) * 4);\n' +
+    '\t\tlet vb = this.zeroVBs.get(size);\n' +
+    '\t\tif (!vb) {\n' +
+    '\t\t\tvb = {\n' +
+    '\t\t\t\tbuf: this.dev.createBuffer({\n' +
+    '\t\t\t\t\tsize,\n' +
+    '\t\t\t\t\tusage: BU.VERTEX,\n' +
+    '\t\t\t\t\tlabel: "kwvk zero vertex buffer"\n' +
+    '\t\t\t\t}),\n' +
+    '\t\t\t\toffset: 0\n' +
+    '\t\t\t};\n' +
+    '\t\t\tthis.zeroVBs.set(size, vb);\n' +
+    '\t\t\tthis.c.log(`kwvk: vertex binding ${b.binding} not bound: a zero buffer is bound (null descriptor, ${size} bytes)`);\n' +
+    '\t\t}\n' +
+    '\t\treturn vb;\n' +
+    '\t}\n' +
+    '\tcomputePass() {\n',
+);
 fs.writeFileSync(f, s);
 console.log(
   `${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, ` +
     'VK-FIXES (null descriptors, one-element arrays), GL-ZINK-PRESENT (default Index 0), GL-ZINK-WEBKIT (stride-16 uniforms), ' +
     'KWVK-D3D9-A (occlusion counts), KWVK-GUEST-FIND (canvas probe once, before the device), ' +
     'KWVK-D3D9-B (polygon modes LINE and POINT, cull distances as clip distances), ' +
-    'KWVK-7A (dense shader locations per pipeline)',
+    'KWVK-7A (dense shader locations per pipeline), KWVK-7C (zero vertex buffer for a binding with no buffer bound)',
 );
