@@ -18,7 +18,7 @@ import {
   split,
   stats,
   wrap,
-} from './mnt-common.js?v=2';
+} from './mnt-common.js?v=3';
 
 async function listDir(d) {
   const out = [];
@@ -161,7 +161,7 @@ class HandleFile {
     } catch (e) {
       try {
         await w.abort();
-      } catch (e2) {}
+      } catch (e2) {} // e is the error that counts: thrown below, the dirty extents stay
       throw e;
     }
     stats.flushes++;
@@ -262,7 +262,7 @@ class Folder {
       try {
         sync = await fh.createSyncAccessHandle();
       } catch (e) {
-        sync = null;
+        sync = null; // a probe: the createWritable path writes instead
       }
     }
     const file = await fh.getFile();
@@ -363,13 +363,28 @@ class Folder {
     await this.shut(f);
   }
   async close() {
+    const lost = [];
     for (const f of this.files.values()) {
       try {
         f.users = 1;
         await f.close();
-      } catch (e) {}
+      } catch (e) {
+        const w = wrap(e);
+        lost.push(
+          f.path.replace(/^\//, '') + ' (' + w.code + (e && e.name && e.name !== 'Error' ? ' ' + e.name : '') + ')',
+        );
+      }
     }
-    this.files.clear();
+    // DATA-WRITE-ERRORS: a file whose last write failed stays here with its changes: a later close() or open of it
+    // writes them; the folder keeps its old bytes (the writable was aborted)
+    for (const [path, f] of this.files) if (f.closed || f.gone) this.files.delete(path);
+    if (lost.length && this.warn)
+      this.warn(
+        'the last changes to ' +
+          lost.join(', ') +
+          ' could not be written to the folder. They are kept in memory and tried again when the file is opened' +
+          ' or the folder closed again; until then the folder has the older version.',
+      );
   }
 }
 
@@ -397,13 +412,14 @@ async function freeSpace() {
     const q = await navigator.storage.estimate();
     blocks = Math.floor(q.quota / 4096);
     bfree = Math.floor((q.quota - q.usage) / 4096);
-  } catch (e) {}
+  } catch (e) {} // df only: the numbers above stay
   return { bsize: 4096, blocks, bfree, files: 1 << 20, ffree: 1 << 19 };
 }
 
 export function handleFs(dirHandle, opts = {}) {
   const inWorker = typeof self !== 'undefined' && typeof self.WorkerGlobalScope !== 'undefined';
   const folder = new Folder(dirHandle, opts.sync !== false && inWorker);
+  folder.warn = opts.warn; // (text) => shown to the user (uk-files.js: a yellow terminal line)
   return {
     readOnly: false,
     getattr: guard((path) => folder.getattr(path)),

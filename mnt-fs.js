@@ -11,16 +11,20 @@
 // A file is never read whole: each guest read asks File.slice(a, b).arrayBuffer() for 1 MB pieces, kept in one small LRU
 // (<= 16 MB for all files) with sequential read-ahead (mnt-common.js; pieces <= 2 MB keep the WebKit web process bounded,
 // item 65).
-import { handleFs } from './mnt-folder.js?v=2';
-import { filesFs } from './mnt-list.js?v=2';
-import { overlayFs } from './mnt-overlay.js?v=3';
+import { handleFs } from './mnt-folder.js?v=3';
+import { filesFs } from './mnt-list.js?v=3';
+import { overlayFs } from './mnt-overlay.js?v=4';
 
-export { stats } from './mnt-common.js?v=2';
+export { stats } from './mnt-common.js?v=3';
 export { filesFs, handleFs, overlayFs };
 
 // For the page (after M2): a picked folder -> a mount spec for createKernel({ mounts }) or vm.mount(path, fs, opts).
 export function hostMount(src, opts = {}) {
   const fs =
-    src && typeof src.getDirectoryHandle === 'function' ? handleFs(src) : opts.overlay ? overlayFs(src) : filesFs(src);
+    src && typeof src.getDirectoryHandle === 'function'
+      ? handleFs(src, opts)
+      : opts.overlay
+        ? overlayFs(src)
+        : filesFs(src);
   return { fs, readOnly: fs.readOnly };
 }

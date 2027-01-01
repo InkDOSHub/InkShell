@@ -63,13 +63,13 @@ export async function keepFiles(shaKeep) {
                 // and these only when a folder of the device is opened (uk-files.js)
                 // (whole names: tools/check-versions.mjs compares their ?v= with the other places)
                 ...[
-                  'mnt-common.js?v=2',
-                  'mnt-folder.js?v=2',
-                  'mnt-list.js?v=2',
-                  'mnt-overlay.js?v=3',
-                  'mnt-store.js?v=3',
+                  'mnt-common.js?v=3',
+                  'mnt-folder.js?v=3',
+                  'mnt-list.js?v=3',
+                  'mnt-overlay.js?v=4',
+                  'mnt-store.js?v=4',
                 ].map((f) => new URL(f, location.href).href),
-                new URL('mnt-fs.js?v=10', location.href).href,
+                new URL('mnt-fs.js?v=11', location.href).href,
                 ...own,
               ],
               ...(shaKeep && !/[?&]lab=/.test(location.search) ? { shaKeep } : {}),

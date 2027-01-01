@@ -12,6 +12,7 @@ async function listFolder(host, path) {
   if (path && path.startsWith('~/')) path = host.home + path.slice(1);
   path = (path || host.home).replace(/\/+$/, '') || '/';
   if (mk)
+    // a failed mkdir: an empty folder only, the list below shows what is there
     await host.root('mkdir -p -- "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"', [path, host.home]).catch(() => {});
   let items = [];
   try {
@@ -28,7 +29,7 @@ async function listFolder(host, path) {
       items.push(ln.slice(0, a) === 'directory' ? { name, dir: true } : { name, size: +ln.slice(a + 1, b) || 0 });
     }
   } catch (e) {
-    items = [];
+    items = []; // a read only: the panel shows an empty list
   }
   items.sort((x, y) => (y.dir ? 1 : 0) - (x.dir ? 1 : 0) || x.name.localeCompare(y.name));
   return { path, items, home: host.home };
@@ -63,7 +64,7 @@ async function getFile(host, m) {
       function f(x) {
         if (!x.done) return er.read().then(f);
       },
-      () => {},
+      () => {}, // stderr is only drained; the exit code below decides
     );
     for (;;) {
       const { done, value } = await rd.read();
@@ -101,7 +102,7 @@ rm -f -- "$0"; [ "$x" = / ] && x=; echo "$x/$t"; echo "$k"`,
       [p],
       { timeout: 600000 },
     )
-    .catch(() => null);
+    .catch(() => null); // null = not unpacked: the .tar itself stays in Linux (saySavedFile names it), nothing is lost
   if (r && r.exitCode === 0) {
     const [to, kept] = r.stdout.trim().split('\n');
     return { to, kept: +kept || 0 };
@@ -127,7 +128,7 @@ async function putBigFile(host, m, p) {
       ],
       { user: 'root', pty: false },
     );
-    pr.stdout.pipeTo(new WritableStream()).catch(() => {});
+    pr.stdout.pipeTo(new WritableStream()).catch(() => {}); // output is only drained; the exit code decides ok
     pr.stderr.pipeTo(new WritableStream()).catch(() => {});
     const w = pr.stdin.getWriter();
     for (let off = 0; off < m.file.size; off += 1 << 20)
@@ -135,7 +136,7 @@ async function putBigFile(host, m, p) {
     await w.close();
     const end = await pr.ended;
     ok = end.type === 'exit' && end.code === 0;
-  } catch (e) {}
+  } catch (e) {} // ok stays false: put-done tells the page, which says "could not be saved in Linux"
   const unpack = ok && m.unpack ? await unpackTar(host, p) : null;
   host.emit({ type: 'put-done', name: m.name, path: p, ok, unpack });
 }
@@ -147,20 +148,29 @@ async function putFile(host, m) {
       try {
         const h = await host.root('for d in /home/*/; do [ -d "$d" ] && { echo "${d%/}"; exit; }; done; echo /root');
         host.home = h.stdout.trim() || '/root';
-      } catch (e) {}
+      } catch (e) {} // the file still goes to /root, under its path
   }
   const p = m.name.startsWith('/') ? m.name : host.home + '/' + m.name;
   if (m.file) {
     await putBigFile(host, m, p);
     return;
   }
-  await host
+  const r = await host
     .root(
       'mkdir -p -- "$(dirname -- "$0")" && cat > "$0" && chown "$(stat -c %u:%g -- "$1")" -- "$0"',
       [p, host.home],
       { input: new Uint8Array(m.data), timeout: 600000 },
     )
-    .catch(() => {});
+    .catch((e) => ({ exitCode: -1, stderr: String((e && e.message) || e) }));
+  // DATA-WRITE-ERRORS: this path said nothing when the copy failed; the original on the device is left as it was
+  if (!r || r.exitCode !== 0)
+    host.out(
+      '\x1b[33m[' +
+        p +
+        ': could not be saved in Linux (' +
+        (((r && r.stderr) || '').trim().split('\n').pop() || 'exit ' + (r && r.exitCode)) +
+        '); the original on this device is unchanged]\x1b[0m\r\n',
+    );
 }
 
 async function removeFile(host, m) {
@@ -186,8 +196,11 @@ export async function mountFolder(host, m) {
   if (!m.src || host.mounted.has(m.root)) return;
   host.mounted.add(m.root);
   try {
-    const { hostMount } = await import('./mnt-fs.js?v=10'); // only now: most starts open no folder (kept offline: uk-programs.js)
-    const spec = hostMount(m.src, { overlay: !!m.overlay });
+    const { hostMount } = await import('./mnt-fs.js?v=11'); // only now: most starts open no folder (kept offline: uk-programs.js)
+    const spec = hostMount(m.src, {
+      overlay: !!m.overlay,
+      warn: (t) => host.out('\x1b[33m[' + m.root + ': ' + t + ']\x1b[0m\r\n'), // DATA-WRITE-ERRORS: yellow like DISK-SAFE
+    });
     if (spec.fs.overlay) (host.info.overlays = host.info.overlays || {})[m.root] = spec.fs; // Save changes (app.js) lists and exports what the guest changed
     await host.root('mkdir -p -- "$0"', [m.root]);
     await host.vm.mount(m.root, spec.fs, { readOnly: spec.readOnly });
