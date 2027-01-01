@@ -30705,7 +30705,7 @@ async function createKernelOn(platform, options = {}) {
 	});
 }
 function loadTailscale() {
-	return import("./client.mjs?v=261211-8c60aa6.b10");
+	return import("./client.mjs?v=261211-8c60aa6.b11");
 }
 async function createTailscaleClient(opts) {
 	const { TailscaleClient } = await loadTailscale();
@@ -39368,10 +39368,6 @@ const handlers = {
 			stage.unmap();
 			stage.destroy();
 			for (const b of scratch) b.destroy();
-			if (p.type === 0) {
-				const v = new BigUint64Array(out.buffer);
-				for (let i = 0; i < v.length; i++) v[i] = v[i] ? 1n : 0n;
-			}
 			if (order.length > 1) {
 				const v = new BigUint64Array(out.buffer);
 				let max = v[order[0]], raised = 0;

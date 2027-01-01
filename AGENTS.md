@@ -49,6 +49,9 @@ gate, rule or test. An approval covers that one operation and version.
   (`Co-Authored-By: Claude <noreply@anthropic.com>`).
 - Changed served file: bump its `?v=` up the import chain (`node tools/check-versions.mjs`; merge conflicts:
   `node tools/resolve-v.mjs`). Base each PR on main unless it truly depends on another.
+- Tests write their output outside the repository (RUNNER_TEMP / os.tmpdir()).
+- remoteBackend (864 lines): split it only when an item already changes it, with identical output; no cosmetic-only PRs
+  (owner 01/01).
 - New tests end with `=== SUMMARY ===` (OK/FAIL + numbers). Run only the item's workflow; some are dispatch-only
   (X86-M3). Never skip, weaken or hide a failing test; a red job outside the item is named. No pipe may hide an exit code.
 - Experimental modes can be switched off, and stay off until proven; show the off path unchanged.

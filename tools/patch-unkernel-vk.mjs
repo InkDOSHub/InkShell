@@ -841,6 +841,12 @@ once('function spirv1dTo2d(code) {', `${passes}\nfunction spirv1dTo2d(code) {`);
 once(
   '\t\tcode = spirv1dTo2d(code.slice());\n\t\tc.put(msg.id, {',
   '\t\tcode = uboVec4(defaultIndexDrop(oneElementIndex(spirv1dTo2d(code.slice()))));\n\t\tc.put(msg.id, {');
+// KWVK-D3D9-A: the guest ICD reports occlusionQueryPrecise, so vkGetQueryPoolResults gives WebGPU's occlusion count
+// (as vkCmdCopyQueryPoolResults already did), not 0/1. A count is also a valid result of an imprecise query.
+once(
+  '\t\t\tif (p.type === 0) {\n\t\t\t\tconst v = new BigUint64Array(out.buffer);\n\t\t\t\tfor (let i = 0; i < v.length; i++) v[i] = v[i] ? 1n : 0n;\n\t\t\t}\n',
+  '',
+);
 // KWVK-GUEST-FIND: the canvas probe runs once per page, before the renderer's own device. [container-Chromium] 159
 // (SwiftShader): the probe's OffscreenCanvas present ends the WebGPU instance, so every device alive at that moment is
 // destroyed ("A valid external Instance reference no longer exists"). The probe ran beside each new renderer, so the
@@ -857,5 +863,5 @@ fs.writeFileSync(f, s);
 console.log(
   `${f}: ICD-BIN binary command records, CTS-CRASH device losts (groups A-F), VK-LOST-HANG, ` +
     'VK-FIXES (null descriptors, one-element arrays), GL-ZINK-PRESENT (default Index 0), GL-ZINK-WEBKIT (stride-16 uniforms), ' +
-    'KWVK-GUEST-FIND (canvas probe once, before the device)',
+    'KWVK-D3D9-A (occlusion counts), KWVK-GUEST-FIND (canvas probe once, before the device)',
 );

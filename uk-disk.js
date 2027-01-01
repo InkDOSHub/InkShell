@@ -35,12 +35,12 @@ async function swapPlan(wantMB, freed) {
     usage = 0;
   try {
     if (navigator.storage.persist) persisted = await navigator.storage.persist();
-  } catch (e) {}
+  } catch (e) {} // a request only: not granted = the plan says persisted: false
   try {
     const e = await navigator.storage.estimate();
     quota = e.quota || 0;
     usage = e.usage || 0;
-  } catch (e) {}
+  } catch (e) {} // no estimate: quota 0 = the setting is used (said in plan.why)
   // item S4 [CI-WebKit]: estimate().usage keeps counting deleted files for a while; the swap files we just removed are not usage
   if (freed > 0 && usage > 0) {
     const was = usage;
@@ -136,7 +136,7 @@ export function dataLostNotice(log, plan, memMB, told) {
 /* item MOVE-CUT: the disk was refused as "an unfinished copy". When its move was cut off and the whole old disk is still in
    IndexedDB, the next start can move it again (datamove-worker.js): it must not find the note that the move is done. */
 export async function moveCutNotice() {
-  const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=18');
+  const { dataDiskInfo } = await import('./vendor/unkernel/web.mjs?v=19');
   const old = await dataDiskInfo();
   if (old.fencedFor !== 'migrating' || !(old.blocks > 0)) return '';
   localStorage.removeItem('inksoc-data-backend');
@@ -152,22 +152,22 @@ async function dataToOpfs(dim) {
   let had = null;
   try {
     had = localStorage.getItem('inksoc-data-backend');
-  } catch (e) {}
+  } catch (e) {} // unknown: the IndexedDB check below decides
   if (had === 'opfs') return true;
   let idb = null; // null = unknown
   try {
     if (indexedDB.databases) idb = (await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1');
-  } catch (e) {}
+  } catch (e) {} // null = unknown: the move worker looks and finds nothing to move
   if (idb === false) {
     try {
       localStorage.setItem('inksoc-data-backend', 'opfs');
-    } catch (e) {}
+    } catch (e) {} // only a shortcut: the next boot finds no IndexedDB disk again and says OPFS again
     return true;
   } // a new disk
   const r = await new Promise((res) => {
     let w;
     try {
-      w = new Worker('datamove-worker.js?v=20', { type: 'module' });
+      w = new Worker('datamove-worker.js?v=21', { type: 'module' });
     } catch (e) {
       res({ err: { name: 'Error', message: String((e && e.message) || e) } });
       return;
@@ -211,7 +211,7 @@ async function dataToOpfs(dim) {
   if (r.ok) {
     try {
       localStorage.setItem('inksoc-data-backend', 'opfs');
-    } catch (e) {}
+    } catch (e) {} // only a shortcut: IndexedDB is marked moved=opfs, so the next move says "moved to OPFS already"
     dim('[/data moved to faster storage (OPFS): ' + Math.round((r.ok.bytes || 0) / MiB) + ' MB copied]');
     return true;
   }
@@ -220,7 +220,7 @@ async function dataToOpfs(dim) {
   if (/holds no data disk|moved to OPFS already/.test(e.message || '')) {
     try {
       localStorage.setItem('inksoc-data-backend', 'opfs');
-    } catch (x) {}
+    } catch (x) {} // only a shortcut, found the same way next boot
     return true;
   }
   dim(
@@ -237,7 +237,7 @@ async function dataToOpfs(dim) {
 export async function clearMovedIdb() {
   try {
     if (!indexedDB.databases || !(await indexedDB.databases()).some((d) => d.name === 'kwdisk:kwdata-v1')) return;
-    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=18');
+    const { clearMovedDataDisk } = await import('./vendor/unkernel/web.mjs?v=19');
     const n = await clearMovedDataDisk({ log: (s) => console.log(s) });
     if (n > 0) console.log('[host] data disk: removed ' + n + ' moved blocks from IndexedDB');
   } catch (e) {
@@ -257,7 +257,7 @@ async function dataRoom(plan, swapOnDiskMB) {
       const e = await navigator.storage.estimate();
       quota = e.quota || 0;
       usage = e.usage || 0;
-    } catch (e) {}
+    } catch (e) {} // no estimate: -1 = no limit, as documented above
   if (!quota) return -1;
   // DATA-ROOM2 (owner XeOS 20/12: quota 9830 MB, swap 7864 MB, /data showed 491 MB free): swapPlan already kept 20% of the quota for
   // /data; taking 15% again here left a quarter of it. With a swap disk on the quota only a small margin is kept (5%).
@@ -281,13 +281,13 @@ async function swapClean(retries) {
     let n = 0;
     try {
       for await (const [, h] of d.entries()) n += h.kind === 'directory' ? await size(h) : (await h.getFile()).size;
-    } catch (e) {}
+    } catch (e) {} // only counts swap files for a message
     return n;
   };
   try {
     for await (const [name, h] of kw.entries())
       if (/^inkswap/.test(name) && h.kind === 'directory') freed += await size(h);
-  } catch (e) {}
+  } catch (e) {} // swap files only, counted for a message
   left.freed = freed;
   for (let t = 0; t <= (retries || 0); t++) {
     left = [];
@@ -366,20 +366,20 @@ function dataLock(waitMs) {
 
 async function removeOldSwap(host, start) {
   if (start.wantSwapDisk) {
-    const left = await swapClean(0).catch(() => []);
+    const left = await swapClean(0).catch(() => []); // swap files hold nothing to keep; left ones are tried next boot
     host.info.swapCleanLeft = left.length;
     start.swapFreed = left.freed || 0;
     try {
       const h = JSON.parse(localStorage.getItem('inksoc-swap-last') || 'null');
       localStorage.removeItem('inksoc-swap-last');
       if (h && Date.now() - h.at < 3600000) start.swapFreed = Math.max(start.swapFreed, (h.mb || 0) * MiB);
-    } catch (e) {}
+    } catch (e) {} // a size hint for the swap plan only
   } // item S4: before the plan counts the usage (old swap files are garbage)
   // item SWAP-SHRINK: with the swap disk off (Settings swap off, ?swapdisk=0, a non-WebKit browser) the old swap files of an
   // earlier session were never removed (iPad XeOS: 14.49 GB kept after memtest 11G with swap then turned off). Remove them
   // here too; a file still open by another tab stays (removeEntry fails) and is tried again next boot.
   if (!start.wantSwapDisk && host.query.get('data') !== '0' && navigator.storage && navigator.storage.getDirectory) {
-    const gone = await swapClean(0).catch(() => null);
+    const gone = await swapClean(0).catch(() => null); // swap files only; tried again next boot
     if (gone && gone.freed >= 64 * MiB)
       host.dim('[old swap files removed: ' + Math.round(gone.freed / MiB) + ' MB given back to this device]');
     host.info.swapCleanOff = gone ? Math.round((gone.freed || 0) / MiB) : -1;
@@ -544,7 +544,7 @@ export function removeSwapOnLeaving(host, start) {
       if (!host.vm) return;
       try {
         host.vm.stop();
-      } catch (e) {}
-      swapClean(20).catch(() => {});
+      } catch (e) {} // the page is going away: no one to tell; swap content is thrown away anyway
+      swapClean(20).catch(() => {}); // swap files only; the next boot removes what is left
     });
 }

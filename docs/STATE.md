@@ -7,9 +7,12 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | WEBCODECS-BITRATE | #1043 (was on #1039, closed) | redo on main when video is back on the list | off the priority list |
 | JIT1-TAG | branch `claude/jit1-reference` | tag `jit1-reference` at e2813f77 before deleting any branch | - |
 | CORES-DEFAULT check | merged #1083 | one long iPhone session at the new default (`bench --par 4`, then normal use) | owner |
+| MEM-RELOAD-CONTROL | none | the chromium "no fix" control row no longer shows the fault (failed on #1078 and #1040 heads); make the control reproduce it or mark it report-only with the reason | - |
 | WEBKIT-AB | none yet | CI workflow with paired main/head WebKit runs; measure main-vs-main noise before using it for merges | - |
 | DX9 | `claude/dx9-measure-1798770000` (`docs/briefs/DX9.md`) | owner 01/01: path D (kwvk features for DXVK D3D9, then D3D11); step 2 = kwvk rows 1-7 of the brief's section 5 | page: Direct3DCreate9 NULL was the trim removing libgallium/libLLVM (fixed); llvmpipe `d3d9 OK` not yet seen |
+| KWVK-D3D9-A | this PR (`claude/kwvk-d3d9-a-1798801000`) | path D rows 1-3: kwvk reports robustBufferAccess, occlusionQueryPrecise, multiViewport; merge if the CTS runs in the PR pass as many or more, no new crash | CTS runs |
 | KWVK-GUEST-FIND | #1092 (`kwvk-guest-find`) | merge; then why Zink (edge Mesa 26.3.3) still fails `eglInitialize` on kwvk (a report row, `zink-why`) | - |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
+| DATA-WRITE-ERRORS | branch `claude/data-write-errors-1798790000` | review and merge: folder close() warns and keeps unsaved changes; empty catches on user-data writes reviewed | - |
 
 Stage 4 done 01/01: owner's iPhone (4 CPUs, 1024 MB) `winefex-setup && winefex-test`: hello64 loop_ms=200, hello32 loop_ms=237, apk 424 MB in 46 s (#1087).

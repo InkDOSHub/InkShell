@@ -1,0 +1,87 @@
+diff --git a/src/icd.c b/src/icd.c
+index 39916149..c055059f 100644
+--- a/src/icd.c
++++ b/src/icd.c
+@@ -576,7 +576,11 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
+ 	l->maxDrawIndirectCount = 65535;
+ 	l->maxSamplerLodBias = 0;
+ 	l->maxSamplerAnisotropy = 16;
+-	l->maxViewports = 1;
++	/* multiViewport (item KWVK-D3D9-A): the spec's least with the feature is
++	 * 16. The page honours viewport and scissor 0 only (D3D9 uses one); a
++	 * pipeline or command with more is sent whole and logged once
++	 * (kw_multi_viewport) */
++	l->maxViewports = 16;
+ 	l->maxViewportDimensions[0] = l->maxViewportDimensions[1] = t2;
+ 	l->viewportBoundsRange[0] = -2.0f * t2;
+ 	l->viewportBoundsRange[1] = 2.0f * t2 - 1;
+@@ -635,7 +639,20 @@ static void pd_init(struct kw_physical_device *pd, struct kw_reply *rep, int wgp
+ 	f->dualSrcBlend = HAS("dual-source-blending");
+ 	f->drawIndirectFirstInstance = HAS("indirect-first-instance");
+ 	f->multiDrawIndirect = 1; /* GZDoom's ZVulkan takes no device without it */
+-	f->occlusionQueryPrecise = 0;
++	/* item KWVK-D3D9-A (DXVK's d3d9 needs all three):
++	 * robustBufferAccess: WebGPU bounds-checks every shader buffer access
++	 * (a read out of range gives a value from inside the binding or 0, a
++	 * write out of range is dropped or lands inside it), which is what
++	 * Vulkan's plain robustness allows. Not the same: a vertex fetch past a
++	 * vertex buffer is a WebGPU validation error (the draw is dropped), where
++	 * Vulkan draws with values in range or 0.
++	 * occlusionQueryPrecise: the page passes WebGPU's occlusion count through
++	 * (Dawn: a sample count on Vulkan, Metal and D3D12; a backend that gives
++	 * only 0/1 still gives non-zero when any sample passed).
++	 * multiViewport: see maxViewports above. */
++	f->robustBufferAccess = 1;
++	f->occlusionQueryPrecise = 1;
++	f->multiViewport = 1;
+ 	pd->f16 = HAS("shader-f16");
+ 	if (HAS("timestamp-query")) {
+ 		l->timestampComputeAndGraphics = VK_TRUE;
+@@ -2399,6 +2416,15 @@ static void j_stencil(struct jb *j, const VkStencilOpState *s)
+ 		  s->failOp, s->passOp, s->depthFailOp, s->compareOp, s->compareMask, s->writeMask, s->reference);
+ }
+ 
++/* multiViewport: the page uses viewport and scissor 0 only; say so once when
++ * an app gives more (item KWVK-D3D9-A) */
++static void kw_multi_viewport(const char *call, uint32_t first, uint32_t n)
++{
++	static int said;
++	if ((first > 0 || n > 1) && !__atomic_exchange_n(&said, 1, __ATOMIC_RELAXED))
++		kw_log("%s: %u viewports or scissors from %u: only the first is used (logged once)", call, n, first);
++}
++
+ static void j_viewport(struct jb *j, const VkViewport *v)
+ {
+ 	JS(j, "{\"x\":");
+@@ -2448,6 +2474,7 @@ static void j_graphics(struct jb *j, uint32_t id, const VkGraphicsPipelineCreate
+ 	const VkPipelineViewportStateCreateInfo *vp = ci->pViewportState;
+ 	if (vp && !discard) {
+ 		jb_printf(j, ",\"viewportState\":{\"viewportCount\":%u,\"scissorCount\":%u", vp->viewportCount, vp->scissorCount);
++		kw_multi_viewport("vkCreateGraphicsPipelines", 0, vp->viewportCount > vp->scissorCount ? vp->viewportCount : vp->scissorCount);
+ 		if (vp->pViewports) {
+ 			JS(j, ",\"viewports\":[");
+ 			for (uint32_t i = 0; i < vp->viewportCount; i++) {
+@@ -3856,6 +3883,7 @@ static API void CALL kw_vkCmdBindIndexBuffer(VkCommandBuffer c, VkBuffer buf, Vk
+ 
+ static API void CALL kw_vkCmdSetViewport(VkCommandBuffer c, uint32_t first, uint32_t n, const VkViewport *v)
+ {
++	kw_multi_viewport("vkCmdSetViewport", first, n);
+ 	if (kw_bin) { /* first, n, n x (x, y, width, height, minDepth, maxDepth) as f32 */
+ 		uint32_t *w = rec(c, KB_VIEWPORT, 8 + 24 * n);
+ 		w[0] = first;
+@@ -3878,6 +3906,7 @@ static API void CALL kw_vkCmdSetViewport(VkCommandBuffer c, uint32_t first, uint
+ 
+ static API void CALL kw_vkCmdSetScissor(VkCommandBuffer c, uint32_t first, uint32_t n, const VkRect2D *r)
+ {
++	kw_multi_viewport("vkCmdSetScissor", first, n);
+ 	if (kw_bin) { /* first, n, n x (x i32, y i32, width, height) */
+ 		uint32_t *w = rec(c, KB_SCISSOR, 8 + 16 * n);
+ 		w[0] = first;
+@@ -5409,6 +5438,7 @@ static API void CALL kw_vkCmdSetStencilOp(VkCommandBuffer c, VkStencilFaceFlags
+ }
+ static API void CALL kw_vkCmdSetViewportWithCount(VkCommandBuffer c, uint32_t n, const VkViewport *v)
+ {
++	kw_multi_viewport("vkCmdSetViewportWithCount", 0, n);
+ 	struct jb *b = cmd(c, "vkCmdSetViewportWithCount");
+ 	JS(b, ",\"viewports\":[");
+ 	for (uint32_t i = 0; i < n; i++) {

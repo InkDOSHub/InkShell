@@ -4,7 +4,7 @@ name: ICD-CALLCOST ns per recorded Vulkan call in the guest
 on:
   push:
     branches: ['claude/icd-callcost-*', 'claude/jit2-*']
-    paths: ['tests/vk-callcost.mjs', 'tests/vk-callcost/**', '.github/workflows/vk-callcost.yml', 'vendor/kwvk-icd/**', 'vendor/unkernel-jit2/**']
+    paths: ['tests/vk-callcost.mjs', 'tests/vk-callcost/**', 'tools/alpine-get.py', '.github/workflows/vk-callcost.yml', 'vendor/kwvk-icd/**', 'vendor/unkernel-jit2/**']
   workflow_dispatch:
     inputs:
       variants: { description: 'default, hot0 (KWVK_HOT=0), NAME@QUERY', default: 'default,hot0' }
