@@ -26,28 +26,38 @@ Each file starts with 2-4 lines: what it does and where to look next.
 | `jit/ops.mjs` | which ops the JIT compiles (`jitable`, `SIMD`) |
 | `jit/wasm.mjs` | wasm binary writer (LEB128, sections, opcodes) |
 | `jit/helpers.mjs` | wasm helper functions in every module: flags, TLB fill |
-| `jit/region.mjs` | `compileRegion`: the JIT (table of contents above the function) |
+| `jit/region.mjs` | `compileRegion`: the JIT's driver (block list, block layout, module assembly; section map above it) |
+| `jit/emit.mjs` | `Emit`: the state one region shares with every emitter (code, temps, depth, current block); fixed locals; JIT switches |
+| `jit/memory.mjs` | operand addresses, TLB page cache and full TLB, read/write, SSE loads/stores |
+| `jit/lazyflags.mjs` | lazy flags: set state, carry-in, conditions (`condExpr`), flag liveness (`flagLiveness`) |
+| `jit/control.mjs` | jumps between blocks (static, indirect, loop chains); region entry, dispatch loop, exit |
+| `jit/ops-int.mjs` | per-op code: mov/lea, ALU, inc/dec, neg/not, adc/sbb, shifts, rotates, cmov, setcc, imul, bsf, bt |
+| `jit/ops-flow.mjs` | per-op code: push/pop, call/ret (inlined leaf calls too), indirect call/jmp, jcc, jmp, syscall |
+| `jit/ops-sse.mjs` | per-op code: SSE through wasm SIMD (movx, packed ops, pmovmskb, movd/movq, movlp/movhp) |
+| `jit/ssex.mjs` | per-op code: SSE4 string compares, pshufb, palignr (`ssex`) and `condExpr` for their flags |
+| `jit/wine-mem.mjs` | Wine memory mode (`X86_MEM=wine`) address translation, shared-memory slow path |
 | `jit/chain.mjs` | region chaining: a wasm dispatcher calls the next region itself (`call_indirect`), so the JS run loop sees only syscalls, budget exits and misses (`NOCHAIN=1` turns it off) |
 
-Next to split: `compileRegion` in `jit/region.mjs` (~1700 lines). Not yet, because its 12 sections share the function's
-locals (block count, branch depth, temp and TLB-slot numbering) through closures; splitting it first needs those passed
-as one explicit context object, which is a code change, not a pure move, and needs its own region-hash proof
-(`tests/region-hash.mjs`: SHA-256 of every wasm module the JIT emits, same before and after).
+The JIT's emitters all take the region's state as one explicit argument `x` (`jit/emit.mjs` `Emit`): the wasm code
+buffer, temps, nesting depth, the current block and its flag liveness. A new op = one `emitX(x, I, w, i)` function in
+the matching `jit/ops-*.mjs` file, listed in that file's table. Any JIT refactor must keep `tests/region-hash.mjs` (SHA-256 of
+every wasm module the JIT emits) the same before and after. Still long, left as they are: `condExpr` (88 lines,
+`jit/lazyflags.mjs`), `emitRotate` (84), `finishRegion` (84) and `flagsFuncBody` (235, `jit/helpers.mjs`).
 
 ## Where to look
 
 | symptom | look in |
 |---|---|
 | unknown opcode / `ud` at some rip | `cpu/decode.mjs` (one-byte map, then the 0F map: SSE, cmov, bt, cpuid, fences) |
-| wrong only with the JIT (`MODE=interp` is right) | `jit/region.mjs` (per-op code in §10, memory/TLB §3, flags §5) |
+| wrong only with the JIT (`MODE=interp` is right) | `jit/ops-*.mjs` (per-op code), `jit/memory.mjs` (memory/TLB), `jit/lazyflags.mjs` (flags) |
 | wrong in the interpreter too | `cpu/interp.mjs` (step*, shifts, string ops) or `cpu/sse.mjs` (NaN, rounding) |
-| wrong branch after cmp/add/sub, carry or parity | `cpu/flags.mjs` (flagsOf, cond), then `jit/region.mjs` §5 condExpr fast paths |
+| wrong branch after cmp/add/sub, carry or parity | `cpu/flags.mjs` (flagsOf, cond), then `jit/lazyflags.mjs` condExpr fast paths |
 | bad address, fault below 0x400000 | `cpu/machine.mjs` (lin), `cpu/consts.mjs` (BASE, window), `cpu/elf.mjs` (load bias) |
 | won't start, ld.so error, missing segment | `cpu/elf.mjs` (loadElf, elfInterp) |
 | ENOSYS or -errno where Linux succeeds | `os/syscalls.mjs` (doSyscall, sysBody*); files `os/files.mjs`; fork `os/fork.mjs` |
 | a shell's `wait` or `cmd &` hangs | `os/signals.mjs` + rt_sigsuspend/wait4 in `remote.mjs`; test `tests/wait-x86.c` |
 | wrong output or a hang with threads; `x86run: deadlock` | `os/threads.mjs` (next = the switch, futex, cloneThread); test `tests/threads-x86.c` |
-| slow: recompiles, TLB misses | `core.mjs` run() (region choice), `jit/region.mjs` (tlbFill, jitProfile); `RUNSTATS=1` (run-node) counts region entries, chained hops, interpreted blocks |
+| slow: recompiles, TLB misses | `core.mjs` run() (region choice), `jit/region.mjs` (tlbFill, jitProfile), `jit/memory.mjs` (TLB code); `RUNSTATS=1` (run-node) counts region entries, chained hops, interpreted blocks |
 | libc picks an odd CPU path | `cpu/interp.mjs` cpuid (plain x86-64 + SSE2; highest leaf 1) |
 | Worker, file or pipe traffic in the page | `remote.mjs` and `../x86-worker.js` |
 
