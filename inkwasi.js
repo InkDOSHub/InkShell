@@ -15,19 +15,19 @@
 // The parts: inkwasi-link.js (the connection), inkwasi-module.js (finding and compiling a program),
 // inkwasi-busybox.js (BusyBox instead, when a module cannot be fetched), inkwasi-program.js (a running
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
-import { runBusybox } from './inkwasi-busybox.js?v=3';
+import { runBusybox } from './inkwasi-busybox.js?v=4';
 import { Link, Reader } from './inkwasi-link.js?v=4';
-import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=7';
+import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=8';
 import { profStart } from './inkwasi-prof.js?v=1';
-import { Program } from './inkwasi-program.js?v=58';
+import { Program } from './inkwasi-program.js?v=59';
 import { dropX86Spare, isNode } from './inkwasi-run.js?v=55';
-import { listenServiceWorker } from './inkwasi-sw.js?v=6';
+import { listenServiceWorker } from './inkwasi-sw.js?v=7';
 
 export const INKWASI_PORT = 1031;
 // OFFLINE-WORKER: the page names it in its service worker keep list, so programs start offline on the next visit
 export const WORKER_URL = isNode
-  ? new URL('./inkwasi-worker.js?v=51', import.meta.url) // a URL (node:worker_threads needs one)
-  : new URL('./inkwasi-start.js?v=3', import.meta.url);
+  ? new URL('./inkwasi-worker.js?v=52', import.meta.url) // a URL (node:worker_threads needs one)
+  : new URL('./inkwasi-start.js?v=4', import.meta.url);
 
 // TERM-SNAP diagnostics: the running programs (JSON of stats lists them): how far each got
 const running = (srv) =>

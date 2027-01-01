@@ -1,0 +1,69 @@
+#!/bin/busybox sh
+# winefex-setup: Windows x86 programs on this arm64 Linux (item WINE-FEX-PKG): Wine for aarch64 (Alpine edge, LGPL,
+# from Alpine's own mirror through apk) with FEX's Windows DLLs as its x86 emulator, FEX's default settings (TSO on):
+#   xtajit.dll        = FEX libwow64fex.dll    runs 32-bit x86 programs (WoW64)
+#   libarm64ecfex.dll = FEX libarm64ecfex.dll  runs 64-bit x86 programs (ARM64EC; key HKLM\Software\Microsoft\Wow64\amd64)
+# The FEX DLLs (MIT, fex-emu-wine 2612.1 of FEX's Ubuntu PPA) come from InkShell's own site (dl site:, the browser's
+# network, sha256 checked) with hello64.exe / hello32.exe (winefex-test) and a list of Wine files this setup removes
+# (Direct3D, OpenGL, mshtml, ...: about 880 MB; a full Wine does not fit the 2 GB disk). Then wineboot.
+# A second run with everything in place writes nothing. Then: winefex-test, or wine PROGRAM.exe.
+PKG=winefex-2612.1.tar.gz
+SHA=38984921dcc4b377be50307469249efea307004b35de74690461fb9bbc90299e
+W=/usr/lib/wine/aarch64-windows
+S=/usr/local/share/winefex
+KEY='HKLM\Software\Microsoft\Wow64\amd64'
+say() { echo "winefex-setup: $*"; }
+die() { echo "winefex-setup: $*" >&2; exit 1; }
+sha() { set -- $(/bin/busybox sha256sum "$1" 2>/dev/null); echo "$1"; }
+files_ok() { [ "$(cat $S/.sha 2>/dev/null)" = "$SHA" ] && [ -f $W/xtajit.dll ] && [ -f $W/libarm64ecfex.dll ] && command -v wine > /dev/null; }
+reg_ok() { grep -qi 'libarm64ecfex.dll' "${WINEPREFIX:-$HOME/.wine}/system.reg" 2>/dev/null; }
+
+case $1 in
+  -h|--help)
+    echo "usage: winefex-setup    install Wine (aarch64) + FEX, then: winefex-test, or wine PROGRAM.exe"
+    echo "  downloads about 425 MB (Wine from Alpine) + 3 MB (FEX, InkShell's site); needs 1.7 GB free on / while"
+    echo "  installing, about 1.5 GB stays (Wine 775 MB + ~/.wine 705 MB); about 2 minutes on a fast network"
+    echo "  (test page in WebKit: 111 s, 7.6 MB/s), longer on a phone network"
+    exit 0 ;;
+esac
+[ "$(uname -m)" = aarch64 ] || die "this is for arm64 (aarch64) Linux; here: $(uname -m)"
+
+# --files: the root part (run through sudo by the part below when you are not root)
+if [ "$1" = --files ]; then
+  files_ok && exit 0
+  REPO=/etc/apk/repositories
+  m=$(grep -m1 -E '^[^#].*/main/?$' $REPO) || die "no main repository in $REPO"
+  m=${m%/}; b=${m%/main}; b=${b%/*}   # .../alpine/v3.24/main -> .../alpine
+  t0=$(date +%s); d0=$(df -m / | awk 'NR==2{print $3}'); free=$(df -m / | awk 'NR==2{print $4}')
+  # peak during apk add: Wine unpacks 1427 MB + 215 MB of libraries before the trim below (measured, WebKit page)
+  [ "$free" -ge 1700 ] || die "needs about 1700 MB free on / while installing (1.5 GB stays); here $free MB free (df -m /)"
+  say "1/4 Wine for aarch64 from Alpine edge ($b/edge): apk add wine (about 425 MB to download)"
+  apk add --no-progress -X "$b/edge/main" -X "$b/edge/community" wine || die "apk add wine failed (offline? see above)"
+  say "2/4 FEX 2612.1 DLLs and the test programs from InkShell's site (3 MB)"
+  tmp=/tmp/winefex.$$; rm -f $tmp
+  trap 'rm -f $tmp' EXIT
+  dl "site:winefex/$PKG" $tmp > /dev/null || die "could not download winefex/$PKG (offline?)"
+  [ "$(sha $tmp)" = "$SHA" ] || die "winefex/$PKG: wrong sha256 (expected $SHA)"
+  tar -xzf $tmp -C / || die "could not unpack winefex/$PKG (disk full?)"
+  rm -f $tmp
+  say "3/4 removing $(wc -l < $S/trim.txt) Wine files that do not fit the 2 GB disk (Direct3D, OpenGL, mshtml, ...)"
+  xargs rm -f < $S/trim.txt
+  echo "$SHA" > $S/.sha
+  say "files ready in $(( $(date +%s) - t0 )) s, disk +$(( $(df -m / | awk 'NR==2{print $3}') - d0 )) MB"
+  exit 0
+fi
+
+if ! files_ok; then
+  if [ "$(id -u)" = 0 ]; then "$0" --files || exit 1; else sudo "$0" --files || exit 1; fi
+fi
+if reg_ok; then
+  say "already set up (nothing written). Try: winefex-test"
+  exit 0
+fi
+export WINEDEBUG=${WINEDEBUG--all}
+t0=$(date +%s)
+say "4/4 wineboot: makes ${WINEPREFIX:-~/.wine} (a minute or more the first time)"
+wineboot -i > /dev/null 2>&1; wineserver -w
+wine reg add "$KEY" /ve /d libarm64ecfex.dll /f > /dev/null 2>&1; wineserver -w
+reg_ok || die "wineboot or the amd64 key failed; run it by hand to see why: wineboot -i"
+say "done in $(( $(date +%s) - t0 )) s ($(du -sm "${WINEPREFIX:-$HOME/.wine}" | cut -f1) MB in ${WINEPREFIX:-~/.wine}). Now: winefex-test"
