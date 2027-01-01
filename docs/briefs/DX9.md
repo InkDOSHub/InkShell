@@ -152,10 +152,46 @@ Step 2 = rows 1-6 (all S-M, no WebGPU gap), then row 7 for D3D9 only, then DXVK 
 `tests/dx9/d3d9clear.c` in the page. **Pass:** `d3d9 OK bits=64 clear=ff8000 tri=0000ff` through DXVK on kwvk
 [CI-Chromium], then [iPhone]. D3D11 (rows 11-12, then 13-17 for DXVK 2.x) follows as its own items.
 
+## DXVK on kwvk: first run
+
+Item DXVK-D3D9-TRY. **Question:** what stops DXVK 1.10.3's d3d9.dll from running `tests/dx9/d3d9clear.c` on kwvk in the
+page? **Decision it changes:** the next kwvk item (row 7, rows 8-10, or something not in the plan). **Limit:** 3 page runs
+under 8 min; one was used (the budget ended there).
+
+DXVK 1.10.3 release tarball (zlib, `github.com/doitsujin/dxvk/releases/download/v1.10.3/dxvk-1.10.3.tar.gz`; no checksum
+published, recorded): tarball sha256 `8d1a3c912761b450c879f98478ae64f6f6639e40ce6848170a0f6b8596fd53c6`, x64 d3d9.dll
+`7129d7e6...c383`, x32 d3d9.dll `b6cfa2cd...b56b6`. Not committed. Each DLL sits next to its exe, `WINEDLLOVERRIDES=d3d9=n`,
+`DXVK_LOG_LEVEL=info`, `VK_LOADER_DEBUG=error,warn`, `WINEDEBUG=err+all,fixme-all,+vulkan,+loaddll`, 10 frames.
+Run: `DXVK=1 tests/dx9/d9-page.mjs`, [container-Chromium] (WebGPU on SwiftShader), query `&data=0&mem=4096&vk=1&wl=1`,
+total 150 s (`winefex-setup` 94 s).
+
+**The Windows-to-kwvk bridge works, 64-bit and 32-bit.** `loaddll`: the exe and `d3d9.dll` native, `vulkan-1.dll` and
+`winevulkan.dll` builtin (x64 DLL in the ARM64EC process; i386 DLL through WoW64's `thunk32_*`). DXVK sees
+`kwvk (WebGPU)`, Vulkan 1.2.314, and creates its instance (`VK_KHR_surface`, `VK_KHR_win32_surface`,
+`VK_KHR_get_surface_capabilities2`). DXVK's D3D9 never checks features before `vkCreateDevice` (only d3d11 calls
+`checkFeatureSupport`), and kwvk's `vkCreateDevice` does not refuse unreported features, so the device is made with
+`geometryShader : 1` although kwvk reports it 0. In Chromium every browser-dependent feature (rows 8-10) is present:
+vulkaninfo `depthClamp`, `textureCompressionBC`, `shaderClipDistance`, `shaderCullDistance` true; only `geometryShader` false.
+
+| # | bits | DXVK / sample line | cause | brief row |
+|---|---|---|---|---|
+| 1 | 64 | `d3d9 FAIL call=pixels bits=64 clear=ff8000(want ff8000) tri=ff8000(want 0000ff) frames=10 ms_per_frame=21.09` | the triangle's pipeline is refused by WebGPU: `kwvk: vkCreateGraphicsPipelines: Attribute shader location (16) exceeds the maximum number of vertex attributes (16).` DXVK's D3D9 gives each vertex semantic a global linker slot (`dxso_util.cpp RegisterLinkerSlot`, up to 32), so vertex input locations can be 16 or more while a pipeline uses far fewer than 16 | **not in the plan: new row 7a** (kwvk renumbers a pipeline's vertex input locations to 0..15 in the SPIR-V and the vertex state; S) |
+| 2 | 32 | `d3d9 FAIL bits=32 call=CreateDevice hr=0x8876086a` (D3DERR_NOTAVAILABLE) | the last `+vulkan` calls repeat `thunk32_vkAllocateMemory`, `thunk32_vkMapMemory`, `thunk32_vkFreeMemory`: every host-visible mapping is dropped. WoW64's winevulkan must map device memory below 4 GB, which needs `VK_EXT_map_memory_placed` (or `VK_EXT_external_memory_host`) from the host driver; kwvk has neither. The DXVK error line itself fell outside the 60 lines kept (next run: keep the whole DXVK log) | **not in the plan: new row 7b** (kwvk: `VK_EXT_map_memory_placed`, its host-visible memory is already guest memory; S-M) |
+| - | 64 | warnings, not blockers yet: `view format r32float of a r32uint image is unsupported`, `CLAMP_TO_BORDER is approximated as clamp-to-edge`, `unnormalizedCoordinates is unsupported` | DXVK meta and presenter objects | watch after 7a |
+
+The clear went through DXVK and read back right (`ff8000`) at 21.09 ms per frame [container-Chromium] (the WineD3D +
+llvmpipe rows in step 1: 98/56 ms). Row 7 (geometry shader) did not block: DXVK's meta copies make their GS pipelines
+only when used, and none ran. When one does, reporting `VK_EXT_shader_viewport_index_layer` with layer 0 honoured makes
+DXVK drop the GS from its meta copy, blit and resolve pipelines (`dxvk_meta_copy.cpp`, `_blit`, `_resolve`: GS only
+without that extension), a smaller row 7 for D3D9.
+
+**Next kwvk item:** rows 7a (vertex location renumbering, 64-bit pass) then 7b (placed mapping, 32-bit), then this run
+again for `d3d9 OK bits=64`. Rows 8-10 are not needed in Chromium; check Safari with vulkaninfo on the iPhone first.
+
 ## Licenses
 
 Wine (LGPL-2.1+) and Mesa (MIT) come from Alpine's mirror through `apk`: not served by InkShell. DXVK and DXVK-macOS
-are zlib; nothing of them is added here. `tests/dx9/d3d9clear.c` is ours (MIT); its .exe is built by the test, not
+are zlib; nothing of them is added here (DXVK-D3D9-TRY downloads the release for the test only). `tests/dx9/d3d9clear.c` is ours (MIT); its .exe is built by the test, not
 committed.
 
 ## Reproduce

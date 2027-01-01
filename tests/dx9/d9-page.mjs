@@ -6,6 +6,10 @@
 // usage (repository root): BROWSER=webkit|chromium FILES=DIR(d3d9clear64.exe, d3d9clear32.exe) CACHE=DIR
 //   QUERY='&data=0&mem=4096&vk=1&wl=1' PW=.../playwright WS=.../ws node tests/dx9/d9-page.mjs
 //   SKIP_D3D9=1 skips the D3D9 rows; ZINK_ROW_S=N stops each Zink D3D9 row after N s (default 180).
+//   DXVK=1 (item DXVK-D3D9-TRY): only kwvk's features, winefex-setup, then the sample with DXVK 1.10.3's d3d9.dll (not
+//   committed: FILES also holds dxvk64-d3d9.dll and dxvk32-d3d9.dll from the release tarball) as a native override next
+//   to each exe, on kwvk, 64-bit and 32-bit, with DXVK_LOG_LEVEL=info, VK_LOADER_DEBUG=error,warn and Wine's +vulkan.
+//   DXVK_ROW_S=N stops each row after N s (default 100). KWVK_ICD_GZ=FILE serves FILE as the guest ICD (a probe build).
 // KWVK-GUEST-FIND: rows vk-before and vulkaninfo fail when vulkaninfo names no kwvk device (before Wine; after
 // winefex-setup + mesa-add). Ends with === SUMMARY ===.
 import http from 'node:http';
@@ -145,6 +149,7 @@ if (process.env.ISA && env0.split(ea).length !== 2) throw new Error('uk-env.js k
 const extra = process.env.ISA
   ? { '/uk-env.js': env0.replace(ea, () => ea.replace(".join('')", `.join('') + ' kw.isa=${process.env.ISA}'`)) }
   : {};
+if (process.env.KWVK_ICD_GZ) extra['/vendor/kwvk-icd/libvulkan_kw.so.gz'] = fs.readFileSync(process.env.KWVK_ICD_GZ);
 const srv = await serve({
   root,
   overrides: {
@@ -223,7 +228,7 @@ const h = await openInkShell(browser, {
   log: (k, d) => /crash|pageerror/.test(k) && log(k, String(d).slice(0, 200)),
 });
 const res = [];
-async function step(name, cmd, ms = 600000) {
+async function step(name, cmd, ms = 600000, lines = 40) {
   if (h.crashed) {
     res.push({ name, rc: null, why: 'page crashed earlier' });
     log(`SKIP ${name}`);
@@ -249,7 +254,7 @@ async function step(name, cmd, ms = 600000) {
   console.log(
     (r.stdout || r.tail || '')
       .split('\n')
-      .slice(-40)
+      .slice(-lines)
       .map((l) => '  | ' + l)
       .join('\n'),
   );
@@ -274,6 +279,70 @@ await step(
   `cp /etc/apk/repositories /tmp/repos.orig; printf '${M}/v3.24/main\\n${M}/v3.24/community\\n' > /etc/apk/repositories; apk update 2>&1 | tail -3`,
   300000,
 );
+function summary(what) {
+  clearInterval(timer);
+  console.log(`=== SUMMARY === ${TAG} ${what} total ${Math.round((Date.now() - t0) / 1000)} s`);
+  let bad = 0;
+  for (const r of res) {
+    if (r.rc !== 0) bad++;
+    console.log(
+      `${r.rc === 0 ? 'OK  ' : 'FAIL'} ${r.name} rc=${r.rc} ${r.s ?? '-'} s, RSS ${r.rss0}->${r.rssPeak} MB ${r.why || ''}`,
+    );
+  }
+  console.log(`RESULT ${bad ? 'FAIL' : 'OK'} ${res.length - bad}/${res.length} steps`);
+  return bad;
+}
+if (process.env.DXVK) {
+  // the DXVK 1.10.3 D3D9 features (src/d3d9/d3d9_device.cpp GetDeviceFeatures) as kwvk reports them in this browser
+  await step(
+    'vk-features',
+    'apk add vulkan-loader vulkan-tools 2>&1 | tail -1; vulkaninfo --summary 2>&1 | grep -iE "deviceName|driverName|apiVersion" | head -4; ' +
+      'vulkaninfo 2>/dev/null | grep -E "^\\s+(geometryShader|robustBufferAccess|shaderStorageImageWriteWithoutFormat|fillModeNonSolid|' +
+      'shaderCullDistance|occlusionQueryPrecise|multiViewport|depthClamp|textureCompressionBC|shaderClipDistance|imageCubeArray|' +
+      'depthBiasClamp|sampleRateShading|independentBlend|fullDrawIndexUint32|hostQueryReset)\\s+=" | sort -u | tr -s " " | paste -sd" "; ' +
+      'vulkaninfo 2>/dev/null | grep -oE "VK_(KHR|EXT)_[a-z0-9_]+" | sort -u | paste -sd" "; ' +
+      'vulkaninfo --summary 2>/dev/null | grep -qiE "deviceName *= *.*kwvk"',
+    600000,
+    60,
+  );
+  await step(
+    'winefex-setup',
+    's=$(date +%s); winefex-setup > /tmp/ws.log 2>&1; r=$?; tail -3 /tmp/ws.log; echo rc=$r wall_s=$(( $(date +%s) - s )); ' +
+      'ls /usr/lib/wine/*/winevulkan* /usr/lib/wine/*/vulkan-1.dll 2>&1 | paste -sd" "; [ $r = 0 ]',
+    3600000,
+  );
+  await step(
+    'dxvk-files',
+    'mkdir -p /tmp/d9/x64 /tmp/d9/x32 && cd /tmp/d9 && F=http://mirror.test/files && ' +
+      'wget -q -O x64/d3d9clear64.exe $F/d3d9clear64.exe && wget -q -O x64/d3d9.dll $F/dxvk64-d3d9.dll && ' +
+      'wget -q -O x32/d3d9clear32.exe $F/d3d9clear32.exe && wget -q -O x32/d3d9.dll $F/dxvk32-d3d9.dll && sha256sum x*/*; ' +
+      `WINEDEBUG=-all wine reg add 'HKCU\\Software\\Wine\\Drivers' /v Graphics /d wayland /f; WINEDEBUG=-all wineserver -w; cd ~`,
+    600000,
+  );
+  for (const b of ['64', '32']) {
+    const d = `/tmp/d9/x${b}`;
+    await step(
+      `dxvk-${b}`,
+      `cd ${d}; s=$(date +%s); wland env WINEDLLOVERRIDES=d3d9=n DXVK_LOG_LEVEL=info DXVK_LOG_PATH=${d} ` +
+        'VK_LOADER_DEBUG=error,warn WINEDEBUG=err+all,fixme-all,+vulkan,+loaddll ' +
+        `timeout -s KILL ${process.env.DXVK_ROW_S || 100} wine d3d9clear${b}.exe 10 > run.log 2>&1; ` +
+        'r=$?; echo rc=$r wall_s=$(( $(date +%s) - s )) log_lines=$(wc -l < run.log); grep -E "^d3d9" run.log; ' +
+        'echo "-- loaddll"; grep -E "loaddll" run.log | grep -iE "d3d9|vulkan|dxgi" | sed "s/^[0-9a-f]*://" | cut -c1-160 | awk \'!s[$0]++\' | head -8; ' +
+        'echo "-- DXVK log"; cat *_d3d9.log 2>/dev/null | grep -vE "^info:  +[a-zA-Z0-9]+ +: " | cut -c1-200 | head -120; ' +
+        'echo "-- loader and errors"; grep -vE "trace:|^d3d9|loaddll" run.log | grep -ivE "^\\[(host|wayland)\\]" | ' +
+        "cut -c1-200 | awk '!s[$0]++' | head -30; " +
+        'echo "-- last +vulkan calls"; grep "trace:vulkan" run.log | sed "s/^[0-9a-f]*:[0-9a-f]*://" | cut -c1-200 | tail -25; ' +
+        'wineserver -k 2>/dev/null; cd ~; grep -q "^d3d9 OK" run.log',
+      (+(process.env.DXVK_ROW_S || 100) + 60) * 1000,
+      150,
+    );
+  }
+  const bad = summary('DXVK-D3D9-TRY');
+  await h.close();
+  await browser.close();
+  srv.close();
+  process.exit(bad ? 1 : 0);
+}
 const W = 'export WINEDEBUG=-all;';
 const E = `-X ${M}/edge/main -X ${M}/edge/community`;
 const KEYEXT =
