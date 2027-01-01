@@ -35,15 +35,17 @@ files_ok() { fex_ok && keep_ok; }
 reg_ok() { grep -qi 'libarm64ecfex.dll' "${WINEPREFIX:-$HOME/.wine}/system.reg" 2>/dev/null; }
 # wineboot copies each Wine DLL into the prefix: one made while d3d9.dll was missing has none
 prefix_ok() { P=${WINEPREFIX:-$HOME/.wine}; [ -f "$P/drive_c/windows/system32/d3d9.dll" ] && [ -f "$P/drive_c/windows/syswow64/d3d9.dll" ]; }
+room() { [ "$free" -ge 1700 ] || die "needs about 1700 MB free on / while installing (1.8 GB stays); here $free MB free (df -m /)$1"; }
 # apk fix: reinstall the packages that own the missing kept files (apk's database still lists deleted files);
-# --upgrade takes the edge version when the installed one is gone from the mirror
+# --upgrade takes the edge version when the installed one is gone from the mirror (a plain "apk fix" then skips it)
 restore() {
   say "restoring Direct3D/OpenGL files removed by an older winefex-setup"
   pk=$(for f in $(grep -E "$KEEP" $S/trim.txt 2>/dev/null); do
     [ -e $R$f ] || apk info -q --who-owns $R$f 2>/dev/null; done | sort -u)
+  room "; to free it: apk del wine && rm -rf ~/.wine (removes programs installed in Wine), then winefex-setup"
   apk fix --no-progress --reinstall --upgrade -X "$b/edge/main" -X "$b/edge/community" ${pk:-wine mesa} ||
     die "apk fix failed (offline? see above)"
-  keep_ok || die "Direct3D/OpenGL files still missing after apk fix; try: apk del wine && winefex-setup"
+  keep_ok || die "Direct3D/OpenGL files still missing; try: apk del wine, then winefex-setup"
 }
 
 case $1 in
@@ -64,10 +66,10 @@ if [ "$1" = --files ]; then
   m=$(grep -m1 -E '^[^#].*/main/?$' $REPO) || die "no main repository in $REPO"
   m=${m%/}; b=${m%/main}; b=${b%/*}   # .../alpine/v3.24/main -> .../alpine
   t0=$(date +%s); d0=$(df -m / | awk 'NR==2{print $3}'); free=$(df -m / | awk 'NR==2{print $4}')
-  # peak during apk add: Wine unpacks 1427 MB + 215 MB of libraries before the trim below (measured, WebKit page)
-  [ "$free" -ge 1700 ] || die "needs about 1700 MB free on / while installing (1.8 GB stays); here $free MB free (df -m /)"
   case ${WINEFEX_FULL:-} in 1) full=1 ;; 0) full=0 ;; *) full=0; [ "$free" -ge $FULL_MB ] && full=1 ;; esac
   if fex_ok; then restore; else
+  # peak during apk add: Wine unpacks 1427 MB + 215 MB of libraries before the trim below (measured, WebKit page)
+  room
   say "1/4 Wine for aarch64 from Alpine edge ($b/edge): apk add wine (about 425 MB to download)"
   apk add --no-progress -X "$b/edge/main" -X "$b/edge/community" wine || die "apk add wine failed (offline? see above)"
   keep_ok || restore      # wine was already there (apk add did nothing)

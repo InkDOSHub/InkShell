@@ -57,19 +57,21 @@ files() { PATH=$B:$PATH sh -c "R=$R; W=$W/aarch64-windows; W32=$W/i386-windows; 
 files files_ok; ok $? "complete install: files_ok is true"
 run 2000; [ $r = 0 ] && [ -z "$out" ] && [ ! -s $L ]; ok $? "complete install: --files says and runs nothing"
 rm "$W/aarch64-windows/d3d9.dll"; ! files files_ok && files fex_ok; ok $? "d3d9.dll removed: files_ok is false (.sha still there)"
+E=https://example.invalid/alpine/edge
 for free in 2000 5000; do
-  gone; run $free
-  [ $r = 0 ] && echo "$out" | grep -q 'restoring Direct3D/OpenGL files removed by an older winefex-setup'; ok $? "free=$free MB: restore path chosen (exit $r)"
-  E=https://example.invalid/alpine/edge
+  gone; run $free; t="free=$free MB"
+  [ $r = 0 ] && echo "$out" | grep -q 'restoring Direct3D/OpenGL files removed by an older winefex-setup'; ok $? "$t: restore path chosen (exit $r)"
   grep -qx "fix --no-progress --reinstall --upgrade -X $E/main -X $E/community llvm23-libs mesa wine" $L
-  ok $? "free=$free MB: apk fix from edge for llvm23-libs, mesa, wine"
-  ! grep -qE '^(add|dl)' $L; ok $? "free=$free MB: nothing else downloaded"
-  files files_ok; ok $? "free=$free MB: files_ok is true afterwards"
+  ok $? "$t: apk fix from edge for llvm23-libs, mesa, wine"
+  ! grep -qE '^(add|dl)' $L; ok $? "$t: nothing else installed or downloaded"
+  files files_ok; ok $? "$t: files_ok is true afterwards"
   left=0; [ -f $W/i386-windows/d3dx9_43.dll ] && left=1
   want_left=0; [ $free -ge $FULL_MB ] && want_left=1
-  [ $left = $want_left ]; ok $? "free=$free MB: d3dx9_43.dll left=$left (want $want_left)"
+  [ $left = $want_left ]; ok $? "$t: d3dx9_43.dll left=$left (want $want_left)"
   rm -f "$W/i386-windows/d3dx9_43.dll"
 done
+gone; run 507
+[ $r != 0 ] && echo "$out" | grep -q 'apk del wine' && ! grep -q '^fix' $L; ok $? "507 MB free: no apk fix, says what to do (exit $r)"
 [ -n "$R" ] && rm -rf "${R:?}"
 echo "=== SUMMARY ==="
 [ $fail = 0 ] && echo "OK trim-keep: kept $kept, trimmed $removed of $total; full from $FULL_MB MB free" || echo "FAIL trim-keep: $fail check(s) failed"
