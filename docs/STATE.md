@@ -14,6 +14,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | KWVK-GUEST-FIND | #1092 (`kwvk-guest-find`) | merge; then why Zink (edge Mesa 26.3.3) still fails `eglInitialize` on kwvk (a report row, `zink-why`) | - |
 | DX9-PHONE | this PR (`dx9-phone`) | owner's device check: page with `&wl=1`, then `winefex-test d3d9` (D3D9 sample on llvmpipe, 64 + 32-bit, `ms_per_frame`) | owner's iPhone run |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
+| DXVK-D3D9-TRY | this PR (`dxvk-d3d9-try`) | first run done (`docs/briefs/DX9.md` "DXVK on kwvk: first run"): 64-bit clear OK through DXVK, triangle refused (vertex location 16); 32-bit CreateDevice fails (WoW64 mapping). Next: kwvk rows 7a, 7b | - |
 | DATA-WRITE-ERRORS | branch `claude/data-write-errors-1798790000` | review and merge: folder close() warns and keeps unsaved changes; empty catches on user-data writes reviewed | - |
 
 Stage 4 done 01/01: owner's iPhone (4 CPUs, 1024 MB) `winefex-setup && winefex-test`: hello64 loop_ms=200, hello32 loop_ms=237, apk 424 MB in 46 s (#1087).
