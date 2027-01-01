@@ -126,6 +126,7 @@ function showMachine() {
   );
   $('swap-on').checked = swapOn();
   $('aslr-on').checked = UKP.aslr === true;
+  showWindows();
   showSwap();
   $('net-on').checked = network !== 'off';
   $('net-hub').checked = UKP.hub !== false;
@@ -203,6 +204,29 @@ $('aslr-on').onchange = () => {
   if (w) w.postMessage({ type: 'aslr', on: UKP.aslr });
 };
 $('aslr-on').checked = UKP.aslr === true; // shown right away (the reload keeps it), not only when Settings opens
+// SET-WINDOWS (owner 01/01: the Home Screen app has no ?vk=1&wl=1, and its storage is not Safari's): the same choice as that address,
+// kept where unkernel.js reads it at every start (rememberGraphics, uk-graphics.js). An address with ?vk or ?wl wins.
+const GFX_KEY = 'inkshell-gfx';
+const GFX_ADDRESS = ['vk', 'wl'].some((k) => new URLSearchParams(location.search).has(k));
+function showWindows() {
+  let v = null;
+  try {
+    v = JSON.parse(localStorage.getItem(GFX_KEY));
+  } catch (e) {}
+  $('wl-on').checked = !!v && v.wl === true;
+  $('wl-on').disabled = GFX_ADDRESS;
+  $('wl-n').textContent = GFX_ADDRESS
+    ? 'Chosen by the address of this page (?vk or ?wl). Open it without them to choose here.'
+    : 'Needed by wine, winefex-test d3d9 and wland. Applies when Linux restarts.';
+}
+$('wl-on').onchange = () => {
+  try {
+    if ($('wl-on').checked) localStorage.setItem(GFX_KEY, '{"wl":true,"vk":true}');
+    else localStorage.removeItem(GFX_KEY);
+  } catch (e) {}
+  showWindows(); // what was really kept
+  markDirty();
+};
 $('swap-gb').onchange = () => {
   UKP.swapGiB = +$('swap-gb').value;
   saveUKP();
