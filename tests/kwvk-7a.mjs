@@ -11,7 +11,9 @@
 // 5. 18 inputs declared at 0-17, 10 read (one only in a called function): the 8 unread leave the interface and their
 //    attributes are dropped, the 10 map to 0..9;
 // 6. DXVK's fixed-function shape: 18 inputs all read, 16 of them (14 vec4, 2 float) on the stride-0 dummy binding 16 at
-//    offset 0: they merge into one input per type, 4 locations in all.
+//    offset 0: they merge into one input per type, 4 inputs in all (locations kept, all below 16);
+// 7. DXVK's fixed-function pipeline as run: 11 inputs at 0, 1, 4-12, and 18 attributes at 0-17: the attributes with no
+//    input (2, 3, 13-17) are dropped, the inputs keep their locations.
 // needs glslangValidator and spirv-val (apt: glslang-tools spirv-tools).   run: node tests/kwvk-7a.mjs
 import fs from 'node:fs';
 import os from 'node:os';
@@ -291,16 +293,17 @@ try {
   why6 = e.message;
 }
 t(
-  'dummy-binding inputs merge: 4 locations (0, 1 = the vec4s, 12, 14 = the floats)',
-  JSON.stringify(pl6?.vertex?.locIn) === '{"0":0,"1":1,"12":2,"14":3}' && Object.keys(pl6.vertex.inAlias).length === 14,
+  'dummy-binding inputs merge: 4 inputs (0, 1 = the vec4s, 12, 14 = the floats), locations kept',
+  JSON.stringify(pl6?.vertex?.locIn) === '{"0":0,"1":1,"12":12,"14":14}' &&
+    Object.keys(pl6.vertex.inAlias).length === 14,
   why6 || JSON.stringify(pl6?.vertex),
 );
 const v6 = pl6 && trimmed(vs6, pl6.vertex);
 t('the merged shader passes spirv-val', !!v6 && val(v6));
 const w6 = v6 ? wgsl(v6, 'vertex') : 'ERROR';
 t(
-  'its WGSL has inputs 0-3 only',
-  JSON.stringify(locs(w6).sort((x, y) => x - y)) === '[0,1,2,3]',
+  'its WGSL has inputs 0, 1, 12, 14 only',
+  JSON.stringify(locs(w6).sort((x, y) => x - y)) === '[0,1,12,14]',
   w6.startsWith('ERROR') ? w6 : JSON.stringify(locs(w6)),
 );
 const gp6 = graphicsPipeline(
@@ -310,9 +313,47 @@ const gp6 = graphicsPipeline(
 const got6 = gp6.buffers
   .map((b) => b.desc.attributes.map((a) => `${a.shaderLocation}@${a.offset}`).join(','))
   .join(' | ');
-t('one attribute per merged group is kept', got6 === '0@0,2@16 | 1@0,3@0', got6);
+t('one attribute per merged group is kept', got6 === '0@0,12@16 | 1@0,14@0', got6);
 
-// 7. wired into the renderer
+// 7. DXVK's fixed-function pipeline as run
+const ffIn = [0, 1, 4, 5, 6, 7, 8, 9, 10, 11, 12];
+const vs7 = spv(
+  'g.vert',
+  `#version 450\n${ffIn.map((l) => `layout(location = ${l}) in vec4 a${l};`).join('\n')}\n` +
+    `void main() { gl_Position = ${ffIn.map((l) => `a${l}`).join(' + ')}; }`,
+);
+objs.set(7, { t: 'shader', code: vs7 });
+const vi7 = {
+  vertexBindingDescriptions: [
+    { binding: 0, stride: 20, inputRate: 0 },
+    { binding: 16, stride: 0, inputRate: 0 },
+  ],
+  vertexAttributeDescriptions: Array.from({ length: 18 }, (_, i) =>
+    i === 12
+      ? { location: 12, binding: 0, format: 37, offset: 16 }
+      : { location: i, binding: i ? 16 : 0, format: 109, offset: 0 },
+  ),
+};
+let pl7,
+  why7 = '';
+try {
+  pl7 = L.pipelineLocations(c, { stages: [{ stage: 1, module: 7 }], vertexInputState: vi7 });
+} catch (e) {
+  why7 = e.message;
+}
+t(
+  'fixed-function: the inputs keep their locations, nothing trimmed',
+  JSON.stringify(pl7?.vertex) === JSON.stringify({ locIn: Object.fromEntries(ffIn.map((l) => [l, l])) }),
+  why7 || JSON.stringify(pl7?.vertex),
+);
+const gp7 = graphicsPipeline(
+  { ...gc, stages: () => [{ kind: 'vertex', opts: pl7?.vertex || {}, mod: {} }] },
+  { layout: 1, vertexInputState: vi7, stages: [] },
+);
+const got7 = gp7.buffers.map((b) => b.desc.attributes.map((a) => a.shaderLocation).join(',')).join(' | ');
+t('fixed-function: attributes 2, 3, 13-17 dropped', got7 === '0,12 | 1,4,5,6,7,8,9,10,11', got7);
+
+// 8. wired into the renderer
 t(
   'stages() computes the maps per pipeline',
   core.includes('const locs = pipelineLocations(this, msg);') &&

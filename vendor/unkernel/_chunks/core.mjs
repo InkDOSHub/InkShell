@@ -38413,11 +38413,12 @@ function shaderLocations(code) { // module-scope Input (1) and Output (3) variab
 	return out;
 }
 function vertexInputs(locs, vi, limit) { // past the limit: the inputs the shader reads, minus those that read the same data as another
-	if (!locs.in.some(([l, n]) => l + n > limit)) return void 0;
+	const attrs = vi?.vertexAttributeDescriptions || []; // DXVK lists attributes 0-17 for a shader with no input past 12
+	if (!locs.in.some(([l, n]) => l + n > limit) && !attrs.some((a) => a.location >= limit)) return void 0;
 	const read = locs.vars.filter((v) => v[4]), drop = locs.vars.filter((v) => !v[4]).map((v) => v[0]), alias = {};
 	let kept = read;
 	if (read.reduce((s, v) => s + v[2], 0) > limit) { // merge inputs on the same binding, offset and format (DXVK's dummy binding)
-		const attr = new Map((vi?.vertexAttributeDescriptions || []).map((a) => [a.location, a])), first = new Map();
+		const attr = new Map(attrs.map((a) => [a.location, a])), first = new Map();
 		kept = read.filter(([id, l, n, type, , pinned]) => {
 			const a = attr.get(l), key = a && [a.binding, a.offset, a.format, type].join();
 			if (n !== 1 || pinned || !a) return true;
@@ -38458,7 +38459,12 @@ function trimInputs(code, drop, alias) { // inputs out of the interface: unread 
 	return new Uint8Array(Uint32Array.from(out).buffer);
 }
 function denseLocations(list, limit, what, always) { // undefined when every location is below the limit, else { old: new }
-	if (!always && !list.some(([l, n]) => l + n > limit)) return void 0;
+	if (!list.some(([l, n]) => l + n > limit)) { // all below: unchanged (always: as a map, so other attributes drop)
+		if (!always) return void 0;
+		const map = {};
+		for (const [l, n] of list) for (let k = 0; k < n; k++) map[l + k] = l + k;
+		return map;
+	}
 	const at = new Map();
 	for (const [l, n] of list) at.set(l, Math.max(at.get(l) || 0, n));
 	const map = {};

@@ -1063,15 +1063,16 @@ once(`code = ${chain};`, `code = cullToClip(${chain});`);
 // storage image with it (format.<set>.<binding>).
 // KWVK-7A (path D row 7a, docs/briefs/DX9.md): dense shader locations per graphics pipeline. DXVK's D3D9 numbers a shader's
 // inputs and outputs by global linker slots (dxso_util.cpp RegisterLinkerSlot, up to 32), so a pipeline that uses 3 vertex
-// inputs can have them at locations 16-20, which WebGPU refuses (shaderLocation < maxVertexAttributes, 16). Only when a
-// pipeline has a location at or past the limit, its vertex inputs (and the matching VkVertexInputAttributeDescription
-// locations) are renumbered to 0..N-1 in order, and likewise the vertex outputs and fragment inputs together
-// (maxInterStageShaderVariables), in the SPIR-V before translation; attributes no vertex input reads are dropped then.
-// Only the inputs the entry point reads count (an OpLoad or access chain in a function reachable from it): the others
-// leave the interface with their attributes. If more than the limit are read, inputs whose attributes read the same
-// data (binding, offset, format and type: DXVK's fixed-function shader reads up to 16 unused inputs from its stride-0
-// dummy binding) merge into one. A pipeline that still uses more locations than the limit is refused with a clear
-// error. Pipelines within the limits are left exactly as before.
+// inputs can have them at locations 16-20, which WebGPU refuses (shaderLocation < maxVertexAttributes, 16); and its
+// fixed-function pipelines list attributes 0-17 (most on its stride-0 dummy binding 16) for a shader whose inputs stop at
+// 12. Only when a pipeline has a location at or past the limit (a shader input or an attribute), its vertex inputs (and
+// the matching VkVertexInputAttributeDescription locations) are renumbered to 0..N-1 in order (kept as they are when all
+// are below it), and likewise the vertex outputs and fragment inputs together (maxInterStageShaderVariables), in the
+// SPIR-V before translation; attributes no kept input reads are dropped. Only the inputs the entry point reads count
+// (an OpLoad or access chain in a function reachable from it): the others leave the interface with their attributes.
+// If more than the limit are read, inputs whose attributes read the same data (binding, offset, format and type) merge
+// into one. A pipeline that still uses more locations than the limit is refused with a clear error. Pipelines within
+// the limits are left exactly as before.
 once("function fragmentInputs(code) {", `function idOperands(w, i) { // word indexes of the operands that can be ids (literals of common instructions skipped)
 	const op = w[i] & 65535, n = w[i] >>> 16 || 1;
 	const end = Math.min(n, { 61: 4, 62: 3, 63: 3, 79: 5, 81: 4, 82: 5, 246: 3, 247: 2, 251: 3 }[op] || n), r = [];
@@ -1123,11 +1124,12 @@ function shaderLocations(code) { // module-scope Input (1) and Output (3) variab
 	return out;
 }
 function vertexInputs(locs, vi, limit) { // past the limit: the inputs the shader reads, minus those that read the same data as another
-	if (!locs.in.some(([l, n]) => l + n > limit)) return void 0;
+	const attrs = vi?.vertexAttributeDescriptions || []; // DXVK lists attributes 0-17 for a shader with no input past 12
+	if (!locs.in.some(([l, n]) => l + n > limit) && !attrs.some((a) => a.location >= limit)) return void 0;
 	const read = locs.vars.filter((v) => v[4]), drop = locs.vars.filter((v) => !v[4]).map((v) => v[0]), alias = {};
 	let kept = read;
 	if (read.reduce((s, v) => s + v[2], 0) > limit) { // merge inputs on the same binding, offset and format (DXVK's dummy binding)
-		const attr = new Map((vi?.vertexAttributeDescriptions || []).map((a) => [a.location, a])), first = new Map();
+		const attr = new Map(attrs.map((a) => [a.location, a])), first = new Map();
 		kept = read.filter(([id, l, n, type, , pinned]) => {
 			const a = attr.get(l), key = a && [a.binding, a.offset, a.format, type].join();
 			if (n !== 1 || pinned || !a) return true;
@@ -1168,7 +1170,12 @@ function trimInputs(code, drop, alias) { // inputs out of the interface: unread 
 	return new Uint8Array(Uint32Array.from(out).buffer);
 }
 function denseLocations(list, limit, what, always) { // undefined when every location is below the limit, else { old: new }
-	if (!always && !list.some(([l, n]) => l + n > limit)) return void 0;
+	if (!list.some(([l, n]) => l + n > limit)) { // all below: unchanged (always: as a map, so other attributes drop)
+		if (!always) return void 0;
+		const map = {};
+		for (const [l, n] of list) for (let k = 0; k < n; k++) map[l + k] = l + k;
+		return map;
+	}
 	const at = new Map();
 	for (const [l, n] of list) at.set(l, Math.max(at.get(l) || 0, n));
 	const map = {};
