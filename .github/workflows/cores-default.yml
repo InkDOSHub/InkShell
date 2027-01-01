@@ -47,7 +47,7 @@ jobs:
           REPS: '3'
         run: |
           [ -n "$(ls "$RUNNER_TEMP"/apk7/*.apk 2>/dev/null)" ] && export APK7="$RUNNER_TEMP/apk7"
-          timeout 2600 node tests/cores-default.mjs 2>&1 | tee cores-default.log; grep -q 'RESULT OK' cores-default.log
+          timeout 2600 node tests/cores-default.mjs 2>&1 | tee "$RUNNER_TEMP/cores-default.log"; grep -q 'RESULT OK' "$RUNNER_TEMP/cores-default.log"
       - name: Summary
         if: always()
-        run: sed -n '/=== SUMMARY ===/,$p' cores-default.log
+        run: sed -n '/=== SUMMARY ===/,$p' "$RUNNER_TEMP/cores-default.log"

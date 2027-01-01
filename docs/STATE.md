@@ -7,6 +7,7 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | WEBCODECS-BITRATE | #1043 (was on #1039, closed) | redo on main when video is back on the list | off the priority list |
 | JIT1-TAG | branch `claude/jit1-reference` | tag `jit1-reference` at e2813f77 before deleting any branch | - |
 | CORES-DEFAULT check | merged #1083 | one long iPhone session at the new default (`bench --par 4`, then normal use) | owner |
+| MEM-RELOAD-CONTROL | none | the chromium "no fix" control row no longer shows the fault (failed on #1078 and #1040 heads); make the control reproduce it or mark it report-only with the reason | - |
 | WEBKIT-AB | none yet | CI workflow with paired main/head WebKit runs; measure main-vs-main noise before using it for merges | - |
 | DX9 | (agent working) | step 1: measure Zink GL on kwvk vs DXVK 1.10.x needs, pick the path; keep Wine's D3D files when / has room | - |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
