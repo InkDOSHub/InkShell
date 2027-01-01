@@ -224,7 +224,7 @@ async function modules() {
       await new Bridge().refused(FILE),
       [
         126,
-        'inkwasi: this page cannot run WebAssembly programs (no SharedArrayBuffer and no service worker session)\n',
+        "t.wasm: this browser cannot run WebAssembly programs on this page; install Alpine's build: apk add --native t.wasm\n",
       ],
     ];
   });
