@@ -590,8 +590,523 @@ for (const [ins, eqPre] of [
 // (no entropy yet), so retry until it succeeds
 for (const r of ['rax', 'eax', 'ax'])
   for (const op of ['rdrand', 'rdseed']) add(`3:\n  ${op} ${r}\n  jnc 3b\n  mov rax, 0`, F_ALL, { n: 2 });
+// X86-SWEEP (cpu/ssex.mjs): packed float, the rest of SSE2 integer, SSE3, SSSE3, SSE4.1, pcmpgtq, crc32, popcnt. Raw bit
+// patterns (NaN, -0, denormals) and integer-made values; the ops that read xmm0 as a mask write xmm1. Appended last.
+const PD = [
+    'cvtsi2sd xmm0, rax',
+    'cvtsi2sd xmm2, rbx',
+    'unpcklpd xmm0, xmm2',
+    'cvtsi2sd xmm1, rcx',
+    'cvtsi2sd xmm2, rdx',
+    'unpcklpd xmm1, xmm2',
+  ].join('\n  '),
+  PS = [
+    'cvtsi2ss xmm0, eax',
+    'cvtsi2ss xmm2, ebx',
+    'unpcklps xmm0, xmm2',
+    'cvtsi2ss xmm1, ecx',
+    'cvtsi2ss xmm2, edx',
+    'unpcklps xmm1, xmm2',
+    'movlhps xmm0, xmm1',
+    'movlhps xmm1, xmm0',
+  ].join('\n  '),
+  // xmm0 / 4 in every lane: quarters, so the rounding cases see .25, .5 and .75
+  Q4 = (p) =>
+    p === PD
+      ? `${p}\n  mov r8d, 4\n  cvtsi2sd xmm2, r8d\n  unpcklpd xmm2, xmm2\n  divpd xmm0, xmm2`
+      : `${p}\n  mov r8d, 4\n  cvtsi2ss xmm2, r8d\n  shufps xmm2, xmm2, 0\n  divps xmm0, xmm2`;
+for (const k of ['add', 'sub', 'mul', 'div', 'min', 'max', 'sqrt']) {
+  add(`${k}pd xmm0, xmm1`, F_ALL, { pre: X, n: 4 });
+  add(`${k}pd xmm0, xmm1`, F_ALL, { pre: PD, n: 3 });
+  add(`${k}ps xmm0, xmm1`, F_ALL, { pre: X, n: 4 });
+  add(`${k}ps xmm0, xmm1`, F_ALL, { pre: PS, n: 3 });
+}
+add('addpd xmm0, xmmword ptr [r13]', F_ALL, { pre: X, n: 2 });
+for (const s of [
+  'cvtps2pd xmm0, xmm1',
+  'cvtps2pd xmm0, qword ptr [r13]',
+  'cvtpd2ps xmm0, xmm1',
+  'cvtdq2ps xmm0, xmm1',
+  'cvtdq2pd xmm0, xmm1',
+  'cvtdq2pd xmm0, qword ptr [r13]',
+  'cvtps2dq xmm0, xmm1',
+  'cvttps2dq xmm0, xmm1',
+  'cvtpd2dq xmm0, xmm1',
+  'cvttpd2dq xmm0, xmm1',
+  'haddpd xmm0, xmm1',
+  'hsubpd xmm0, xmm1',
+  'haddps xmm0, xmm1',
+  'hsubps xmm0, xmm1',
+  'addsubpd xmm0, xmm1',
+  'addsubps xmm0, xmm1',
+])
+  for (const pre of [X, s.includes('pd') && !s.startsWith('cvtpd') && !s.startsWith('cvttpd') ? PD : PS])
+    add(s, F_ALL, { pre, n: 3 });
+for (const s of ['cvtps2dq xmm0, xmm0', 'cvtpd2dq xmm0, xmm0', 'cvtpd2ps xmm0, xmm0'])
+  add(s, F_ALL, { pre: Q4(s.includes('pd') ? PD : PS), n: 4 });
+for (const s of ['cvtpd2dq xmm0, xmm0', 'cvtps2dq xmm0, xmm0'])
+  for (const rc of ['0x3f80', '0x5f80', '0x7f80'])
+    add(`${MX(rc)}\n  ${s}\n  ${MX('0x1f80')}`, F_ALL, { pre: Q4(s.includes('pd') ? PD : PS), n: 2 });
+for (const op of [
+  'pavgw',
+  'pmulhw',
+  'psubsb',
+  'psubsw',
+  'paddsb',
+  'paddsw',
+  'pminsw',
+  'pmaxsw',
+  'pmaddwd',
+  'psraw',
+  'psrad',
+  'pshufb',
+  'phaddw',
+  'phaddd',
+  'phaddsw',
+  'phsubw',
+  'phsubd',
+  'phsubsw',
+  'pmaddubsw',
+  'psignb',
+  'psignw',
+  'psignd',
+  'pmulhrsw',
+  'pabsb',
+  'pabsw',
+  'pabsd',
+  'pmuldq',
+  'pmulld',
+  'pcmpeqq',
+  'pcmpgtq',
+  'packusdw',
+  'pminsb',
+  'pminsd',
+  'pminuw',
+  'pminud',
+  'pmaxsb',
+  'pmaxsd',
+  'pmaxuw',
+  'pmaxud',
+  'phminposuw',
+  'pmovsxbw',
+  'pmovsxbd',
+  'pmovsxbq',
+  'pmovsxwd',
+  'pmovsxwq',
+  'pmovsxdq',
+  'pmovzxbw',
+  'pmovzxbd',
+  'pmovzxbq',
+  'pmovzxwd',
+  'pmovzxwq',
+  'pmovzxdq',
+])
+  add(`${op} xmm0, xmm1`, F_ALL, { pre: X, n: 5 });
+for (const s of [
+  'pmovzxbd xmm0, dword ptr [r13]',
+  'pmovsxwq xmm0, dword ptr [r13]',
+  'pmovzxbq xmm0, word ptr [r13]',
+  'pmovsxbw xmm0, qword ptr [r13]',
+  'pshufb xmm0, xmmword ptr [r13]',
+  'pmulld xmm0, xmmword ptr [r13]',
+  'lddqu xmm0, [r13]',
+  'movntdqa xmm0, [r13]',
+  'pblendvb xmm1, xmm2',
+  'blendvps xmm1, xmm2',
+  'blendvpd xmm1, xmm2',
+  'ptest xmm0, xmm1',
+  'ptest xmm0, xmm0',
+  'ptest xmm1, xmmword ptr [r13]',
+  'palignr xmm0, xmm1, 0',
+  'palignr xmm0, xmm1, 5',
+  'palignr xmm0, xmm1, 16',
+  'palignr xmm0, xmm1, 27',
+  'palignr xmm0, xmm1, 40',
+  'pblendw xmm0, xmm1, 0xa5',
+  'blendps xmm0, xmm1, 0x6',
+  'blendpd xmm0, xmm1, 0x2',
+  'mpsadbw xmm0, xmm1, 0x5',
+  'mpsadbw xmm0, xmm1, 0x2',
+  'insertps xmm0, xmm1, 0x9c',
+  'insertps xmm0, xmm1, 0x61',
+  'insertps xmm0, dword ptr [r13], 0x30',
+  'pextrb eax, xmm1, 5',
+  'pextrb byte ptr [r13], xmm1, 15',
+  'pextrw eax, xmm1, 6',
+  'pextrw word ptr [r13], xmm1, 3',
+  'pextrd eax, xmm1, 3',
+  'pextrd dword ptr [r13], xmm1, 1',
+  'pextrq rax, xmm1, 1',
+  'pextrq qword ptr [r13], xmm1, 0',
+  'extractps eax, xmm1, 2',
+  'pinsrb xmm0, ebx, 9',
+  'pinsrb xmm0, byte ptr [r13], 0',
+  'pinsrw xmm0, ecx, 7',
+  'pinsrw xmm0, word ptr [r13], 2',
+  'pinsrd xmm0, ebx, 1',
+  'pinsrd xmm0, dword ptr [r13], 3',
+  'pinsrq xmm0, rbx, 1',
+  'pinsrq xmm0, qword ptr [r13], 0',
+  'popcnt rax, rbx',
+  'popcnt eax, ebx',
+  'popcnt ax, bx',
+  'popcnt rax, qword ptr [r13]',
+  'crc32 eax, bl',
+  'crc32 eax, bx',
+  'crc32 eax, ebx',
+  'crc32 rax, rbx',
+  'crc32 eax, byte ptr [r13]',
+  'crc32 rax, qword ptr [r13]',
+])
+  add(s, F_ALL, { pre: X, n: 4 });
+for (const p of [PD, PS])
+  for (const k of ['p', 's'])
+    for (const imm of [0, 1, 2, 3, 4, 8, 9, 0xc]) {
+      const op = `round${k}${p === PD ? 'd' : 's'}`;
+      add(`${op} xmm1, xmm0, ${imm}`, F_ALL, { pre: Q4(p), n: 3 });
+      if (imm === 4) add(`${MX('0x5f80')}\n  ${op} xmm1, xmm0, ${imm}\n  ${MX('0x1f80')}`, F_ALL, { pre: Q4(p), n: 2 });
+    }
+add('roundsd xmm1, qword ptr [r13], 1', F_ALL, { pre: X, n: 3 });
+add('roundps xmm1, xmm0, 2', F_ALL, { pre: X, n: 4 });
+add('dpps xmm0, xmm1, 0xff', F_ALL, { pre: PS, n: 3 });
+add('dpps xmm0, xmm1, 0x73', F_ALL, { pre: PS, n: 3 });
+add('dppd xmm0, xmm1, 0x31', F_ALL, { pre: PD, n: 3 });
+add('dppd xmm0, xmm1, 0x22', F_ALL, { pre: PD, n: 3 });
+// X86-JIT-SEG: fs memory operands (fs base = scratch + 32, set once in _start) and shld/shrd with more immediate counts
+// and a memory destination, now compiled by the JIT
+for (const s of [
+  'mov rax, qword ptr fs:[-32]',
+  'mov qword ptr fs:[-16], rbx',
+  'mov rax, qword ptr fs:[r8 - 24]',
+  'mov eax, dword ptr fs:[r8 + r8*4 - 28]',
+  'mov byte ptr fs:[-31], bl',
+  'mov word ptr fs:[-14], bx',
+  'movzx eax, word ptr fs:[-26]',
+  'movsx rax, byte ptr fs:[-25]',
+  'add rax, qword ptr fs:[-32]',
+  'sub qword ptr fs:[-32], rbx',
+  'cmp qword ptr fs:[-24], rbx',
+  'test dword ptr fs:[-32], ebx',
+  'movdqu xmm0, xmmword ptr fs:[-32]',
+  'movdqu xmmword ptr fs:[-32], xmm1',
+])
+  add(s, F_ALL, { n: 3 });
+// lea with an fs/gs prefix (written as a .byte: the assembler warns that it is ineffectual): the effective address has
+// no segment base; native leaves the fs base (scratch + 32, non-zero) out
+for (const s of [
+  '.byte 0x64\n  lea rax, [rbx + 8]',
+  '.byte 0x64\n  lea rax, [-32]',
+  '.byte 0x64\n  lea rcx, [rbx + rdx*4 - 28]',
+  '.byte 0x64\n  lea eax, [rbx + 100]',
+  '.byte 0x64\n  lea rax, [rip + scratch]\n  sub rax, r13',
+  '.byte 0x65\n  lea rdx, [rsi + rdi]',
+  '.byte 0x64\n  lea rax, [rax + rax*2]\n  add rax, rbx',
+])
+  add(s, F_ALL, { n: 3 });
+for (const [A, B, P] of [W.q, W.d]) {
+  for (const n of [5, 13, 17, 31, 63, 64])
+    for (const op of ['shld', 'shrd']) add(`${op} ${A}, ${B}, ${n}`, F_NOAF & ~0x800, { n: 3 });
+  add(`shld ${P} ptr [r13], ${B}, 7`, F_NOAF & ~0x800, { n: 3 });
+  add(`shrd ${P} ptr [r13], ${B}, 9`, F_NOAF & ~0x800, { n: 3 });
+  add(`shld ${A}, ${A}, 13`, F_NOAF & ~0x800, { n: 3 });
+}
+// X86-WINE-NEXT: mov r/m, Sreg (8c), as Wine reads cs: the selectors Linux x86-64 gives a process (cs 0x33, ss 0x2b, the
+// others 0), zero-extended into a register, 16 bits into memory (the 6 bytes after it keep their value)
+for (const ins of [
+  'mov eax, cs',
+  'mov rax, ss',
+  'mov ax, ds',
+  'mov ebx, es',
+  'mov ecx, fs',
+  'mov rdx, gs',
+  'mov r8d, cs',
+  'mov word ptr [r13], cs',
+  'mov word ptr [r13 + 2], ss',
+  'mov word ptr [r13], gs',
+])
+  add(ins, F_ALL, { n: 2 });
+// iretq (48 cf) in user mode: a frame of the label, cs 0x33, the flags with the arithmetic ones flipped, rsp, ss 0x2b
+add(
+  'mov r11, rsp\n  lea r10, [rip + 4f]\n  push 0x2b\n  push r11\n  pushfq\n  xor qword ptr [rsp], 0x8d5\n  push 0x33\n' +
+    '  push r10\n  iretq\n4:',
+  F_ALL,
+  { n: 6 },
+);
+// X86-WEBKIT-MEM: rep movs that overlap (forward: the pattern repeats; backward) and longer rep stos, against native
+add('rep movsb', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 1]', c: [5n, 9n, 15n], n: 3 });
+add('rep movsb', F_ALL, { pre: 'lea rsi, [r13 + 9]\n  lea rdi, [r13 + 2]', c: [7n, 20n], n: 2 });
+add('rep movsq', F_ALL, { pre: 'lea rsi, [r13 + 8]\n  lea rdi, [r13]', c: [2n, 3n], n: 2 });
+add('rep movsd', F_ALL, { pre: 'lea rsi, [r13]\n  lea rdi, [r13 + 4]', c: [3n, 5n], n: 2 });
+add('rep stosw', F_ALL, { pre: 'lea rdi, [r13 + 16]', c: [5n, 9n], n: 2 });
+add('rep stosd', F_ALL, { pre: 'lea rdi, [r13 + 12]', c: [3n, 7n], n: 2 });
+// X86-WEBKIT-MEM: rep stos/movs long enough for the bulk path (16 elements or more) on a 12 KB area ('big', filled
+// with a byte pattern first): counts 0, 1, 16 and in the thousands, ranges that cross 4 KB pages, movs that overlap both
+// ways and disjoint ones. After the op, [r13] and [r13 + 16] get two sums of the whole area (flags kept for the dump).
+const BIG_INIT = [
+  'lea r10, [rip + big]',
+  'xor r9d, r9d',
+  '2:',
+  'imul r11d, r9d, 7',
+  'add r11d, 13',
+  'mov [r10 + r9], r11b',
+  'inc r9d',
+  'cmp r9d, 12288',
+  'jb 2b',
+].join('\n  ');
+const BIG_SUM = [
+  'pushfq',
+  'xor r8d, r8d',
+  'xor r15d, r15d',
+  'xor r9d, r9d',
+  '3:',
+  'mov r11, [r10 + r9 * 8]',
+  'imul r8, r8, 31',
+  'add r8, r11',
+  'xor r15, r11',
+  'inc r9d',
+  'cmp r9d, 1536',
+  'jb 3b',
+  'mov [r13], r8',
+  'mov [r13 + 16], r15',
+  'popfq',
+].join('\n  ');
+for (const [op, src, dst, c] of [
+  ['rep stosb', 0, 4059, [0n, 1n, 16n, 17n, 100n, 4100n]],
+  ['rep stosw', 0, 4091, [16n, 33n, 2049n]],
+  ['rep stosd', 0, 8186, [16n, 1000n]],
+  ['rep stosq', 0, 4072, [16n, 512n, 1000n]],
+  ['rep movsb', 0, 6000, [16n, 4100n, 5000n]], // disjoint, both cross pages
+  ['rep movsb', 100, 4046, [16n, 4000n]], // forward overlap (dst inside the source): the element loop
+  ['rep movsb', 4100, 4000, [16n, 3000n]], // backward overlap
+  ['rep movsw', 4090, 9000, [17n, 1500n]],
+  ['rep movsd', 0, 4, [16n, 2000n]], // forward overlap
+  ['rep movsq', 8, 0, [16n, 1000n]], // backward overlap
+  ['rep movsq', 4000, 8100, [16n, 500n]],
+])
+  add(`${op}\n  ${BIG_SUM}`, F_ALL, {
+    pre: `${BIG_INIT}\n  lea rsi, [r10 + ${src}]\n  lea rdi, [r10 + ${dst}]`,
+    c,
+    n: c.length,
+  });
 const hex = (v) => '0x' + v.toString(16);
+// X86-V2: lahf/sahf (x86-64-v2), cmc/clc/stc, alone and next to ops whose flags the JIT keeps lazily. Appended last.
+for (const s of [
+  'lahf',
+  'sahf',
+  'cmc',
+  'clc',
+  'stc',
+  'add rax, rbx\n  lahf',
+  'sub eax, ebx\n  lahf\n  mov rbx, rax',
+  'sahf\n  adc rax, rbx',
+  'sahf\n  setbe cl\n  setp dl',
+  'cmp rax, rbx\n  sahf\n  sbb rcx, rdx',
+  'stc\n  adc rax, rbx',
+  'cmp rax, rbx\n  cmc\n  setb cl',
+])
+  add(s, F_ALL, { n: 6 });
+// X86-V2: pcmpestri/pcmpestrm/pcmpistri/pcmpistrm, every imm8 mode (bits 0..6) for each op, on string pairs that hit the
+// length and terminator edges: zero in the middle, none at all, empty, a needle cut off at the end, signed bytes,
+// words with a zero word. xmm0 = first operand, xmm1 = second; the e forms get both lengths from a list with
+// negative, zero, short, exact, too long and 32-bit-only values.
+const STR = [
+  ['aeiou', 'hello world\0xyz!'],
+  ['azAZ09', 'Hi, Zed 42\0abcde'],
+  ['hello world\0xyz!', 'hello wOrld\0xyz?'],
+  ['lo', 'hello world, lo!'],
+  ['abcdefghijklmnop', 'abcdefghijklmnop'],
+  ['', 'xyz'],
+  ['\x80\xff\x01\x7f\x90\x10', '\x85\x01\xfe\x7f\x80\x11\x20\xa0\xff\x02\x03\x04\x05\x06\x07\x08'],
+  ['a\0b\0\0\xff\0\x80\x01\x01', 'b\0\0\x80\x01\0\xff\x7fa\0\x01\x01\0\0zz'],
+  ['xyz!', 'abcdefghijklmxyz'],
+  ['ab', ''],
+  ['ab\0\0\0\0\0\0\0\0\0\0\0\0\0\x01', 'ababab\0\0ab\0\0\0\0\0\x01'],
+];
+const LENS = [-3, 0, 2, 5, 8, 15, 16, 17, -20, 1000, 1, 7];
+const v128 = (str) => {
+  const b = Buffer.alloc(16);
+  Buffer.from(str, 'latin1').copy(b);
+  return [b.readBigUInt64LE(0), b.readBigUInt64LE(8)];
+};
+const SX = (a, b, la, lb) => {
+  const [a0, a1] = v128(a),
+    [b0, b1] = v128(b);
+  return [
+    `movabs r8, ${hex(a0)}\n  movq xmm0, r8\n  movabs r8, ${hex(a1)}\n  movq xmm2, r8\n  punpcklqdq xmm0, xmm2`,
+    `movabs r8, ${hex(b0)}\n  movq xmm1, r8\n  movabs r8, ${hex(b1)}\n  movq xmm2, r8\n  punpcklqdq xmm1, xmm2`,
+    `mov rax, ${la}\n  mov rdx, ${lb}`,
+  ].join('\n  ');
+};
+for (const [k, op] of ['pcmpestri', 'pcmpestrm', 'pcmpistri', 'pcmpistrm'].entries())
+  for (let imm = 0; imm < 128; imm++)
+    for (const t of [(imm + k) % STR.length, (imm * 7 + k * 3 + 5) % STR.length]) {
+      const [a, b] = STR[t];
+      add(`${op} xmm0, xmm1, ${hex(imm)}`, F_ALL, {
+        n: 1,
+        pre: SX(a, b, LENS[(imm + t) % LENS.length], LENS[(imm * 5 + t + k) % LENS.length]),
+      });
+    }
+// signed ranges and compares: the same bits read as signed or unsigned give other answers
+for (const op of ['pcmpestri', 'pcmpestrm', 'pcmpistri', 'pcmpistrm'])
+  for (const imm of [0x04, 0x06, 0x07, 0x46, 0x47, 0x16, 0x36, 0x02, 0x0e])
+    for (const [a, b] of [
+      STR[6],
+      STR[7],
+      ['\x01\x80\xff\xff', '\x00\x80\x7f\x80\x00\x01\xff\x7f\x01\x00\xfe\xff\x80\x00\x02\x80'],
+      ['\x81\x05', '\x05\x05\x80\x81\x90\x00\x81\x05\xff\x7f\x10\x00\x81\x05\x01\x01'],
+    ])
+      add(`${op} xmm0, xmm1, ${hex(imm)}`, F_ALL, { n: 1, pre: SX(a, b, 4, 16) });
+add('sahf', F_ALL, { n: 12, pre: 'mov ah, 0xd5' });
+// bit 7 of imm8 is ignored; memory second operand; REX.W lengths (rax/rdx, not eax/edx)
+for (const op of ['pcmpestri', 'pcmpestrm', 'pcmpistri', 'pcmpistrm']) {
+  add(`${op} xmm0, xmm1, 0xcc`, F_ALL, { n: 2, pre: SX(...STR[3], 2, 16) });
+  add(`${op} xmm0, xmmword ptr [r13], 0x1a`, F_ALL, { n: 4, pre: SX(...STR[0], 5, 13) });
+  add(`${op} xmm0, xmmword ptr [r13], 0x44`, F_ALL, { n: 4, pre: SX(...STR[1], 6, 16) });
+}
+for (const [i, c] of [0x61, 0x60].entries())
+  for (const [la, lb] of [
+    ['0x100000005', '0xffffffff00000003'],
+    ['-5', '-0x100000000'],
+    ['0x7fffffff', '0x80000000'],
+  ])
+    for (const rex of [0x48, 0x40]) {
+      add(`.byte 0x66, ${hex(rex)}, 0x0f, 0x3a, ${hex(c)}, 0xc1, ${i ? '0x48' : '0x0c'}`, F_ALL, {
+        n: 1,
+        pre: SX(...STR[i ? 0 : 3], la, lb),
+      });
+    }
+// X86-V2-JIT: pcmpXstrX flags read by setcc in the same block (the JIT reads them straight from its explicit flag
+// state there); pshufb with indexes 16..127 (low 4 bits used) next to ones with bit 7 set (zero); palignr shift
+// edges and a memory source; SSE4.1 min/max/mul with memory and in a pair. Appended last.
+for (const [k, op] of ['pcmpistri', 'pcmpestri', 'pcmpistrm', 'pcmpestrm'].entries())
+  for (const [t, imm] of [0x00, 0x0c, 0x1a, 0x3a, 0x44, 0x12, 0x08, 0x72, 0x18, 0x4c].entries()) {
+    const [a, b] = STR[(t * 3 + k) % STR.length];
+    add(
+      `${op} xmm0, xmm1, ${hex(imm)}\n  setb bl\n  sete bh\n  sets sil\n  seto dil\n  setbe dl\n  setl dh\n  seta ah`,
+      F_ALL,
+      { n: 1, pre: SX(a, b, LENS[(t + k) % LENS.length], LENS[(t * 5 + k) % LENS.length]) },
+    );
+  }
+add('pshufb xmm0, xmm1', F_ALL, {
+  pre: X,
+  c: [0x8f7f3f1f0f10ff80n, 0x1f2e3d4c5b6a7988n, 0x0001020304050607n, 0xf0e1d2c3b4a59687n],
+  d: 0x707172737475767fn,
+  n: 4,
+});
+for (const s of ['xmm1, 1', 'xmm1, 15', 'xmm1, 17', 'xmm1, 31', 'xmm1, 32', 'xmm1, 255', 'xmmword ptr [r13], 9'])
+  add(`palignr xmm0, ${s}`, F_ALL, { pre: X, n: 2 });
+for (const op of ['pminud', 'pmaxsd', 'pmulld', 'pminsb', 'pmaxuw'])
+  add(`${op} xmm0, xmmword ptr [r13]\n  ${op} xmm1, xmm0`, F_ALL, { pre: X, n: 2 });
+// X86-STD-DF: the direction flag. std (and popfq with bit 10) makes string ops step down, as natively; pushfq, syscall's
+// r11 and the dump's flags show DF (mask F_DF). Single ops on the scratch area, rep ones on the 12 KB area above (rsi
+// and rdi point at the last element: overlap both ways, counts 0 to 4,100, across 4 KB pages), and cld after std.
+const F_DF = F_ALL | 0x400;
+for (const s of [
+  'movsb',
+  'movsw',
+  'movsd',
+  'movsq',
+  'stosb',
+  'stosq',
+  'lodsb',
+  'lodsd',
+  'cmpsb',
+  'cmpsq',
+  'scasb',
+  'scasw',
+])
+  add(`std\n  ${s}`, F_DF, { pre: 'lea rsi, [r13 + 8]\n  lea rdi, [r13 + 24]', n: 3 });
+for (const s of ['rep movsb', 'rep stosd', 'repe cmpsb', 'repne cmpsb', 'repe scasb', 'repne scasb', 'rep lodsw'])
+  add(`std\n  ${s}`, F_DF, { pre: 'lea rsi, [r13 + 15]\n  lea rdi, [r13 + 31]', c: [0n, 1n, 2n, 3n, 7n], n: 5 });
+add('std\n  cld\n  stosq', F_DF, { pre: 'lea rdi, [r13 + 8]', n: 2 });
+add('pushfq\n  or qword ptr [rsp], 0x400\n  popfq\n  stosw', F_DF, { pre: 'lea rdi, [r13 + 16]', n: 2 });
+add('std\n  pushfq\n  pop rbx\n  and rbx, 0xcd5', F_DF, { n: 2 });
+add('std\n  mov eax, 1000\n  syscall\n  mov rbx, r11\n  and rbx, 0xcd5', F_DF, { n: 2 }); // -ENOSYS; r11 = rflags
+for (const [op, src, dst, c] of [
+  ['rep stosb', 0, 8000, [0n, 16n, 17n, 4100n]],
+  ['rep stosq', 0, 8184, [16n, 1000n]],
+  ['rep movsb', 4000, 9000, [16n, 4100n]], // disjoint
+  ['rep movsb', 4100, 4000, [16n, 3000n]], // src below dst: the loop copies down without repeating, copyWithin
+  ['rep movsb', 4000, 4100, [16n, 3000n]], // src above dst (inside it going down): the element loop
+  ['rep movsd', 8000, 8004, [16n, 1000n]],
+  ['rep movsq', 8004, 8000, [16n, 900n]],
+  ['rep movsw', 4090, 12000, [17n, 1500n]],
+])
+  add(`std\n  ${op}\n  ${BIG_SUM}`, F_DF, {
+    pre: `${BIG_INIT}\n  lea rsi, [r10 + ${src}]\n  lea rdi, [r10 + ${dst}]`,
+    c,
+    n: c.length,
+  });
+add(`pushfq\n  or qword ptr [rsp], 0x400\n  popfq\n  rep movsq\n  ${BIG_SUM}`, F_DF, {
+  pre: `${BIG_INIT}\n  lea rsi, [r10 + 6000]\n  lea rdi, [r10 + 11000]`,
+  c: [300n],
+  n: 1,
+});
+// X86-V2-FLAGS: pcmpXstrX lazy flags (K_PCMP in a JIT region): read after other instructions in the block, by a jcc
+// that ends the block (both edges, flags read again after it), by adc/sbb/inc (carry-in through flags()), rol and a
+// count-0 shift (old state kept), overwritten before a read, and in a loop like glibc's strcmp; the block exit right
+// after each case's op (pushfq) is the exit conversion. leave on stack frames, a scratch frame, a 32-bit rbp before
+// it, in an inlined leaf (leave; ret) and next to flag readers. Appended last.
+const PF = [
+  'lea rdx, [rdx + 16]\n  jbe 2f\n  setb bl\n2:\n  seto bh',
+  'lea rdx, [rdx + 16]\n  ja 2f\n  sets bl\n2:\n  setl bh',
+  'mov r9, rax\n  movdqa xmm2, xmm1\n  paddb xmm2, xmm2\n  setbe bl\n  setp bh\n  setge sil\n  setg dil',
+  'adc rbx, rcx\n  setz sil',
+  'sbb rbx, 0x11\n  seto dil',
+  'inc rbx\n  setb cl\n  setle dl',
+  'rol rbx, 1\n  sets cl\n  setz dl',
+  'mov cl, 0\n  shl rbx, cl\n  setb cl\n  sets dl',
+  'cmp rax, rbx\n  setb cl\n  sete dl',
+  'cmovbe rbx, rcx\n  cmovs rsi, rdx\n  cmovo rdi, rax',
+  'jno 2f\n  jmp 3f\n2:\n  setnz bl\n3:',
+];
+for (const [k, op] of ['pcmpistri', 'pcmpestri', 'pcmpistrm', 'pcmpestrm'].entries())
+  for (const [t, imm] of [0x1a, 0x3a, 0x0c, 0x44, 0x12, 0x72, 0x09, 0x18].entries())
+    for (const [j, tail] of PF.entries()) {
+      if ((t + j + k) % 2) continue;
+      const [a, b] = STR[(t * 5 + j + k) % STR.length];
+      add(`${op} xmm0, xmm1, ${hex(imm)}\n  ${tail}`, F_ALL, {
+        n: 1,
+        pre: SX(a, b, LENS[(t + j) % LENS.length], LENS[(t * 3 + k + j) % LENS.length]),
+      });
+    }
+// a loop: pcmpistri, lea, jbe out, count down (dec writes flags in between), as glibc's strcmp; then jae and setcc
+for (const [t, imm] of [0x1a, 0x18, 0x08, 0x3a].entries())
+  for (const st of [0, 2, 4, 9])
+    add(
+      [
+        'mov r9d, 3\n2:',
+        `pcmpistri xmm0, xmm1, ${hex(imm)}`,
+        'lea rdx, [rdx + 16]\n  jbe 3f\n  dec r9d\n  jnz 2b\n3:',
+        'jae 4f\n  setc bl\n  seto bh\n4:\n  sets sil',
+      ].join('\n  '),
+      F_ALL,
+      { n: 1, pre: SX(...STR[(st + t) % STR.length], 0, 0) },
+    );
+const LV = 'mov r15, rsp';
+for (const [pre, insn] of [
+  [LV + '\n  mov rbp, r13', 'leave\n  mov rsi, rsp\n  sub rsi, r13\n  mov rdi, rbp\n  mov rsp, r15'],
+  [LV + '\n  lea rbp, [r13 + 16]', 'leave\n  lea rsi, [rsp - 24]\n  sub rsi, r13\n  mov rdi, rbp\n  mov rsp, r15'],
+  [
+    LV + '\n  push rax\n  mov rbp, rsp\n  push rbx\n  push rcx',
+    'leave\n  mov rsi, rsp\n  sub rsi, r15\n  mov rdi, rbp\n  mov rsp, r15',
+  ],
+  [LV + '\n  mov ebp, r13d', 'leave\n  mov ecx, ebp\n  mov edx, esp\n  sub edx, r13d\n  mov rsp, r15'],
+  [LV + '\n  mov ebp, r13d', 'add ebp, 0\n  leave\n  add ebp, 0\n  mov rdi, rbp\n  mov rsp, r15'],
+  [LV, 'mov ebp, r13d\n  leave\n  shr ebp, 1\n  mov rdi, rbp\n  mov rsp, r15'],
+  [LV, 'mov ebp, r13d\n  leave\n  mov ecx, ebp\n  mov rsp, r15'],
+  [
+    LV + '\n  push rdx\n  mov rbp, rsp',
+    'cmp rax, rbx\n  leave\n  setb cl\n  setl dl\n  mov rsi, rsp\n  sub rsi, r15\n  mov rsp, r15',
+  ],
+  [
+    '',
+    'call 2f\n  jmp 3f\n2:\n  push rbp\n  mov rbp, rsp\n  sub rsp, 32\n  mov [rbp - 8], rax\n  add rax, [rbp - 8]\n  leave\n  ret\n3:\n  mov rsi, rbp',
+  ],
+])
+  add(insn, /\bshr\b/.test(insn) ? F_NOAF : F_ALL, { pre, n: 3 }); // AF after a shift is undefined: F_NOAF, as every shift case above
 let s = `# generated by gen-insn.mjs: ${cases.length} cases\n  .intel_syntax noprefix\n  .text\n  .globl _start\n_start:\n  lea r12, [rip + outbuf]\n`;
+s += `  mov edi, 0x1002\n  lea rsi, [rip + scratch + 32]\n  mov eax, 158\n  syscall\n`; // arch_prctl(ARCH_SET_FS)
 cases.forEach((t, i) => {
   s += `# case ${i}: ${t.insn.replace(/\n/g, ' ; ')}\n  lea r13, [rip + scratch]\n  movabs r14, ${hex(t.b ^ 0x5a5a5a5a5a5a5a5an)}\n`;
   s += `  mov [r13], r14\n  mov [r13 + 8], r14\n  mov [r13 + 16], r14\n  mov [r13 + 24], r14\n`;
@@ -605,7 +1120,7 @@ s += `dump:\n  mov [r12], rax\n  mov [r12 + 8], rbx\n  mov [r12 + 16], rcx\n  mo
 s += `  mov [r12 + 32], rsi\n  mov [r12 + 40], rdi\n  mov [r12 + 48], r14\n`;
 s += `  mov r15, [r13]\n  mov [r12 + 56], r15\n  mov r15, [r13 + 16]\n  mov [r12 + 64], r15\n`;
 s += `  movdqu [r12 + 72], xmm0\n  movdqu [r12 + 88], xmm1\n  add r12, 104\n  ret\n`;
-s += `  .section .bss\n  .balign 16\nscratch: .skip 64\noutbuf: .skip ${cases.length * 104 + 64}\n`;
+s += `  .section .bss\n  .balign 16\nscratch: .skip 64\noutbuf: .skip ${cases.length * 104 + 64}\n  .balign 4096\nbig: .skip 12288\n`;
 const dir = new URL('.', import.meta.url).pathname;
 writeFileSync(dir + 'insn.s', s);
 writeFileSync(dir + 'insn-cases.json', JSON.stringify(cases.map((c) => c.insn)));

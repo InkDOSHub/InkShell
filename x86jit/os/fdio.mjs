@@ -3,9 +3,9 @@
 // In the page (m.remote) the guest Linux owns the fds: pipe goes there, epoll/eventfd stay ENOSYS (docs/LIMITS.md).
 // MIT, clean room: written from the Linux man pages pipe(2), pipe(7), eventfd(2), epoll(7), epoll_ctl(2), epoll_wait(2).
 
-import { lin } from '../cpu/machine.mjs?v=2';
-import { writeStat } from './files.mjs?v=3';
-import { blockOn } from './threads.mjs?v=12';
+import { lin } from '../cpu/machine.mjs?v=5';
+import { writeStat } from './files.mjs?v=7';
+import { blockOn } from './threads.mjs?v=30';
 
 const EBADF = -9,
   EAGAIN = -11,
@@ -203,6 +203,37 @@ function forget(m, fd, f) {
   for (const e of m.fds.values()) if (e.kind === 'ep' && e.ep.get(fd)?.f === f) e.ep.delete(fd);
 }
 
+// close: the last reader or writer of a pipe ends it for the other side
+function closeFd(m, fd, f) {
+  m.fds.delete(fd);
+  if (!f.kind) return 0;
+  forget(m, fd, f);
+  if (f.kind === 'pipe') {
+    f.pipe[f.end === 'r' ? 'readers' : 'writers']--;
+    touch(f.pipe);
+  }
+  return 0;
+}
+// a second fd on the same open file (offset and flags shared, as on Linux): the lowest free number >= min, or exactly
+// to (closing what was there). A copy of stdio 0..2 (x86jit's own streams, no entry) is {std: n}; copied back onto n
+// it leaves no entry, so n is the stream again (bash saves and restores fd 0 this way around `< file`).
+function dupFd(m, fd, min, to) {
+  const f = m.fds.get(fd) || (fd >= 0 && fd <= 2 ? { std: fd } : null);
+  if (!f) return EBADF;
+  if (to === fd) return to;
+  if (f.std === to) {
+    if (m.fds.has(to)) closeFd(m, to, m.fds.get(to));
+    return to;
+  }
+  if (to < 0) {
+    to = Math.max(min, 3);
+    while (m.fds.has(to)) to++;
+  } else if (m.fds.has(to)) closeFd(m, to, m.fds.get(to));
+  if (f.kind === 'pipe') f.pipe[f.end === 'r' ? 'readers' : 'writers']++;
+  m.fds.set(to, f);
+  return to;
+}
+
 // ---------------------------------------------------------------- calls
 // syscall nr with args A on the fds above: a result, 'ok'/'exit' from a thread switch, or undefined (not ours)
 export function fdSys(m, nr, A, say) {
@@ -236,7 +267,16 @@ export function fdSys(m, nr, A, say) {
       return wait(m, (out) => epWait(m, f, A[1], max, out), ms < 0 ? undefined : ms, say);
     }
   }
-  const f = fd > 2 ? m.fds.get(fd) : undefined;
+  // X86-SWEEP: dup, dup2, dup3, fcntl F_DUPFD / F_DUPFD_CLOEXEC on any entry (files too)
+  if (nr === 32) return dupFd(m, fd, 3, -1);
+  if (nr === 33 || nr === 292) {
+    const to = Number(BigInt.asIntN(32, A[1] & 0xffffffffn));
+    if (nr === 292 && to === fd) return EINVAL;
+    return to < 0 ? EBADF : dupFd(m, fd, 0, to);
+  }
+  if (nr === 72 && (A[1] === 0n || A[1] === 1030n))
+    return dupFd(m, fd, Number(BigInt.asIntN(32, A[2] & 0xffffffffn)), -1);
+  const f = m.fds.get(fd); // 0..2 only when dup2 put an entry there
   if (!f || !f.kind) return undefined; // stdio and files: os/syscalls.mjs
   const rd = f.kind === 'pipe' ? f.end === 'r' : f.kind === 'efd',
     wr = f.kind === 'pipe' ? f.end === 'w' : f.kind === 'efd';
@@ -258,16 +298,8 @@ export function fdSys(m, nr, A, say) {
       const bufs = nr === 1 ? [[A[1], Number(A[2])]] : iov(m, A[1], A[2]);
       return wait(m, () => pipeWrite(m, f, bufs), undefined, say);
     }
-    case 3: {
-      // close: the last reader or writer of a pipe ends it for the other side
-      m.fds.delete(fd);
-      forget(m, fd, f);
-      if (f.kind === 'pipe') {
-        f.pipe[f.end === 'r' ? 'readers' : 'writers']--;
-        touch(f.pipe);
-      }
-      return 0;
-    }
+    case 3:
+      return closeFd(m, fd, f);
     case 72: {
       // fcntl: F_GETFD/F_SETFD (close-on-exec), F_GETFL/F_SETFL (only O_NONBLOCK changes)
       const cmd = Number(A[1]);

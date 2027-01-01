@@ -3,13 +3,16 @@
 // Next: jit/region.mjs emitBlocks lays the blocks out; core.mjs run() reads the exit reason and NRIP.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BUDGET, FALL, LF, LOOPS, PG, RL } from './emit.mjs?v=1';
+import { K_EXPL } from '../cpu/consts.mjs?v=3';
+import { BUDGET, FALL, LF, LOOPS, PG, RL } from './emit.mjs?v=2';
+import { flagsNow } from './lazyflags.mjs?v=2';
+import { K_PCMP } from './ssex.mjs?v=2';
 import { OP, uleb } from './wasm.mjs?v=1';
 
 // §6 branch depth to the dispatch loop from block k
-export const depthL = (x, k) => x.N - 1 - k + 1 + x.depth;
+export const depthL = (x, k) => x.N - 1 - k + 1 + x.DX + x.depth;
 // branch depth to the exit block
-export const depthX = (x, k) => x.N - 1 - k + x.depth;
+export const depthX = (x, k) => x.N - 1 - k + x.DX + x.depth;
 export function findChain(x, k) {
   if (!LOOPS) return null;
   const seq = [k];
@@ -64,19 +67,31 @@ export function goStatic(x, k, target, last = false) {
     uleb(x.c, depthX(x, k));
   }
 }
+// indirect target: NRIP = target, to block D (x.DX, jit/region.mjs): one binary search for the whole region
 export function goDynamic(x, k, tl) {
+  if (!x.DX) throw new Error('indirect jump without block D');
+  x.g(tl);
+  x.s(x.NRIP);
+  x.c.push(OP.br);
+  uleb(x.c, depthX(x, k) - 1);
+}
+// the end of block D (after the last guest block): depth 0 is the exit block, 1 the dispatch loop. Binary search over
+// the sorted block starts (log2 N compares), else leave the region.
+function emitDynamic(x) {
+  const tl = x.NRIP,
+    sorted = [...x.index].sort((p, q) => (p[0] < q[0] ? -1 : p[0] > q[0] ? 1 : 0));
   const tree = (lo, hi) => {
     // entries [lo, hi)
     if (hi - lo <= 3) {
       for (let e = lo; e < hi; e++) {
         x.g(tl);
-        x.i64(x.sorted[e][0]);
+        x.i64(sorted[e][0]);
         x.c.push(OP.i64eq, OP.if, 0x40);
         x.depth++;
-        x.i32(x.sorted[e][1]);
+        x.i32(sorted[e][1]);
         x.s(0);
         x.c.push(OP.br);
-        uleb(x.c, depthL(x, k));
+        uleb(x.c, 1 + x.depth);
         x.depth--;
         x.c.push(OP.end);
       }
@@ -84,7 +99,7 @@ export function goDynamic(x, k, tl) {
     }
     const mid = (lo + hi) >> 1;
     x.g(tl);
-    x.i64(x.sorted[mid][0]);
+    x.i64(sorted[mid][0]);
     x.c.push(OP.i64ltu, OP.if, 0x40);
     x.depth++;
     tree(lo, mid);
@@ -93,13 +108,10 @@ export function goDynamic(x, k, tl) {
     x.depth--;
     x.c.push(OP.end);
   };
-  tree(0, x.sorted.length);
-  x.g(tl);
-  x.s(x.NRIP);
-  x.i32(0);
+  tree(0, sorted.length);
+  x.i32(0); // not a block start: leave with NRIP = the target
   x.s(x.REASON);
-  x.c.push(OP.br);
-  uleb(x.c, depthX(x, k));
+  x.c.push(OP.br, 0); // to the exit block (its end follows)
 }
 
 // §7 prologue: load regs and flags
@@ -133,6 +145,7 @@ export function emitEntry(x) {
   x.i32(BUDGET);
   x.s(x.BUD);
   x.c.push(OP.loop, 0x40, OP.block, 0x40);
+  if (x.DX) x.c.push(OP.block, 0x40); // block D
   for (let k = 0; k < x.N; k++) x.c.push(OP.block, 0x40);
 }
 // §9 budget: leave the region every BUDGET dispatches, so the engine can swap in optimized code (V8 has no OSR in wasm);
@@ -150,18 +163,37 @@ export function emitDispatch(x) {
   x.i32(2);
   x.s(x.REASON);
   x.c.push(OP.br);
-  uleb(x.c, x.N + 1);
+  uleb(x.c, x.N + 1 + x.DX);
   x.c.push(OP.end);
   x.g(0);
   x.c.push(OP.br_table);
   uleb(x.c, x.N);
   for (let k = 0; k < x.N; k++) uleb(x.c, k);
-  uleb(x.c, x.N);
+  uleb(x.c, x.N + x.DX);
 }
 export function emitExit(x) {
   // §11
+  if (x.DX) {
+    x.c.push(OP.br, 1, OP.end); // code that falls off the last block goes to the exit block as before; end of D
+    x.depth = 0;
+    emitDynamic(x);
+  }
   x.c.push(OP.end); // exit block
   // epilogue: store regs, rip, flags; return reason
+  if (x.pcmp) {
+    // X86-V2-FLAGS: K_PCMP stays inside the region (the interpreter and other regions do not know it): explicit bits
+    x.g(LF.fk);
+    x.i32(4);
+    x.c.push(OP.i32shru);
+    x.i32(K_PCMP);
+    x.c.push(OP.i32eq, OP.if, 0x40);
+    flagsNow(x);
+    x.c.push(OP.extu);
+    x.s(LF.fr);
+    x.i32(K_EXPL * 16 + 8);
+    x.s(LF.fk);
+    x.c.push(OP.end);
+  }
   for (let r = 0; r < 16; r++) {
     x.i32(0);
     x.g(RL(r));

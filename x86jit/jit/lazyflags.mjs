@@ -2,9 +2,11 @@
 // Next: jit/helpers.mjs flags() computes RFLAGS from the lazy state at run time; cpu/flags.mjs is the same in JS.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { K_ADD, K_DEC, K_EXPL, K_INC, K_LOGIC, K_SUB } from '../cpu/consts.mjs?v=2';
-import { ENDS } from '../cpu/decode.mjs?v=6';
-import { FLAGFN, LF, LIVEX } from './emit.mjs?v=1';
+import { K_ADD, K_DEC, K_EXPL, K_INC, K_LOGIC, K_SUB } from '../cpu/consts.mjs?v=3';
+import { ENDS } from '../cpu/decode.mjs?v=13';
+import { FLAGFN, LF, LIVEX } from './emit.mjs?v=2';
+import { PCMPSTR } from './ops.mjs?v=5';
+import { K_PCMP, pcmpCond } from './ssex.mjs?v=2';
 import { OP } from './wasm.mjs?v=1';
 
 export function mask(x, w) {
@@ -53,6 +55,10 @@ export function flagsNow(x) {
 export function condExpr(x, cc, known) {
   const base = cc >> 1,
     neg = cc & 1;
+  if (known && known.kind === K_PCMP) {
+    const e = { c: x.c, g: (l) => x.g(l), i32: (v) => x.i32(v), i64: (v) => x.i64(v) };
+    return pcmpCond(e, base, neg, known.w); // X86-V2-FLAGS
+  }
   if (known && known.w < 4 && known.kind === K_SUB && [1, 2, 3, 6, 7].includes(base)) {
     // 8/16-bit: fa, fb are zero-extended
     const tbl = { 1: ['ltu', 'geu'], 2: ['eq', 'ne'], 3: ['leu', 'gtu'], 6: ['lts', 'ges'], 7: ['les', 'gts'] }[base][
@@ -174,8 +180,29 @@ function analyze(list, outAll, outCf) {
       liveAll = false;
       liveCf = true;
     } else if (
-      ['add', 'sub', 'cmp', 'and', 'or', 'xor', 'test', 'neg', 'shl', 'shr', 'sar', 'imul2', 'imul3'].includes(op)
+      [
+        'add',
+        'sub',
+        'cmp',
+        'and',
+        'or',
+        'xor',
+        'test',
+        'neg',
+        'shl',
+        'shr',
+        'sar',
+        'imul2',
+        'imul3',
+        'shld',
+        'shrd',
+      ].includes(op)
     ) {
+      need[i] = liveAll || liveCf;
+      liveAll = false;
+      liveCf = false;
+    } else if (op === 'ssex' && PCMPSTR.has(I.sop)) {
+      // X86-V2-JIT: pcmpXstrX write CF ZF SF OF and clear AF PF (pshufb, the other ssex op compiled, writes none)
       need[i] = liveAll || liveCf;
       liveAll = false;
       liveCf = false;

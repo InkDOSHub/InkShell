@@ -1,5 +1,7 @@
 # Manager and sub-manager
 
+> Record only since 31/12/2026, not a rule. Current rules: `AGENTS.md`.
+
 Owner 19/12: a **sub-manager** (S) works in parallel with the **manager** (M), always below it. S prepares the work that lets M
 split items over parallel sessions and GitHub runners; M decides, merges and talks to the owner about priorities.
 Goal of both: the terminal as close to 1:1 as possible with a Linux / macOS terminal (commands, polish, speed), measured by

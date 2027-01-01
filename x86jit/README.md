@@ -34,6 +34,9 @@ Each file starts with 2-4 lines: what it does and where to look next.
 | `jit/ops-int.mjs` | per-op code: mov/lea, ALU, inc/dec, neg/not, adc/sbb, shifts, rotates, cmov, setcc, imul, bsf, bt |
 | `jit/ops-flow.mjs` | per-op code: push/pop, call/ret (inlined leaf calls too), indirect call/jmp, jcc, jmp, syscall |
 | `jit/ops-sse.mjs` | per-op code: SSE through wasm SIMD (movx, packed ops, pmovmskb, movd/movq, movlp/movhp) |
+| `jit/ssex.mjs` | per-op code: SSE4 string compares, pshufb, palignr (`ssex`) and `condExpr` for their flags |
+| `jit/wine-mem.mjs` | Wine memory mode (`X86_MEM=wine`) address translation, shared-memory slow path |
+| `jit/chain.mjs` | region chaining: a wasm dispatcher calls the next region itself (`call_indirect`), so the JS run loop sees only syscalls, budget exits and misses (`NOCHAIN=1` turns it off) |
 
 The JIT's emitters all take the region's state as one explicit argument `x` (`jit/emit.mjs` `Emit`): the wasm code
 buffer, temps, nesting depth, the current block and its flag liveness. A new op = one `emitX(x, I, w, i)` function in
@@ -54,7 +57,7 @@ every wasm module the JIT emits) the same before and after. Still long, left as 
 | ENOSYS or -errno where Linux succeeds | `os/syscalls.mjs` (doSyscall, sysBody*); files `os/files.mjs`; fork `os/fork.mjs` |
 | a shell's `wait` or `cmd &` hangs | `os/signals.mjs` + rt_sigsuspend/wait4 in `remote.mjs`; test `tests/wait-x86.c` |
 | wrong output or a hang with threads; `x86run: deadlock` | `os/threads.mjs` (next = the switch, futex, cloneThread); test `tests/threads-x86.c` |
-| slow: recompiles, TLB misses | `core.mjs` run() (region choice), `jit/region.mjs` (tlbFill, jitProfile), `jit/memory.mjs` (TLB code) |
+| slow: recompiles, TLB misses | `core.mjs` run() (region choice), `jit/region.mjs` (tlbFill, jitProfile), `jit/memory.mjs` (TLB code); `RUNSTATS=1` (run-node) counts region entries, chained hops, interpreted blocks |
 | libc picks an odd CPU path | `cpu/interp.mjs` cpuid (plain x86-64 + SSE2; highest leaf 1) |
 | Worker, file or pipe traffic in the page | `remote.mjs` and `../x86-worker.js` |
 

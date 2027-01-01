@@ -15,6 +15,7 @@ export const ZX = !env.NOZX;
 export const ZX_CLEAR = new Set([
   'push',
   'pop',
+  'leave',
   'call',
   'ret',
   'callr',
@@ -45,7 +46,7 @@ export const FLAGFN = 2,
   RUN = 3,
   TLBF = 4;
 
-// One region being compiled. Fields set by compileRegion: m, blocks, starts, index, sorted, N, live, NRIP, REASON, BUD,
+// One region being compiled. Fields set by compileRegion: m, blocks, starts, index, N, DX, live, NRIP, REASON, BUD,
 // base64, base32. Fields set per block by emitBlock: k (the block whose wasm block we are in), list, need, needCf,
 // known (flag writer kind known statically), zx, blockSlots, curSlot. Loop chains: loopTarget, loopAt, chainNext.
 export class Emit {
@@ -76,9 +77,9 @@ export class Emit {
     if (this.u32 === this.temps32.length) this.temps32.push({ k: I32 });
     return this.temps32[this.u32++];
   }
-  tv() {
-    if (!this.tempsV.length) this.tempsV.push({ k: 0x7b });
-    return this.tempsV[0];
+  tv(n = 0) {
+    while (this.tempsV.length <= n) this.tempsV.push({ k: 0x7b });
+    return this.tempsV[n];
   }
   local(l) {
     if (typeof l === 'object') {

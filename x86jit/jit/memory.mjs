@@ -2,12 +2,21 @@
 // Next: jit/emit.mjs (the Emit context x); jit/region.mjs tlbFill is the JS slow path behind the TLBF helper.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { BASE, TLB, TLB_N, WIN, WIN_SIZE, XMM } from '../cpu/consts.mjs?v=2';
-import { AD, CACHE_SLOTS, PG, RL, TLBF, TLBINL, ZX } from './emit.mjs?v=1';
+import { BASE, TLB, TLB_N, WIN, WIN_SIZE, XMM } from '../cpu/consts.mjs?v=3';
+import { AD, CACHE_SLOTS, PG, RL, TLBF, TLBINL, ZX } from './emit.mjs?v=2';
 import { I32, OP, uleb } from './wasm.mjs?v=1';
+import { wineLinear } from './wine-mem.mjs?v=1';
 
 // §3 push guest address of memory operand (i64)
-export function addr(x, o) {
+export function addr(x, o, noSeg) {
+  const segAdd = () => {
+    if (!o.seg || noSeg) return; // lea: an effective address has no segment base
+    // X86-JIT-SEG: + fs/gs base, read from q[22]/q[23] in memory (only arch_prctl changes it; a syscall ends the region)
+    x.i32(0);
+    x.c.push(OP.i64load, 3);
+    uleb(x.c, o.seg * 8);
+    x.c.push(OP.i64add);
+  };
   if (o.abs || o.base < 0) {
     x.i64(o.disp);
     if (o.base < 0 && o.idx < 0) {
@@ -15,7 +24,7 @@ export function addr(x, o) {
         x.i64(0xffffffff);
         x.c.push(OP.i64and);
       }
-      return;
+      return segAdd();
     }
   } else {
     x.g(RL(o.base));
@@ -37,11 +46,13 @@ export function addr(x, o) {
     x.i64(0xffffffff);
     x.c.push(OP.i64and);
   } // 67 prefix: 32-bit effective address
+  segAdd();
 }
+const slotOf = (o) => (o.base >= 0 && !o.seg ? o.base : 16); // TLB page-cache slot: fs/gs and absolute share 16
 // push linear i32 address for guest address on stack; offset immediate returned for the access
 // TLB page cache (spec 4.4): per base register a recently translated page (PG) and its addend (AD), checked at
 // run time with one subtract + compare, so writes to the register need no invalidation. Locals 22..55.
-function linear(x, w, slot) {
+function linear(x, w, slot, acc = null) {
   if (x.tlbMode && (x.tlbCache || CACHE_SLOTS.has(slot) || x.blockSlots.has(slot))) {
     const A = x.t64(),
       L = x.t32();
@@ -71,6 +82,7 @@ function linear(x, w, slot) {
     x.c.push(OP.end);
     return 0;
   }
+  if (!x.tlbMode && x.m.mem2) return wineLinear(x, w, acc);
   if (!x.tlbMode) {
     const t = x.t64();
     x.i64(BASE);
@@ -192,7 +204,7 @@ function fullTlb(x, w) {
 export function memOp(x, o, w, kind, valLocal) {
   // kind 'ld' pushes value; 'st' stores valLocal
   addr(x, o);
-  const off = linear(x, w, o.base >= 0 ? o.base : 16);
+  const off = linear(x, w, slotOf(o), kind === 'ld' ? null : { st: true, val: valLocal });
   if (kind === 'ld') {
     x.ld(w);
     uleb(x.c, off);
@@ -289,7 +301,7 @@ export function vload(x, o) {
     uleb(x.c, XMM + o.r * 16);
   } else {
     addr(x, o);
-    const off = linear(x, 16, o.base >= 0 ? o.base : 16);
+    const off = linear(x, 16, slotOf(o));
     simd(x, 0);
     x.c.push(0);
     uleb(x.c, off);
@@ -307,7 +319,7 @@ export function vstore(x, o) {
     uleb(x.c, XMM + o.r * 16);
   } else {
     addr(x, o);
-    const off = linear(x, 16, o.base >= 0 ? o.base : 16);
+    const off = linear(x, 16, slotOf(o), { st: true, v: true, val: t });
     x.g(t);
     simd(x, 0x0b);
     x.c.push(0);

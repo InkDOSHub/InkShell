@@ -3,9 +3,10 @@
 // Next: jit/memory.mjs vload/vstore/simd; jit/region.mjs emitBlock calls these through EMIT.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { mask } from './lazyflags.mjs?v=1';
-import { read, simd, vload, vstore, vzero, write } from './memory.mjs?v=1';
-import { SIMD } from './ops.mjs?v=1';
+import { mask } from './lazyflags.mjs?v=2';
+import { read, simd, vload, vstore, vzero, write } from './memory.mjs?v=2';
+import { SIMD } from './ops.mjs?v=5';
+import { ssexEmitter } from './ssex.mjs?v=2';
 import { OP } from './wasm.mjs?v=1';
 
 function emitMovx(x, I) {
@@ -100,7 +101,29 @@ function emitMovlhp(x, I) {
   vstore(x, I.d);
 }
 
+// X86-V2-JIT: the ssex ops (jit/ssex.mjs), which take their helpers as plain functions
+function emitSsex(x, I, w, i) {
+  const e = {
+    c: x.c,
+    g: (l) => x.g(l),
+    s: (l) => x.s(l),
+    i32: (v) => x.i32(v),
+    i64: (v) => x.i64(v),
+    simd: (opc) => simd(x, opc),
+    vzero: () => vzero(x),
+    vload: (o) => vload(x, o),
+    vstore: (o) => vstore(x, o),
+    tv: (n) => x.tv(n),
+    t32: () => x.t32(),
+    t64: () => x.t64(),
+    write: (o, ww, vl) => write(x, o, ww, vl),
+  };
+  const kf = ssexEmitter(e)(I, x.need[i]); // null: no flags written; X86-V2-FLAGS: false or K_PCMP
+  if (kf !== null) x.known = kf || null;
+}
+
 export const SSE_OPS = {
+  ssex: emitSsex,
   movx: emitMovx,
   sse: emitSse,
   pmovmskb: emitPmovmskb,

@@ -5,10 +5,21 @@
 // chunks of ~1 MB (never the whole file in JS). Only hosts that send CORS "*" (registry.npmjs.org, files.pythonhosted.org,
 // pypi.org); the browser does the TLS, which the guest cannot. It is a "JS program" like inkvideo (wasi.js jsProgram): the
 // stub /usr/local/bin/dl is a wasm module with only a custom section "inkshell.js" = "dl".
+// WINE-FEX-PKG: `dl site:PATH` fetches PATH from InkShell's own site (the folder this file is served from, e.g. GitHub
+// Pages): same origin, so no CORS question; used by winefex-setup for the FEX DLLs (winefex/).
 export const HOSTS = ['registry.npmjs.org', 'files.pythonhosted.org', 'pypi.org'];
 const USAGE =
-  `usage: dl [-s] URL [OUT]   download URL (https, hosts: ${HOSTS.join(', ')}) through the browser into OUT ` +
-  `(default: the URL's file name)\n  -s  one streamed request instead of 2 MB range requests (more memory garbage in the page)\n`;
+  `usage: dl [-s] URL [OUT]   download URL (https, hosts: ${HOSTS.join(', ')}; or site:PATH = a file of InkShell's ` +
+  `own site) through the browser into OUT (default: the URL's file name)\n` +
+  `  -s  one streamed request instead of 2 MB range requests (more memory garbage in the page)\n`;
+/** site:PATH -> URL of a file of this site (same folder as dl.js), or null */
+export function siteUrl(arg, base = import.meta.url) {
+  const p = arg.slice(5);
+  if (!p || /^[a-z][\w+.-]*:|^\/\/|(^|\/)\.\.(\/|$)|\\/i.test(p)) return null;
+  const b = new URL('./', base),
+    u = new URL(p.replace(/^\/+/, ''), b);
+  return u.origin === b.origin && u.pathname.startsWith(b.pathname) ? u : null;
+}
 const enc = new TextEncoder();
 const MB = 1048576;
 const PIECE = 2 * MB; // range mode: one request and one guest write per piece (the piece is the only buffer)
@@ -40,13 +51,17 @@ export function main({ args, sys, base: BASE, size: SIZE }) {
     return url ? 0 : 2;
   }
   let u;
+  const site = url.startsWith('site:');
   try {
-    u = new URL(url);
+    u = site ? siteUrl(url) : new URL(url);
   } catch {
-    err('not a URL: ' + url);
+    u = null;
+  }
+  if (!u) {
+    err((site ? 'not a path of this site: ' : 'not a URL: ') + url);
     return 2;
   }
-  if (u.protocol !== 'https:' || !HOSTS.includes(u.hostname)) {
+  if (!site && (u.protocol !== 'https:' || !HOSTS.includes(u.hostname))) {
     err(
       `${u.hostname}: not on the list of hosts the browser can fetch (${HOSTS.join(', ')}); they send CORS ` +
         `headers, others do not. Use: wget ${u.protocol === 'https:' ? 'http://...' : url} (slower, no https)`,

@@ -1,12 +1,12 @@
-// What: JIT code for stack and control-flow instructions: push/pop, call/ret (also inlined leaf calls), indirect
+// What: JIT code for stack and control-flow instructions: push/pop, leave, call/ret (also inlined leaf calls), indirect
 // call/jmp, jcc, jmp, syscall.
 // Next: jit/control.mjs goStatic/goDynamic make the jumps; jit/region.mjs emitBlock calls these through EMIT.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
 
-import { depthX, goDynamic, goStatic } from './control.mjs?v=1';
-import { RL } from './emit.mjs?v=1';
-import { condExpr } from './lazyflags.mjs?v=1';
-import { memOp, read } from './memory.mjs?v=1';
+import { depthX, goDynamic, goStatic } from './control.mjs?v=2';
+import { RL } from './emit.mjs?v=2';
+import { condExpr } from './lazyflags.mjs?v=2';
+import { memOp, read } from './memory.mjs?v=2';
 import { OP, uleb } from './wasm.mjs?v=1';
 
 const TOP = { k: 'm', base: 4, idx: -1, sc: 1, disp: 0n }; // the stack top, [rsp] (read only, so shared)
@@ -32,6 +32,19 @@ function emitPop(x, I) {
   x.s(RL(4));
   x.g(v);
   x.s(RL(I.d.r));
+}
+
+// X86-V2-FLAGS: mov rsp, rbp; pop rbp (64-bit; the load first, so nothing changes before it)
+function emitLeave(x) {
+  const v = x.t64();
+  memOp(x, { k: 'm', base: 5, idx: -1, sc: 1, disp: 0n }, 8, 'ld');
+  x.s(v);
+  x.g(RL(5));
+  x.i64(8);
+  x.c.push(OP.i64add);
+  x.s(RL(4));
+  x.g(v);
+  x.s(RL(5));
 }
 
 function emitCall(x, I) {
@@ -114,6 +127,7 @@ function emitSyscall(x, I) {
 export const FLOW_OPS = {
   push: emitPush,
   pop: emitPop,
+  leave: emitLeave,
   call: emitCall,
   ret: emitRet,
   callr: emitCallr,

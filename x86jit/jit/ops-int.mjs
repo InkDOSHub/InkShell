@@ -1,4 +1,4 @@
-// What: JIT code for integer instructions: mov/lea, ALU ops, inc/dec, neg/not, adc/sbb, shifts, rotates, cmov, setcc,
+// What: JIT code for integer instructions: mov/lea, ALU ops, inc/dec, neg/not, adc/sbb, shifts, shld/shrd, rotates, cmov, setcc,
 // imul, bsf, bt. Each emitter appends one instruction's wasm to x.c and records the flag writer it leaves (x.known).
 // Next: jit/region.mjs emitBlock calls them through EMIT; jit/memory.mjs read/write; jit/lazyflags.mjs for flags.
 // MIT, clean room: written from docs/X86-JIT-SPEC.md and the public Intel/AMD manuals.
@@ -16,10 +16,10 @@ import {
   K_SHL,
   K_SHR,
   K_SUB,
-} from '../cpu/consts.mjs?v=2';
-import { LF, RL, ZX } from './emit.mjs?v=1';
-import { carryIn, condExpr, flagsNow, mask, setLazy } from './lazyflags.mjs?v=1';
-import { addr, read, write } from './memory.mjs?v=1';
+} from '../cpu/consts.mjs?v=3';
+import { LF, RL, ZX } from './emit.mjs?v=2';
+import { carryIn, condExpr, flagsNow, mask, setLazy } from './lazyflags.mjs?v=2';
+import { addr, read, write } from './memory.mjs?v=2';
 import { OP } from './wasm.mjs?v=1';
 
 function emitMov(x, I, w) {
@@ -31,7 +31,7 @@ function emitMov(x, I, w) {
 
 function emitLea(x, I, w) {
   const v = x.t64();
-  addr(x, I.s);
+  addr(x, I.s, true);
   x.s(v);
   write(x, I.d, w, v);
 }
@@ -245,6 +245,70 @@ function emitShift(x, I, w, i) {
       }
     }
     x.known = I.s.k === 'i' ? { kind, w } : null;
+  }
+  write(x, I.d, w, r);
+}
+
+// X86-JIT-SEG: shld/shrd, immediate count 1..bits-1 (jitable); flags as cpu/interp.mjs: CF last bit out, OF = sign
+// changed, SF ZF PF of the result, AF 0
+function emitDoubleShift(x, I, w, i) {
+  const B = w * 8,
+    n = Number(I.s2.v & BigInt(B - 1)),
+    a = x.t64(),
+    r = x.t64(),
+    ch = x.t64(),
+    f = x.t32(),
+    shl = I.op === 'shld';
+  read(x, I.d, w);
+  x.s(a);
+  x.g(a);
+  x.i64(n);
+  x.c.push(shl ? OP.i64shl : OP.i64shru);
+  read(x, I.s, w);
+  x.i64(B - n);
+  x.c.push(shl ? OP.i64shru : OP.i64shl, OP.i64or);
+  mask(x, w);
+  x.s(r);
+  if (x.need[i]) {
+    const bit = (l, k) => {
+      x.g(l);
+      x.i64(k);
+      x.c.push(OP.i64shru);
+      x.i64(1);
+      x.c.push(OP.i64and, OP.wrap);
+    };
+    bit(a, shl ? B - n : n - 1); // CF
+    x.g(r);
+    x.g(a);
+    x.c.push(OP.i64xor);
+    x.s(ch);
+    bit(ch, B - 1);
+    x.i32(11);
+    x.c.push(OP.i32shl, OP.i32or); // OF
+    x.g(r);
+    x.c.push(OP.i64eqz);
+    x.i32(6);
+    x.c.push(OP.i32shl, OP.i32or); // ZF
+    bit(r, B - 1);
+    x.i32(7);
+    x.c.push(OP.i32shl, OP.i32or); // SF
+    x.g(r);
+    x.c.push(OP.wrap);
+    x.i32(0xff);
+    x.c.push(OP.i32and, OP.i32popcnt);
+    x.i32(1);
+    x.c.push(OP.i32and);
+    x.i32(1);
+    x.c.push(OP.i32xor);
+    x.i32(2);
+    x.c.push(OP.i32shl, OP.i32or); // PF: even number of ones
+    x.s(f);
+    x.i32(K_EXPL * 16 + 8);
+    x.s(LF.fk);
+    x.g(f);
+    x.c.push(OP.extu);
+    x.s(LF.fr);
+    x.known = { kind: K_EXPL, w: 8 };
   }
   write(x, I.d, w, r);
 }
@@ -495,6 +559,8 @@ export const INT_OPS = {
   shl: emitShift,
   shr: emitShift,
   sar: emitShift,
+  shld: emitDoubleShift,
+  shrd: emitDoubleShift,
   rol: emitRotate,
   ror: emitRotate,
   cmov: emitCmov,

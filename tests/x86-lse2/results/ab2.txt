@@ -1,0 +1,8 @@
+1 A   | BENCH shloop 3480
+1 A   | BENCH gzip 3010
+1 A   | BENCH python 2210
+1 A   | BENCH 7z 1490
+1 B   | BENCH shloop 3630
+1 B   | BENCH gzip 2900
+1 B   | BENCH python 1980
+1 B   | BENCH 7z 1410

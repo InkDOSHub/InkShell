@@ -5,7 +5,7 @@
 <p align="center"><b>A real Linux terminal in your browser, made for the iPhone and iPad.</b><br>
 Alpine Linux on a real Linux kernel compiled to WebAssembly. Install programs, keep your files, work offline. Nothing to install.</p>
 
-<p align="center"><a href="https://inkterminal.github.io/InkShell/"><b>▶ Open InkShell</b></a> · <a href="CHANGELOG.md">1.0 beta 1</a> · <a href="docs/LIMITS.md">limits</a> · <a href="docs/ARCHITECTURE.md">how it works</a> · MIT license</p>
+<p align="center"><a href="https://inkterminal.github.io/InkShell/"><b>▶ Open InkShell</b></a> · <a href="CHANGELOG.md">1.0 beta 1</a> · <a href="docs/EXPECT.md">what to expect</a> · <a href="docs/LIMITS.md">limits</a> · <a href="docs/ARCHITECTURE.md">how it works</a> · MIT license</p>
 
 <p align="center">
 <img src="docs/img/iphone.png" width="260" alt="InkShell in Safari on an iPhone: a system card with the Alpine logo, Linux 7.3.8 on unkernel (WebAssembly), aarch64, BusyBox ash and dash, memory, swap and disk bars, and the installed programs python3, git, sqlite3, clang, bash, node, lua and jq">
@@ -133,7 +133,7 @@ What fits, what is slow and what does not fit, with measured numbers: [docs/LIMI
 
 ## How it works (technical)
 
-- **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI (Chrome/Edge 137+, Safari on iOS and iPadOS 27); the kernel uses a 32-bit WebAssembly memory, so memory64 is not needed. Cores in Settings: 1 = kernel in the page, 2 or more = kernel in Web Workers.
+- **Engine: unkernel.** A real Linux kernel compiled to WebAssembly ([pithings/unkernel](https://github.com/pithings/unkernel), 0.3.0) runs Alpine Linux for aarch64 in the page; `apk add` installs native Alpine packages. It needs WebAssembly JSPI (Chrome/Edge 137+, Safari on iOS and iPadOS 27); the kernel uses a 32-bit WebAssembly memory, so memory64 is not needed. Cores in Settings: by default the device's cores up to 4 (kernel in Web Workers: several programs at once run up to ~2x faster, one program alone ~10-15% slower); 1 = kernel in the page (or its Worker in WebKit with swap).
 - **Earlier engine:** InkShell first ran on our own x86-64 emulator, [InkSoC](https://github.com/InkDOSHub/InkSoC); it was retired in favour of unkernel.
 - **WASM programs:** python3, git, vim, clang, ffmpeg, coreutils, sqlite, jq and more run beside the kernel through InkShell's own bridge, as separate `.wasm` files fetched on demand.
 - **Files:** `/data` lives in the browser (OPFS, the private file system, in Safari; IndexedDB elsewhere; an older IndexedDB disk is moved to OPFS at the first start). The guest sees only the room the browser allows, so a full disk ends with `No space left on device`; `/mnt` reads device files in pieces through `File.slice`, never the whole file in RAM.

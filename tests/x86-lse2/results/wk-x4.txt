@@ -1,0 +1,27 @@
+[15:16:42] STEP info rc=0 0.3s RSS 1206->1206 MB (end 1206) maps peak 2332 
+[15:16:47] STEP repos rc=0 4.9s RSS 1206->1261 MB (end 1261) maps peak 2332 
+[15:16:47] STEP cpuinfo rc=1 0.8s RSS 1261->1306 MB (end 1306) maps peak 2152 
+  | Features        : fp asimd aes pmull sha1 sha2 crc32 atomics cpuid jscvt sha3 asimddp sha512
+[15:17:04] STEP gcc-ua rc=0 16.6s RSS 1306->1752 MB (end 1752) maps peak 2575 
+  | ldr x          off=4  ok
+  | ldar x         off=4  SIGBUS
+  | ldar x         off=1  SIGBUS
+  | ldar w         off=2  SIGBUS
+  | ldapr x        off=4  SIGBUS
+  | ldapr w        off=2  SIGBUS
+  | stlr x         off=4  SIGBUS
+  | ldxr x         off=4  SIGBUS
+  | casal x        off=4  SIGBUS
+  | ldaddal x      off=4  SIGBUS
+[15:17:06] STEP stress rc=7 2.1s RSS 1752->1752 MB (end 1739) maps peak 2185 
+[15:18:00] STEP apk-add-edge-wine rc=0 54.5s RSS 1739->4085 MB (end 4085) maps peak 6812 
+[15:18:01] STEP trim rc=0 0.3s RSS 4085->4085 MB (end 3409) maps peak 6401 
+[15:18:02] STEP put-files rc=0 0.8s RSS 3409->3409 MB (end 3409) maps peak 6401 
+[15:18:29] STEP wineboot rc=0 27.1s RSS 3409->3637 MB (end 3637) maps peak 6723 
+[15:18:38] STEP reg-amd64 rc=0 9.6s RSS 3637->3637 MB (end 3428) maps peak 11552 
+[15:18:47] STEP h64tso0 rc=0 8.5s RSS 3428->3551 MB (end 3551) maps peak 11068 
+  | wine: Unhandled page fault on read access to 000000000021FDBC at address 00000001400042C5 (thread 0024), starting debugger...
+[15:18:56] STEP h64 rc=0 8.8s RSS 3551->3625 MB (end 3625) maps peak 10953 
+  | wine: Unhandled page fault on read access to 000000000021FDBC at address 00000001400042C5 (thread 0024), starting debugger...
+[15:18:56] STEP disk rc=0 0.3s RSS 3625->3643 MB (end 3643) maps peak 10637 
+=== SUMMARY === [container-WebKit] phase x total 148 s, mirror served 499 MB
