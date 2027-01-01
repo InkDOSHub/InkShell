@@ -364,6 +364,7 @@ case "$cmd" in
 add|del)
   # split the names: WebAssembly ones are handled here, the rest (and all options) go to apk
   n=$#; wasm=; x86=$OROOT; seen=; prev=; all=
+  [ -e /run/inksoc-no-wasi ] && x86=1 # NO-WASI: this page cannot run the WebAssembly builds: Alpine's
   for a in "$@"; do
     case "$a" in
       --x86|--native) x86=1; continue ;;

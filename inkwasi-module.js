@@ -1,5 +1,5 @@
 // The compiled programs of inkwasi.js: which are kept, a file that Linux sends, and the programs of this page's mirror.
-import { inBusybox } from './inkwasi-busybox.js?v=4';
+import { inBusybox } from './inkwasi-busybox.js?v=5';
 import { cwdSlot, fastKey, KNOWN, jsProgram } from './wasi.js?v=72';
 
 // MOD-CACHE-FIX: keep counts compiled modules, not keys: a catalog program is kept under two keys (the stub's id and its

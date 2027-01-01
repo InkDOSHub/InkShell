@@ -8,6 +8,8 @@
 W=/usr/local/bin/${0##*/}; N=/usr/bin/python3
 [ -x "$W" ] || W=/usr/local/bin/python3
 pick=${INKSOC_PY:-auto}
+why='this program uses threads, asyncio, servers or similar, which the fast WebAssembly python3 lacks'
+if [ -e /run/inksoc-no-wasi ]; then pick=native why='this browser cannot run the WebAssembly python3 on this page'; fi # NO-WASI
 if [ "$pick" = auto ]; then
   pick=wasm
   re='(^|[^A-Za-z0-9_])(threading|_thread|asyncio|concurrent\.futures|multiprocessing|ctypes|tkinter|socketserver|http\.server|xmlrpc\.server|wsgiref|selectors|os\.fork|forkpty|signal\.alarm|setitimer|AF_UNIX|socketpair|uvicorn|flask|fastapi|aiohttp|django|tornado|websockets|gevent|trio|anyio)([^A-Za-z0-9_]|$)|\.listen\('
@@ -35,7 +37,7 @@ if [ "$pick" = auto ]; then
 fi
 if [ "$pick" = native ]; then
   if [ ! -x $N ]; then
-    echo "python3: this program uses threads, asyncio, servers or similar, which the fast WebAssembly python3 lacks: installing the native python3 once (apk add --native python3)" >&2
+    echo "python3: $why: installing the native python3 once (apk add --native python3)" >&2
     apk add -q --native python3 >&2 || { [ -x "$W" ] && { echo "python3: could not install it; running the WebAssembly python3" >&2; exec "$W" "$@"; }; exit 1; }
   fi
   # the WebAssembly helpers (/etc/inksoc/python: network and processes through the page) are not for it; the packages pip put in

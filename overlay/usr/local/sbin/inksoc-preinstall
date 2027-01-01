@@ -5,6 +5,7 @@
 # (.preinstalled keeps the names done). Run by the page when the terminal has been quiet 15 s, before the catalog refresh.
 DB=/var/lib/inksoc-wasm; M=$DB/.preinstalled
 [ -s /run/inksoc-mirror/list ] || exit 0
+[ ! -e /run/inksoc-no-wasi ] || exit 0 # this page cannot run them (uk-programs.js)
 mkdir -p $DB; i=0
 # TOOLS-DEFAULT: a stub that never ran has no module offline, and awk and diff worked offline before: each runs once now, so the
 # browser keeps its module. One that does not start is taken out again (mawk or BusyBox answers) and tried at the next boot.

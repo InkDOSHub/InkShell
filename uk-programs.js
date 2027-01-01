@@ -2,11 +2,11 @@
    their modules on this site, and runs the Store. */
 import { mirrorFetch, KERNEL, DISTRO, CONSOLE_USER } from './uk-env.js?v=11';
 
-const OVERLAY = new URL('overlay.tar?v=228', location.href).href;
+const OVERLAY = new URL('overlay.tar?v=229', location.href).href;
 const MIRROR_TXT = new URL('catalog/mirror.txt?v=11', location.href).href;
 
 /* what answers the programs' calls: loaded while Linux is being set up for them, not before the prompt */
-const loadBridge = () => import('./inkwasi.js?v=127');
+const loadBridge = () => import('./inkwasi.js?v=128');
 
 /* item M11d: catalog/mirror.txt (SHA256 TAB SIZE TAB PATH) -> Map sha256 -> { size, url }; its text goes to the guest */
 async function mirrorList() {
@@ -383,8 +383,12 @@ export async function setUpPrograms(host) {
   const { serveInkWasi } = await bridge;
   if (!host.vm) return;
   const services = programServices(host, ml, mst);
+  // NO-WASI (owner's XeOS 01/01: everything hung): a program's Worker waits for the guest through shared memory (an isolated page) or
+  // the service worker. github.io sends no isolation headers and XeOS runs no service worker: neither is there, and each program
+  // waited for ever. Then the guest is told so (/run/inksoc-no-wasi): BusyBox and Alpine's own builds run instead.
+  const canRun = sw || self.crossOriginIsolated === true;
   host.wasi = serveInkWasi(host.vm.vsock, {
-    sid,
+    sid: canRun ? sid : '',
     ...services,
     profLog: host.stepProf ? host.stepProf.log : null,
     ...(+host.query.get('wasimods') >= 1 && +host.query.get('wasimods') <= 64
@@ -394,7 +398,7 @@ export async function setUpPrograms(host) {
     profOut: /[?&]wasiprof=1/.test(location.search) ? (x) => host.dim(x) : null,
     wasiWorkerUrl: new URL('wasi-worker.js?v=146', location.href).href,
     log: (x) => console.log('[inkwasi] ' + x),
-    onLost: () => host.wasi && tellWorkers(host, sw),
+    onLost: () => host.wasi && canRun && tellWorkers(host, sw),
   });
   host.info.wasi = sw ? 'ready' : 'no service worker';
   // item HOST-WAIT: the guest's grep/sort/gzip/sha*sum dispatcher (inkfast, inksoc-fast) uses the WebAssembly builds only once
@@ -402,9 +406,12 @@ export async function setUpPrograms(host) {
   // APP-NUMBER: /run/inksoc-app = the app number of the page that runs (its own app.js?v=, as app/update.js reads it), at every start and
   // after a continued session too (the saved memory brought back the file of the page that saved it); anyone can read it
   host
-    .root('touch /run/inksoc-wasi-up; echo "$0" > /run/inksoc-app; chmod 644 /run/inksoc-app', [appNumber()])
+    .root('touch "$1"; echo "$0" > /run/inksoc-app; chmod 644 /run/inksoc-app', [
+      appNumber(),
+      canRun ? '/run/inksoc-wasi-up' : '/run/inksoc-no-wasi',
+    ])
     .catch(() => {});
-  tellWorkers(host, sw); // its line comes when it is known: no program waits for it
+  if (canRun) tellWorkers(host, sw); // its line comes when it is known: no program waits for it
   setTimeout(() => refreshLater(host, mst, services.catalogNow), 5000);
   host.info.wasiMs = Math.round(performance.now() - tw);
   host.info.inkwasi = host.wasi.stats;
@@ -414,7 +421,9 @@ export async function setUpPrograms(host) {
     host.out(
       '\x1b[33m' +
         '[this browser does not let the page run its service worker (apps like XeOS allow it only for sites ' +
-        'they list): the terminal keeps its files on this device and needs the internet only to open the page]' +
+        'they list): the terminal keeps its files on this device and needs the internet only to open the page' +
+        (canRun ? '' : '. Here programs run as Alpine builds, slower than the WebAssembly ones, on 1 core') +
+        ']' +
         '\x1b[0m\r\n',
     ); // a yellow warning line, as the others (owner 18/12)
   await chooseShell(host, sw);

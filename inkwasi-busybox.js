@@ -49,8 +49,22 @@ export async function runBusybox(prog, { info, size }) {
     mine = /^(INKSOC_BUSYBOX|INKFAST_NAME)=/;
   const argv = [cstr('/usr/local/sbin/inksoc-fast'), ...all.slice(2, 1 + argc)],
     env = all.slice(2 + argc).filter((s) => s.length > 1 && !mine.test(new TextDecoder().decode(s.subarray(0, 16))));
-  const { data, args } = execArgs(prog.base, argv, [cstr('INKSOC_BUSYBOX=1'), cstr('INKFAST_NAME=' + name), ...env]);
+  return exec(prog, size, argv, [cstr('INKSOC_BUSYBOX=1'), cstr('INKFAST_NAME=' + name), ...env]);
+}
+
+async function exec(prog, size, argv, env) {
+  const { data, args } = execArgs(prog.base, argv, env);
   if (data.length > size) return false;
   const { r } = await prog.request(prog.pid, EXECVE, args, data, 0);
-  return r === undefined; // an answer = it did not work; none = the connection closed, BusyBox runs
+  return r === undefined; // an answer = it did not work; none = the connection closed, the other program runs
+}
+
+/** NO-WASI: makes the process of `prog` Alpine's own program of the same name, when it is installed; false: it stays as it was. */
+export async function runNative(prog, { info, size }) {
+  const argc = parseInfo(info).args.length,
+    all = strings(info),
+    env = all.slice(2 + argc).filter((s) => s.length > 1);
+  for (const dir of ['/usr/bin/', '/bin/', '/usr/sbin/', '/sbin/'])
+    if (await exec(prog, size, [cstr(dir + prog.name()), ...all.slice(2, 1 + argc)], env)) return true;
+  return false;
 }

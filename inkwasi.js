@@ -15,9 +15,9 @@
 // The parts: inkwasi-link.js (the connection), inkwasi-module.js (finding and compiling a program),
 // inkwasi-busybox.js (BusyBox instead, when a module cannot be fetched), inkwasi-program.js (a running
 // program), inkwasi-run.js and inkwasi-sw.js (its Worker, with and without shared memory), inkwasi-prof.js (measuring).
-import { runBusybox } from './inkwasi-busybox.js?v=4';
+import { runBusybox, runNative } from './inkwasi-busybox.js?v=5';
 import { Link, Reader } from './inkwasi-link.js?v=4';
-import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=8';
+import { findModule, fromMirror, kept, stubOf } from './inkwasi-module.js?v=9';
 import { profStart } from './inkwasi-prof.js?v=1';
 import { Program } from './inkwasi-program.js?v=60';
 import { dropX86Spare, isNode } from './inkwasi-run.js?v=56';
@@ -134,8 +134,15 @@ async function startProgram(srv, prog, hello, e) {
   };
   prog.step = 'module';
   if (srv.shared || srv.calls) return prog.launch(); // an error goes to the listener's catch
+  return noWasi(srv, prog, hello);
+}
+
+/** NO-WASI: this page cannot run WebAssembly programs. BusyBox's or Alpine's own program of that name runs in its place. */
+async function noWasi(srv, prog, hello) {
+  if ((await runBusybox(prog, hello)) || (await runNative(prog, hello))) return;
+  const name = prog.name();
   return prog.fail(
-    'inkwasi: this page cannot run WebAssembly programs (no SharedArrayBuffer and no service worker session)',
+    `${name}: this browser cannot run WebAssembly programs on this page; install Alpine's build: apk add --native ${name}`,
     126,
   );
 }
