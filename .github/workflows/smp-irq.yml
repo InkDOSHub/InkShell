@@ -10,6 +10,9 @@ on:
     inputs:
       browsers: { description: 'JSON list: webkit, chromium', default: '["webkit"]' }
       rounds: { description: 'rotating rounds', default: '6' }
+concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
+  group: smp-irq-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     if: github.event_name == 'push'
