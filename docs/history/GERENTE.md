@@ -1,5 +1,7 @@
 # Gerente do InkShell
 
+> Record only since 31/12/2026, not a rule. Current rules: `AGENTS.md`.
+
 **Desde 27/12: uma conta só. Como o trabalho roda agora: `docs/WORKFLOW.md` (adaptação do pstack).** Curto de propósito (simplificado pelo dono em 14/12). Versão antiga, com o Log de cada merge até #630: `docs/history/GERENTE-until-2026-12-14.md`.
 
 ## Começar uma sessão nova (copiar e colar)

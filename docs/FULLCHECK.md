@@ -1,6 +1,6 @@
 # FULL-CHECK: every page test on both browsers
 
-One workflow, `.github/workflows/fullcheck.yml`, started by hand. It runs the tests that exist, on both browsers, once per page query **on the same machine**, and lists what differs. At most 8 jobs at once. Only 00h-07h São Paulo (`docs/MANAGERS.md`, CI budget).
+One workflow, `.github/workflows/fullcheck.yml`, started by hand. It runs the tests that exist, on both browsers, once per page query **on the same machine**, and lists what differs. At most 8 jobs at once. Only 00h-07h São Paulo (`AGENTS.md`, CI budget).
 
 ```
 gh workflow run fullcheck.yml -f soak_minutes=45     # everything

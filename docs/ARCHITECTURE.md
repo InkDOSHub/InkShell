@@ -2,7 +2,7 @@
 
 Item DOC3, 2026-12-03; storage updated 2026-12-06 (DATA-OPFS, DATA-OPFS2). This document explains the whole machine: what runs where, why it is built this way, what was measured and what was not.
 
-**Rule of this document:** every number comes from `ROADMAP.md` (and its history file), `docs/*.md` or a merged PR, with its tag. If something was never measured, the text says **not measured**.
+**Rule of this document:** every number comes from `ROADMAP.md` (and its history files), `docs/*.md` or a merged PR, with its tag. If something was never measured, the text says **not measured**.
 
 Tags: **[CI-WebKit]** = Playwright WebKit on a Linux GitHub runner (WebKit 27.2 unless another version is written); **[CI-Chromium]** = Playwright Chromium on a runner (140 unless written); **[CI-Node]** = Node 24 on a runner; **[CI-Safari-macOS]** = real Safari 27.2 on a macOS runner; **[dev machine]** = a developer computer. **None of these is a real iPad.** A real iPad was measured only by the owner by hand, and those results are not in the repository as numbers.
 
@@ -415,4 +415,4 @@ Rule of the project (`CLAUDE.md`): GPL code never enters the page, the worker or
 
 ---
 
-Related documents: [README](../README.md), [ROADMAP](../ROADMAP.md) (open items; all past items and numbers in [history](history/ROADMAP-until-2026-12-14.md)), [LIMITS](LIMITS.md), [MNT-BRIDGE](MNT-BRIDGE.md), [DEVICE-CHECK](DEVICE-CHECK.md), [INKTOOLS](INKTOOLS.md).
+Related documents: [README](../README.md), [ROADMAP](../ROADMAP.md) (open items; all past items and numbers in [history](history/ROADMAP-until-2026-12-31.md) and [older](history/ROADMAP-until-2026-12-14.md)), [LIMITS](LIMITS.md), [MNT-BRIDGE](MNT-BRIDGE.md), [DEVICE-CHECK](DEVICE-CHECK.md), [INKTOOLS](INKTOOLS.md).

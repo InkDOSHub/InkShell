@@ -31,9 +31,9 @@ import {
 import { ENDS } from '../cpu/decode.mjs?v=13';
 import { getIns } from '../cpu/interp.mjs?v=31';
 import { lin } from '../cpu/machine.mjs?v=5';
-import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=3';
-import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=4';
-import { ssexEmitter } from './ssex.mjs?v=1';
+import { flagsFuncBody, tlbFuncBody } from './helpers.mjs?v=4';
+import { jitable, PCMPSTR, SIMD } from './ops.mjs?v=5';
+import { K_PCMP, pcmpCond, ssexEmitter } from './ssex.mjs?v=2';
 import { I32, I64, OP, section, sleb, str, uleb, vec } from './wasm.mjs?v=1';
 
 // ---------------------------------------------------------------- JIT
@@ -47,7 +47,21 @@ const LOOPS = !globalThis.process?.env?.NOLOOPS; // direct wasm loops for self-l
 const BLOCKC = !!globalThis.process?.env?.BLOCKC,
   BLOCKC_N = +(globalThis.process?.env?.BLOCKCN || 4); // block-local TLB page cache for bases used BLOCKC_N+ times
 const ZX = !globalThis.process?.env?.NOZX;
-const ZX_CLEAR = new Set(['push', 'pop', 'call', 'ret', 'callr', 'jmpr', 'syscall', 'shl', 'shr', 'sar', 'rol', 'ror']);
+const ZX_CLEAR = new Set([
+  'push',
+  'pop',
+  'leave',
+  'call',
+  'ret',
+  'callr',
+  'jmpr',
+  'syscall',
+  'shl',
+  'shr',
+  'sar',
+  'rol',
+  'ror',
+]);
 const INLINE_MAX = +(globalThis.process?.env?.INLINE ?? 8); // max callee length for call inlining (0 = off)
 const BUDGET = +(globalThis.process?.env?.BUDGET || 1 << 20);
 const TLBINL = +(globalThis.process?.env?.TLBINL ?? 2); // 0: tlbf helper; 1: full inline check; 2: inline aligned hit + helper
@@ -85,6 +99,8 @@ export const setCountJit = (v) => {
 // end holds the one binary search over the block starts (§6). It was emitted again at every indirect jump: 67% of
 // the wasm bytes of python3 start-up. Without indirect jumps no D, and the code is as before.
 const hasIndirect = (L) => L.some((I) => I.op === 'ret' || I.op === 'callr' || I.op === 'jmpr');
+// X86-V2-FLAGS: a block with pcmpXstrX, which may leave the JIT-only lazy flag kind K_PCMP (jit/ssex.mjs)
+const hasPcmp = (L) => L.some((I) => I.op === 'ssex' && PCMPSTR.has(I.sop));
 const slotOf = (o) => (o.base >= 0 && !o.seg ? o.base : 16); // TLB page-cache slot: fs/gs and absolute share 16
 export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   if (FALL) starts = [...starts].sort((x, y) => (x < y ? -1 : x > y ? 1 : 0)); // address order: a jump to the next block falls through
@@ -553,6 +569,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
   const condExpr = (cc, known) => {
     const base = cc >> 1,
       neg = cc & 1;
+    if (known && known.kind === K_PCMP) return pcmpCond({ c, g, i32, i64 }, base, neg, known.w); // X86-V2-FLAGS
     if (known && known.w < 4 && known.kind === K_SUB && [1, 2, 3, 6, 7].includes(base)) {
       // 8/16-bit: fa, fb are zero-extended
       const tbl = { 1: ['ltu', 'geu'], 2: ['eq', 'ne'], 3: ['leu', 'gtu'], 6: ['lts', 'ges'], 7: ['les', 'gts'] }[base][
@@ -608,11 +625,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
       return;
     }
     const f = t32();
-    if (known && known.direct) {
-      // X86-V2-JIT: fr holds the flag bits (K_EXPL), as flags() would return them; set by pcmpXstrX only
-      g(LF.fr);
-      c.push(OP.wrap);
-    } else flagsNow();
+    flagsNow();
     s(f);
     const bit = (n) => {
       g(f);
@@ -1070,6 +1083,19 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
               s(RL(4));
               g(v);
               s(RL(I.d.r));
+              break;
+            }
+            case 'leave': {
+              // X86-V2-FLAGS: mov rsp, rbp; pop rbp (64-bit; the load first, so nothing changes before it)
+              const v = t64();
+              memOp({ k: 'm', base: 5, idx: -1, sc: 1, disp: 0n }, 8, 'ld');
+              s(v);
+              g(RL(5));
+              i64(8);
+              c.push(OP.i64add);
+              s(RL(4));
+              g(v);
+              s(RL(5));
               break;
             }
             case 'jcc':
@@ -1723,7 +1749,8 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
             }
             case 'ssex': {
               const e = { c, g, s, i32, i64, simd, vzero, vload, vstore, tv, t32, t64, write };
-              if (ssexEmitter(e)(I, need[i])) known = { kind: K_EXPL, w: 8, direct: true };
+              const kf = ssexEmitter(e)(I, need[i]); // null: no flags written; X86-V2-FLAGS: false or K_PCMP
+              if (kf !== null) known = kf || null;
               break;
             }
             default:
@@ -1801,6 +1828,20 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     }
     c.push(OP.end); // exit block
     // epilogue: store regs, rip, flags; return reason
+    if (blocks.some(hasPcmp)) {
+      // X86-V2-FLAGS: K_PCMP stays inside the region (the interpreter and other regions do not know it): explicit bits
+      g(LF.fk);
+      i32(4);
+      c.push(OP.i32shru);
+      i32(K_PCMP);
+      c.push(OP.i32eq, OP.if, 0x40);
+      flagsNow();
+      c.push(OP.extu);
+      s(LF.fr);
+      i32(K_EXPL * 16 + 8);
+      s(LF.fk);
+      c.push(OP.end);
+    }
     for (let r = 0; r < 16; r++) {
       i32(0);
       g(RL(r));
@@ -1831,7 +1872,7 @@ export function compileRegion(m, starts, tlbMode, tlbCache = true) {
     c.push(OP.unreachable, OP.end); // end func
   };
   emitExit(); // exit block, then store regs, rip, flags and return the reason
-  return finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN);
+  return finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN, blocks.some(hasPcmp));
 }
 
 function wineLinear(E, w, acc) {
@@ -1941,7 +1982,7 @@ function shmSlow(E, w, acc, t, fH) {
 }
 
 // Allocate the temps, then wrap the run body with the flags and TLB helpers into a wasm module and instantiate it.
-function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN) {
+function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RUN, pcmp) {
   // §12 allocate temps: i64 after 21, then i32
   let li = 56;
   for (const t of temps64) t.i = li++;
@@ -2002,7 +2043,7 @@ function finishRegion(m, c, temps64, temps32, tempsV, pending, index, starts, RU
   section(out, 7, vec([[...str('run'), 0, RUN]]));
   // X86-JIT-SEG: the code section goes straight into the final Uint8Array; it was copied byte by byte through JS
   // arrays four times (python3 start-up: 10 MB of code in 200 modules, ~0.6 s [Node]). Same bytes as before.
-  const fb = flagsFuncBody(),
+  const fb = flagsFuncBody(pcmp),
     tb = tlbFuncBody(),
     lens = [fb.length, locals.length + c.length, tb.length].map((n) => {
       const o = [];

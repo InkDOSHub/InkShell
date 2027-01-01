@@ -1,6 +1,6 @@
 # Changelog
 
-Each entry lists the user-visible changes. The item names (in capitals) match `ROADMAP.md` and the merge log in `docs/GERENTE.md`, which has every PR with its test results.
+Each entry lists the user-visible changes. The item names (in capitals) match `ROADMAP.md` and the merge log in `docs/history/GERENTE.md`, which has every PR with its test results.
 
 ## 1.0.0-beta.1 fixes (2026-12-13)
 
