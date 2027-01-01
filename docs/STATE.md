@@ -11,5 +11,6 @@ One line per open item. Update it in the item's PR; delete it when merged or dro
 | WEBKIT-AB | none yet | CI workflow with paired main/head WebKit runs; measure main-vs-main noise before using it for merges | - |
 | DX9 | `claude/dx9-measure-1798770000` (`docs/briefs/DX9.md`) | owner 01/01: path D (kwvk features for DXVK D3D9, then D3D11); step 2 = kwvk rows 1-7 of the brief's section 5 | page: Direct3DCreate9 NULL was the trim removing libgallium/libLLVM (fixed); llvmpipe `d3d9 OK` not yet seen |
 | WASM-NATIVE | none yet | Wine parts and graphics as direct wasm, heaviest first, each measured against the aarch64 build | after WINE-HELLO |
+| DATA-WRITE-ERRORS | branch `claude/data-write-errors-1798790000` | review and merge: folder close() warns and keeps unsaved changes; empty catches on user-data writes reviewed | - |
 
 Stage 4 done 01/01: owner's iPhone (4 CPUs, 1024 MB) `winefex-setup && winefex-test`: hello64 loop_ms=200, hello32 loop_ms=237, apk 424 MB in 46 s (#1087).

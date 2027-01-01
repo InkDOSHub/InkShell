@@ -19,7 +19,7 @@ export const nextId = () => ++lastId;
 // stores, so two at a time lost data. They run one after the other per file; reads do not wait.
 export const queued = (o, fn) => {
   const p = (o.queue || Promise.resolve()).then(fn);
-  o.queue = p.catch(() => {});
+  o.queue = p.catch(() => {}); // the caller gets the error from p; the queue only must not stop
   return p;
 };
 
@@ -110,7 +110,7 @@ export class Reader {
     if (off === this.end) {
       // sequential: start the next pieces now
       const last = Math.floor((size - 1) / PIECE);
-      for (let i = i1 + 1; i <= Math.min(last, i1 + AHEAD); i++) piece(this.blob, this.key, i, size).catch(() => {});
+      for (let i = i1 + 1; i <= Math.min(last, i1 + AHEAD); i++) piece(this.blob, this.key, i, size).catch(() => {}); // read-ahead only: a real read asks again
     }
     this.end = off + len;
     const out = new Uint8Array(len);
