@@ -1,18 +1,13 @@
 #!/bin/sh
 # ICD-CALLCOST: builds tests/vk-stream/vk-stream.c for Alpine aarch64 (dynamic, musl), as tests/vk-callcost/build.sh does. Its own sendmsg must be exported.
-# Usage: sh tests/vk-stream/build.sh OUT. Needs clang, ld.lld, curl, tar, sha256sum.
+# Usage: sh tests/vk-stream/build.sh OUT. Needs clang, ld.lld, curl, tar, python3, openssl.
 set -e
 out="$1"; here="$(cd "$(dirname "$0")" && pwd)"
 w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-A=https://dl-cdn.alpinelinux.org/alpine/v3.24/main/aarch64
-get() {
-  curl -fsSL -o "$w/$1.apk" "$A/$1-$2.apk"
-  echo "$3  $w/$1.apk" | sha256sum -c - >/dev/null
-  mkdir -p "$w/sr"
-  tar xzf "$w/$1.apk" -C "$w/sr" 2>/dev/null || :
-}
-get musl 1.2.6-r3 2e17864102278d9049c3a56f1bceed9e8cf287065617e579325123443daed8a5
-get musl-dev 1.2.6-r3 45afe0a9f78de3402b6b5d11f5153ed955bf59d59b45344d9c3fed9f4bbf2f66
+# Pinned packages; tools/alpine-get.py takes today's one, verified, when Alpine has deleted a pin (404).
+get() { python3 "$here/../../tools/alpine-get.py" "$w/$1.apk" "$1" "$2" "$3"; mkdir -p "$w/sr"; tar xzf "$w/$1.apk" -C "$w/sr" 2>/dev/null || :; }
+get musl 1.2.6-r5 04912da3d3c9e625407deda74692705f3d714eb9ff9bf0d3a051fe3dede515ac
+get musl-dev 1.2.6-r5 f80612338c6661ed2f5fb7c0f15734950c23e50dfd3f3340958bc96c24b59a34
 get linux-headers 7.0.0-r1 d61656e81116040ebac0bc8d9046a3ba97f01a00ee085809103576e8a437468f
 get vulkan-headers 1.4.347-r0 ef0c91b59fe605fc12e3aa8864e3bef22883f102c3a5bc7f0eae84bf002ef296
 s="$w/sr"; rm -f "$s/usr/lib/libc.so" && cp "$s/lib/ld-musl-aarch64.so.1" "$s/usr/lib/libc.so"

@@ -3,7 +3,7 @@ name: VK-LOST-HANG guest Vulkan after a lost device
 # when the browser never answers the next request; buffers without memory do not end the GPU process. tests/vk-lost.mjs
 on:
   pull_request:
-    paths: ['tests/vk-lost.mjs', 'tests/vk-lost/**', 'tests/vk-callcost/build.sh', '.github/workflows/vk-lost.yml', 'tools/patch-unkernel-vk.mjs', 'vendor/unkernel/_chunks/**', 'vendor/kwvk-icd/**']
+    paths: ['tests/vk-lost.mjs', 'tests/vk-lost/**', 'tests/vk-callcost/build.sh', 'tools/alpine-get.py', '.github/workflows/vk-lost.yml', 'tools/patch-unkernel-vk.mjs', 'vendor/unkernel/_chunks/**', 'vendor/kwvk-icd/**']
   workflow_dispatch:
 concurrency: # item CI-DIET: a new push to the branch or PR stops its older run; runs on main and manual runs are never stopped
   group: vk-lost-${{ github.workflow }}-${{ (github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch') && github.run_id || github.ref }}
