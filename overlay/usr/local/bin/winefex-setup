@@ -14,7 +14,9 @@ SHA=38984921dcc4b377be50307469249efea307004b35de74690461fb9bbc90299e
 W=/usr/lib/wine/aarch64-windows
 S=/usr/local/share/winefex
 KEY='HKLM\Software\Microsoft\Wow64\amd64'
-KEEP='/(d3d8|d3d8thk|d3d9|ddraw|dxgi|wined3d|opengl32)\.dll$'   # never trimmed (DX9 through WineD3D on OpenGL)
+# never trimmed: DX9 through WineD3D on OpenGL, and Mesa's libgallium + the libLLVM it links (libEGL/libGL need both;
+# without them Direct3DCreate9 returns NULL: DX9 step 1, [container-Chromium] 01/01)
+KEEP='/(d3d8|d3d8thk|d3d9|ddraw|dxgi|wined3d|opengl32)\.dll$|/lib(gallium-[0-9.]+|LLVM\.so\.[0-9.]+)(\.so)?$'
 FULL_MB=4000                                                      # free MB on / from which nothing is trimmed
 say() { echo "winefex-setup: $*"; }
 die() { echo "winefex-setup: $*" >&2; exit 1; }
@@ -26,7 +28,7 @@ case $1 in
   -h|--help)
     echo "usage: winefex-setup    install Wine (aarch64) + FEX, then: winefex-test, or wine PROGRAM.exe"
     echo "  downloads about 425 MB (Wine from Alpine) + 3 MB (FEX, InkShell's site); needs 1.7 GB free on / while"
-    echo "  installing, about 1.5 GB stays (Wine 775 MB + ~/.wine 705 MB; with 4000 MB free nothing is trimmed: +0.9 GB);"
+    echo "  installing, about 1.8 GB stays (Wine + Mesa 1030 MB + ~/.wine 750 MB; with 4000 MB free nothing is trimmed: +0.7 GB);"
     echo "  about 2 minutes on a fast network"
     echo "  (test page in WebKit: 111 s, 7.6 MB/s), longer on a phone network"
     exit 0 ;;
@@ -41,7 +43,7 @@ if [ "$1" = --files ]; then
   m=${m%/}; b=${m%/main}; b=${b%/*}   # .../alpine/v3.24/main -> .../alpine
   t0=$(date +%s); d0=$(df -m / | awk 'NR==2{print $3}'); free=$(df -m / | awk 'NR==2{print $4}')
   # peak during apk add: Wine unpacks 1427 MB + 215 MB of libraries before the trim below (measured, WebKit page)
-  [ "$free" -ge 1700 ] || die "needs about 1700 MB free on / while installing (1.5 GB stays); here $free MB free (df -m /)"
+  [ "$free" -ge 1700 ] || die "needs about 1700 MB free on / while installing (1.8 GB stays); here $free MB free (df -m /)"
   case ${WINEFEX_FULL:-} in 1) full=1 ;; 0) full=0 ;; *) full=0; [ "$free" -ge $FULL_MB ] && full=1 ;; esac
   say "1/4 Wine for aarch64 from Alpine edge ($b/edge): apk add wine (about 425 MB to download)"
   apk add --no-progress -X "$b/edge/main" -X "$b/edge/community" wine || die "apk add wine failed (offline? see above)"
@@ -55,7 +57,7 @@ if [ "$1" = --files ]; then
   if [ $full = 1 ]; then
     say "3/4 keeping every Wine file ($free MB free; d3dx9, d3dcompiler, mshtml, ...)"
   else
-    say "3/4 removing $(grep -cvE "$KEEP" $S/trim.txt) Wine files that do not fit a small disk (d3dx, d3dcompiler, mshtml, ...; Direct3D 9 and OpenGL stay)"
+    say "3/4 removing $(grep -cvE "$KEEP" $S/trim.txt) Wine files that do not fit a small disk (d3dx, d3dcompiler, mshtml, ...; Direct3D 9, OpenGL and Mesa stay)"
     grep -vE "$KEEP" $S/trim.txt | xargs rm -f
   fi
   echo "$SHA" > $S/.sha

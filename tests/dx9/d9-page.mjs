@@ -298,7 +298,8 @@ await step(
   'vulkaninfo --summary 2>&1 | grep -iE "deviceName|driverName|apiVersion" | head -4; ' +
     'vulkaninfo 2>/dev/null | grep -E "^\\s+(geometryShader|robustBufferAccess|shaderStorageImageWriteWithoutFormat|fillModeNonSolid|' +
     'shaderCullDistance|occlusionQueryPrecise|multiViewport|depthClamp|textureCompressionBC|shaderClipDistance|logicOp|' +
-    'vertexPipelineStoresAndAtomics|independentBlend|fullDrawIndexUint32|imageCubeArray|sampleRateShading|depthBiasClamp)\\s+=" | sort -u | tr -s " " | paste -sd" "',
+    'vertexPipelineStoresAndAtomics|independentBlend|fullDrawIndexUint32|imageCubeArray|sampleRateShading|depthBiasClamp)\\s+=" | ' +
+    'sort -u | tr -s " " | paste -sd" "',
   300000,
 );
 // 3. Zink on kwvk: the compat profile WineD3D gets, and the extensions it reads
@@ -315,6 +316,17 @@ for (const [n, env] of [
     300000,
   );
 }
+// 3b. the GL/EGL environment and eglinfo on each platform (run 2 [container-Chromium] 01/01 found libEGL could not load:
+// the trim had removed libgallium-26.3.3.so, so Direct3DCreate9 returned NULL on every row)
+await step(
+  'diag-env',
+  'cat /etc/profile.d/kw-gl.sh 2>/dev/null; wland env | grep -E "^(WAYLAND|XDG_RUNTIME|DISPLAY|LIBGL|GALLIUM|MESA|EGL|LD_|KWVK)" | sort; ' +
+    'ls /usr/lib/wine/aarch64-unix | grep -E "wayland|x11|opengl|win32u"; ls /dev/dri 2>&1 | head -2; ' +
+    'for p in surfaceless wayland; do for d in sw zink; do [ $d = zink ] && pre=zink || pre="env LIBGL_ALWAYS_SOFTWARE=1"; ' +
+    'echo "-- eglinfo $p $d"; wland $pre timeout 60 eglinfo -B -p $p 2>&1 | ' +
+    'grep -iE "version|renderer|error|fail|could|unable" | grep -v "^EGL client" | head -8; done; done',
+  600000,
+);
 // 4. the D3D9 program through Wine's Wayland driver (GL through EGL), Zink and llvmpipe, 64-bit and 32-bit
 await step(
   'd3d9-files',
@@ -323,18 +335,22 @@ await step(
   600000,
 );
 for (const [n, pre, exe] of [
+  // llvmpipe first: in run 3 [container-Chromium] 01/01 the first Zink row hung > 15 min (Zink: vkCreateInstance
+  // VK_ERROR_INCOMPATIBLE_DRIVER in eglinfo) and the llvmpipe rows never ran; each row now stops after 180 s
+  ['d3d9-llvmpipe-64', 'env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe', 'd3d9clear64'],
+  ['d3d9-llvmpipe-32', 'env LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe', 'd3d9clear32'],
   ['d3d9-zink-64', 'zink', 'd3d9clear64'],
-  ['d3d9-llvmpipe-64', 'env', 'd3d9clear64'],
   ['d3d9-zink-32', 'zink', 'd3d9clear32'],
-  ['d3d9-llvmpipe-32', 'env', 'd3d9clear32'],
 ]) {
   await step(
     n,
-    `cd /tmp/d9; s=$(date +%s); wland ${pre} env WINEDEBUG=err+all,fixme-all,warn+d3d,warn+wgl,warn+waylanddrv ` +
-      `timeout 900 wine ${exe}.exe 60 > /tmp/d9/${n}.log 2>&1; r=$?; echo rc=$r wall_s=$(( $(date +%s) - s )); ` +
-      `grep -E "^d3d9" /tmp/d9/${n}.log; grep -E "err:|warn:" /tmp/d9/${n}.log | cut -c1-200 | sort | uniq -c | sort -rn | head -12; ` +
+    `cd /tmp/d9; s=$(date +%s); wland ${pre} env WINEDEBUG=err+all,fixme-all,warn+d3d,warn+wgl,warn+waylanddrv,warn+opengl ` +
+      `timeout -s KILL 180 wine ${exe}.exe 60 > /tmp/d9/${n}.log 2>&1; r=$?; echo rc=$r wall_s=$(( $(date +%s) - s )); ` +
+      `grep -E "^d3d9" /tmp/d9/${n}.log; grep -E "err:|warn:(d3d|wgl|waylanddrv|opengl)" /tmp/d9/${n}.log | ` +
+      `grep -vE "display_funcs_init|winemenubuilder|windowscodecs" | ` +
+      `cut -c1-220 | sed "s/^[0-9a-f]*://" | awk '!seen[$0]++' | head -20; ` +
       `wineserver -k 2>/dev/null; cd ~; grep -q "^d3d9 OK" /tmp/d9/${n}.log`,
-    1200000,
+    300000,
   );
 }
 await step('disk', 'df -m / | tail -1; du -sm ~/.wine /usr/lib/wine 2>/dev/null; free -m | head -2', 120000);

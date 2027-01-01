@@ -9,9 +9,11 @@ KEEP=$(sed -n "s/^KEEP='\(.*\)'.*/\1/p" $S); FULL_MB=$(sed -n 's/^FULL_MB=\([0-9
 total=$(wc -l < $T); kept=$(grep -cE "$KEEP" $T); removed=$(grep -cvE "$KEEP" $T)
 want='aarch64-windows/d3d8thk.dll aarch64-windows/d3d9.dll aarch64-windows/ddraw.dll aarch64-windows/dxgi.dll
 aarch64-windows/opengl32.dll aarch64-windows/wined3d.dll i386-windows/d3d8.dll i386-windows/d3d8thk.dll
-i386-windows/d3d9.dll i386-windows/ddraw.dll i386-windows/dxgi.dll i386-windows/opengl32.dll i386-windows/wined3d.dll'
+i386-windows/d3d9.dll i386-windows/ddraw.dll i386-windows/dxgi.dll i386-windows/opengl32.dll i386-windows/wined3d.dll
+/usr/lib/libLLVM.so.23.1 /usr/lib/libgallium-26.3.3.so'
 got=$(grep -E "$KEEP" $T | sed 's|/usr/lib/wine/||' | sort | tr '\n' ' ' | sed 's/ $//')
-[ "$got" = "$(echo $want | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')" ]; ok $? "kept files are exactly the 13 Direct3D 8/9, DirectDraw, DXGI, WineD3D, OpenGL DLLs (kept $kept)"
+want=$(echo $want | tr ' ' '\n' | sort | tr '\n' ' ' | sed 's/ $//')
+[ "$got" = "$want" ]; ok $? "kept files are exactly the 13 Direct3D 8/9, DirectDraw, DXGI, WineD3D, OpenGL DLLs + libgallium + libLLVM (kept $kept)"
 [ $((kept + removed)) = "$total" ] && [ "$removed" -gt 400 ]; ok $? "the rest is still trimmed ($removed of $total)"
 grep -qE '^(.*/)?d3dx9_43\.dll$' $T && ! echo /usr/lib/wine/i386-windows/d3dx9_43.dll | grep -qE "$KEEP"; ok $? "d3dx9 stays in the trim on a small disk"
 # the decision, copied from the script's case line and run with fake free sizes

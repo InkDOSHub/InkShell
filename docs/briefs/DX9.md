@@ -4,7 +4,8 @@ Owner's ladder, stage 5: DX9, then DX11; DX12 waits for WebGPU bindless in Safar
 `winefex-test` hello64 loop_ms=200, hello32 loop_ms=237; Wine 11.21 aarch64 + FEX 2612.1, #1087).
 
 - **Question:** which path puts the first D3D9 sample on screen soonest, at the lowest risk?
-- **Decision it changes:** the path for DX9 step 2.
+- **Decision it changes:** the path for DX9 step 2. **Owner 01/01: path D (complete kwvk so DXVK runs D3D9 and D3D11); path A
+  (WineD3D on Zink) is not chosen.**
 - **Time limit:** one agent, at most 2 page runs.
 
 Labels: [CI-Chromium] GitHub runner, WebGPU on SwiftShader; [container-WebKit] / [container-Chromium] Playwright's
@@ -12,15 +13,25 @@ Linux builds in the agent container (the WebKit build has **no WebGPU**, so kwvk
 [native x86-64] the container's CPU, Alpine edge x86_64 Wine 11.21 in a chroot, Xvfb, llvmpipe; [code] read from
 source, nothing run. Nothing here ran on an iPhone or iPad.
 
-## 0. Page run (pending)
+## 0. Page runs: why Direct3DCreate9 returned NULL
 
-`tests/dx9/d9-page.mjs` run 1 [container-WebKit] (01/01): `winefex-setup` rc=0 in 84.8 s on the 2 GB root,
-removed 423 files, kept the 13 D3D/GL files, disk +821 MB (was +775); `mesa-add` OK; then the script stopped on two test
-bugs (eglinfo is in `mesa-demos`, not `mesa-utils`; an undefined variable before the D3D9 rows), both fixed after the
-run, not re-run. Run 2 [container-Chromium, SwiftShader WebGPU] not started. Pass criterion: `winefex-setup`
-rc=0 with the 13 D3D/GL files present; `egl-zink` prints the compat profile version and which WineD3D extensions Zink
-has (`has GL_ARB_shader_texture_lod`, FBO, NPOT); `d3d9-zink-64` prints `d3d9 OK ... clear=ff8000 tri=0000ff`
-(Chromium only: WebKit's Linux build has no WebGPU, so there only the llvmpipe rows can pass).
+Query `&data=0&mem=4096&vk=1&wl=1` (2 GB root, so `winefex-setup` trims).
+
+| run | place | result |
+|---|---|---|
+| 1 | [container-WebKit] | `winefex-setup` rc=0 84.8 s, removed 423 files, disk +821 MB; stopped on two test bugs (fixed) |
+| 2 | [container-Chromium] (manager) | `winefex-setup` rc=0 72.5 s; every eglinfo row empty; **all 4 D3D9 rows `d3d9 FAIL call=Direct3DCreate9 hr=0x00000000`**, llvmpipe too |
+| 3 | [container-Chromium] | diagnostics: `eglinfo` on any platform ends in `Error loading shared library libgallium-26.3.3.so (needed by /usr/lib/libEGL.so.1)`; the Wayland compositor is up, `winewayland.so` / `winex11.so` present, no `/dev/dri`; D3D9 rows the same FAIL |
+| 4 | [container-Chromium] | with the fix below: `winefex-setup` rc=0 74.5 s, removed 421 files, disk **+1028 MB**, 165 MB left on / after `mesa-add`; eglinfo llvmpipe **GL 4.6 compat, GLSL 4.60, 430 extensions** on `surfaceless` and on `wayland` (every WineD3D D3D9 extension present); Zink: `vkCreateInstance failed (VK_ERROR_INCOMPATIBLE_DRIVER)`; the first D3D9 row (Zink, 64-bit) hung > 15 min and the run was stopped before the llvmpipe rows |
+
+**Cause (ours):** the small-disk trim list (`winefex/trim.txt`) removes `/usr/lib/libgallium-26.3.3.so` and
+`/usr/lib/libLLVM.so.23.1`. Alpine edge's `libEGL.so.1` / `libGL.so.1` link `libgallium` (which links `libLLVM`), so
+with them gone Mesa cannot load, Wine's Wayland driver has no OpenGL, and Direct3DCreate9 returns NULL. The display
+was not the cause: the compositor starts and `winewayland.drv` loads (its `wayland_process_init` messages).
+**Fix:** `winefex-setup` KEEP also keeps `libgallium-*.so` and `libLLVM.so.*` (+207 MB on a small disk;
+`tests/dx9/trim-keep.sh` checks the 15 kept files). The page test now runs the llvmpipe rows first, at most 180 s per
+row. Still open: one llvmpipe `d3d9 OK` in the page (run 4 did not reach it), and why Zink found no Vulkan driver in
+run 4 (vulkaninfo printed nothing there either).
 
 ## 1. What Zink gives on kwvk
 
@@ -85,22 +96,47 @@ features set to VK_TRUE (device creation fails without them):
 
 ## 4. Paths
 
-| path | what it needs | missing today | rough effort | risk | WebKit vs Chromium |
+| path | what it needs | missing today | rough effort | status |
+|---|---|---|---|---|
+| **A** WineD3D -> OpenGL -> Zink -> kwvk | Wine's d3d9/wined3d/opengl32, Wayland driver GL through EGL, Zink | one page `d3d9 OK` (section 0); [native] WineD3D D3D9 runs on a 2.1/GLSL 1.20 context | small | **not chosen (owner 01/01)**: D3D9 only (Zink on kwvk stops at GL 2.1, so no D3D10/11), a dead end for newer games |
+| **B** DXVK 1.10.3 as is | Vulkan 1.1 + 16 features | 7 features always + up to 3 per browser | - | fails at device creation today; becomes path D's first target |
+| **C** DXVK-macOS-style fork | as B minus geometry shader | 4+ features | medium, a fork to keep | folded into D (its relaxations are D's D3D9 shortcuts) |
+| **D** complete kwvk's features, then DXVK | each missing Vulkan feature emulated on WebGPU | the table in section 5 | large, in stages | **chosen (owner 01/01)** |
+
+Owner 01/01: "Jogo antigo é irrisório, hoje em dia tem muito emulador que roda em navegador e já dá para jogar jogos
+de ps1 tranquilamente. Ou seja, o atalho não me interessa muito." So the D3D9-only shortcut (A) is not the direction.
+
+## 5. Recommended step 2: path D, the kwvk features DXVK needs
+
+Order: DXVK 1.10.3's D3D9 first (Vulkan 1.1, fewest features), then D3D11. For D3D11, DXVK 1.10.3's own d3d11 is
+the nearer target (Vulkan 1.1). DXVK 2.x adds Vulkan 1.3 and about 35 more features (PROTON-AUDIT section 3), so it
+comes last. Effort: S = days, M = 1-3 weeks, L = a month or more. "kwvk today" is [code] (`vendor/kwvk-icd/src/icd.c`);
+the browser notes are the WebGPU feature names kwvk reads, to confirm with `vulkaninfo` on each device.
+
+| # | feature (who needs it) | kwvk today | WebGPU emulation | effort | WebKit / Chromium |
 |---|---|---|---|---|---|
-| **A** WineD3D -> OpenGL -> Zink -> kwvk | Wine's own d3d9/wined3d/opengl32 (Alpine, LGPL, kept now), Wayland driver GL through EGL, Zink (Mesa, MIT) | to prove in the page (section 0); [native] WineD3D D3D9 runs on a 2.1/GLSL 1.20 context | small: packaging + fixes found by the sample | D3D9 only (GL 2.1 caps D3D10/11); slower (D3D->GL->Vulkan->WebGPU); Zink warns on 4 missing base features | same stack; Safari WGSL differences already covered by gl-zink's safari-wgsl leg |
-| **B** DXVK 1.10.3 (zlib) | Vulkan 1.1 + 16 features | 7 features always + up to 3 per browser | medium-large: kwvk must report or emulate 7 features (geometry shader cannot be emulated cheaply) | lying about features breaks some draws; x86 DXVK DLLs run under FEX (not native like Wine's ARM64X DLLs) | texture-compression-bc, clip-distances and depth-clip-control differ per browser/device |
-| **C** DXVK-macOS-style fork (1.10.x relaxed for MoltenVK) | same as B minus the features MoltenVK lacks (geometry shader) | the fork's branch was not reachable from this session; still needs fillModeNonSolid, cull distance, storage-image-without-format, multiViewport | medium: a patch set we keep | a fork to maintain; same per-browser gaps as B | as B |
-| **D** complete kwvk's features | each missing feature emulated on WebGPU | 7 (B) or 31 (current DXVK) | large (geometry shader as a compute pass, transform feedback, bindless) | slow emulations; months | Safari's WebGPU lags Chromium's in optional features |
+| 1 | robustBufferAccess (D3D9, D3D11) | no | report it: WebGPU already bounds-checks every buffer access (out-of-range reads give a value in range or 0), which is what Vulkan's plain robustness allows | S | same in both |
+| 2 | occlusionQueryPrecise (D3D9, D3D11) | no | report it; WebGPU occlusion queries return a sample count on Chromium's backends; where a backend returns only 0/1, games that test "> 0" still work | S | Safari/Metal: check if counts or 0/1 |
+| 3 | multiViewport (D3D9, D3D11) | no | D3D9 uses one viewport: report it with viewport 0 honoured. D3D11 `SV_ViewportArrayIndex` (from a geometry shader) needs row 9 plus one draw per viewport used | S (D3D9), M (D3D11) | same |
+| 4 | fillModeNonSolid (D3D9, D3D11) | no | wireframe: build a line-list index buffer from the triangle indices (compute pass) and draw lines; point mode: draw as point list | M | same |
+| 5 | shaderCullDistance (D3D9, D3D11) | no | shader rewrite (SPIR-V -> WGSL step): map cull distances to clip distances (same result when the whole primitive is out; differs only for partly-out primitives), or discard in the fragment shader where clip-distances is absent | S-M | needs `clip-distances`: Chromium yes; Safari to check |
+| 6 | shaderStorageImageWriteWithoutFormat (D3D9 meta, D3D11 UAVs) | no | pipeline variants: read the format of the bound image view at draw/dispatch time and compile the WGSL storage-texture type for it (cache per format) | M | same |
+| 7 | geometryShader (D3D9: only DXVK's meta copies; D3D11: game shaders) | no | D3D9: give DXVK's meta copies a non-GS path (what DXVK-macOS did) and report the feature only for them. D3D11: run VS+GS as a compute pass that writes the output vertices to a buffer, then draw it (the MoltenVK/DXVK-macOS approach for Metal, which also has no GS) | M (D3D9), L (D3D11) | same; compute limits differ per device |
+| 8 | depthClamp (D3D9, D3D11) | only with `depth-clip-control` | fallback: clamp `frag_depth` in the fragment shader (loses early depth test) | S | Chromium yes; Safari: check |
+| 9 | textureCompressionBC (D3D9 DXT, D3D11 BC1-7) | only with `texture-compression-bc` | fallback: decode BC to RGBA8 on upload (compute pass; CPU first), 4-8x more memory | M | desktop Chromium yes; iPhone/iPad Safari: per GPU, to check |
+| 10 | shaderClipDistance (D3D9 user clip planes, D3D11) | only with `clip-distances` | fallback: pass the distances to the fragment shader and discard | S | as row 5 |
+| -- | **D3D9 through DXVK 1.10.3 can run after rows 1-10** (rows 8-10 only where the browser lacks them) | | | | |
+| 11 | transform feedback / stream output (D3D11) | no | VS (and GS) as a compute pass writing the stream-output buffer, then the normal draw (same compute pass as row 7); also lifts Zink above GL 2.1 | L | same |
+| 12 | tessellationShader (D3D11 FL 11_0) | no | hull/domain shaders as compute passes that write the tessellated vertex buffer (MoltenVK does this on Metal) | L | same |
+| 13 | shaderInt64 / shaderInt16 (DXVK 2.x) | no | WGSL has no 64-bit integers: rewrite i64 as `vec2<u32>` in the shader translator; i16 as i32 with masks | L / M | same |
+| 14 | Vulkan 1.3 core: synchronization2, maintenance4-6, dynamicRendering (present) (DXVK 2.x) | 1.2 | API work inside kwvk only (no WebGPU gap) | M | same |
+| 15 | robustBufferAccess2 + nullDescriptor (DXVK 2.x) | null descriptor yes | explicit bounds checks in the translated shader so out-of-range reads give exactly 0 | M | same |
+| 16 | descriptorIndexing / runtimeDescriptorArray, bufferDeviceAddress (DXVK 2.x) | no | fixed-size binding arrays (WebGPU binding arrays are still being specified); device addresses as offsets into one large buffer | L | Chromium ahead on binding arrays |
+| 17 | scalarBlockLayout, vulkanMemoryModel, shaderDemoteToHelperInvocation (DXVK 2.x) | no | translator work: repack scalar layouts; WGSL `discard` already demotes | M | same |
 
-## 5. Recommended step 2
-
-**Path A.** It is the only path with nothing missing on paper: Zink on kwvk gives GL 2.1 / GLSL 1.20, WineD3D's D3D9
-minimum is GLSL 1.20 + NPOT + FBO, and the sample passes on a 2.1 context natively. Wine's d3d9/wined3d are ARM64X, so
-for 64-bit games the D3D->GL work runs as native aarch64 (only game code under FEX). B/C/D each need 4-7 kwvk features
-WebGPU lacks. Step 2 = finish the two page runs above, fix the first failing call, then `d3d9clear` on the owner's
-iPhone. **Pass:** `d3d9 OK bits=64 clear=ff8000 tri=0000ff` on Zink (vk submits > 0) [CI-Chromium], then [iPhone].
-Note for DX11: WineD3D needs GL 3.2 for feature level 10+, and Zink on kwvk stops at 2.1 (transform feedback), so
-DX11 needs B/C/D or transform-feedback emulation in kwvk.
+Step 2 = rows 1-6 (all S-M, no WebGPU gap), then row 7 for D3D9 only, then DXVK 1.10.3's `d3d9.dll` with
+`tests/dx9/d3d9clear.c` in the page. **Pass:** `d3d9 OK bits=64 clear=ff8000 tri=0000ff` through DXVK on kwvk
+[CI-Chromium], then [iPhone]. D3D11 (rows 11-12, then 13-17 for DXVK 2.x) follows as its own items.
 
 ## Licenses
 
